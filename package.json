@@ -1,7 +1,7 @@
 {
   "name": "agent-state",
   "version": "0.1.0",
-  "description": "Git-backed configuration shared by pi, Claude Code and Mistral Vibe, with a cross-host renderer and a Claude Code plugin",
+  "description": "Git-backed configuration shared by pi, Claude Code, Mistral Vibe and omp, with a cross-host renderer and a Claude Code plugin",
   "license": "MIT",
   "author": "DragonL57",
   "type": "module",
@@ -13,6 +13,8 @@
     "claude-code-plugin",
     "vibe",
     "mistral-vibe",
+    "omp",
+    "oh-my-pi",
     "configuration",
     "dotfiles",
     "git",
