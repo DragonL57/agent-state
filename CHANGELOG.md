@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### TASK-7 Render the omp home
+
+- omp (oh-my-pi) is the fourth host. `sync` renders `~/.omp/agent/AGENTS.md` from `shared/AGENTS.md` plus `hosts/omp/AGENTS.append.md`, copies `HARNESS.md` beside it, writes each shared agent to `~/.omp/agent/agents/<name>.md`, copies `shared/prompts/` to `~/.omp/agent/prompts/`, and symlinks every shared skill except the pi-only ones into `~/.omp/agent/skills/`.
+- omp reads agent Markdown with pi's frontmatter shape, so only the tool names change. `find` and `ls` become `glob`, because omp's `find` is semantic code search rather than a name pattern; `codemode` becomes the `eval` cells; `websearch` becomes `web_search`; `webfetch` becomes `read`. `thinking:` becomes `thinking-level:`.
+- `model:` is dropped as the Claude and Vibe renderers drop it, so an omp subagent inherits the session's model rather than a pi model id omp may not have. `exclude_extensions:` and `extensions:` are pi-only and are dropped.
+- omp's `config.yml` and `mcp.json` stay host-only: no renderer writes them, they join `HOST_ONLY`, and `.gitignore` keeps them out of `git status`. Its prompts carry only `description`; `argument-hint` is Claude's key.
+- The renderer refuses the shapes omp drops or reserves: an agent with no description, and the reserved names `main` and `sub`.
+- `check` names an omp contract or agent file that is missing or stale, and a skill link that is missing or points elsewhere. `hosts` prints the omp home, `AGENT_OMP_HOME` overrides it, and `config.json` may list `omp`. A machine that configures only `omp` renders no other home.
+
 ### TASK-6 Cut the sources and split out the skill rules in instruction-craft
 
 - The evidence section and the source list are gone. Rules that survive are stated in the sentence section, and no vendor, model, author, arXiv id, or URL stays in the skill.

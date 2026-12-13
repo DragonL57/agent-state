@@ -24,7 +24,8 @@ A rendered home stands alone:
 5. **Convention.** Files land where the host reads them, in the host's format:
    pi gets `AGENTS.md`, `HARNESS.md`, `agents/`, `prompts/`, `skills/`;
    Claude gets `CLAUDE.md`, `HARNESS.md`, `agents/`, `commands/`, `skills/`;
-   Vibe gets `AGENTS.md`, `HARNESS.md`, `skills/`, and `agents/*.toml`.
+   Vibe gets `AGENTS.md`, `HARNESS.md`, `skills/`, and `agents/*.toml`;
+   omp gets `AGENTS.md`, `HARNESS.md`, `agents/`, `prompts/`, `skills/`.
 
 `shared/prompts/` is not rendered to Vibe. `~/.vibe/prompts/` holds custom
 system prompts, chosen by `system_prompt_id`, not user commands, so a task
@@ -58,6 +59,7 @@ sync.` line per file.
 ls ~/.pi/agent/AGENTS.md ~/.pi/agent/agents ~/.pi/agent/prompts ~/.pi/agent/skills
 ls ~/.claude/CLAUDE.md ~/.claude/agents ~/.claude/commands ~/.claude/skills
 ls ~/.vibe/AGENTS.md ~/.vibe/agents ~/.vibe/skills
+ls ~/.omp/agent/AGENTS.md ~/.omp/agent/agents ~/.omp/agent/prompts ~/.omp/agent/skills
 
 grep -L '^name:' ~/.claude/agents/*.md
 
@@ -77,7 +79,7 @@ script.
 ```bash
 root="${AGENT_STATE_DIR:-$HOME/agent-state}"   # set AGENT_STATE_DIR if the clone lives elsewhere
 mkdir -p "$root/decisions"   # the decision trail lives in the clone; git ignores it
-for home in ~/.pi/agent ~/.claude ~/.vibe; do
+for home in ~/.pi/agent ~/.claude ~/.vibe ~/.omp/agent; do
     grep -hoE "($root[^ \`<>)*]*|~/[^ \`<>)*]*)" "$home"/AGENTS.md "$home"/CLAUDE.md "$home"/agents/*.md "$home"/agents/*.toml 2>/dev/null |
     sed "s|^~|$HOME|" | sort -u | while read -r p; do [ -e "$p" ] || echo "missing ($home): $p"; done
 done

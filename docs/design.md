@@ -1,10 +1,10 @@
 # Design
 
-## One tree, three hosts
+## One tree, four hosts
 
-Pi, Claude Code and Vibe read the same ideas in different files. Pi wants `~/.pi/agent/AGENTS.md`, lowercase tool names and `thinking`; Claude Code wants `~/.claude/CLAUDE.md`, capitalised tool names, `name:` in agent frontmatter, and commands under `commands/`; Vibe wants `~/.vibe/AGENTS.md`, TOML agent profiles with `agent_type = "subagent"`, and skills under `~/.vibe/skills/`.
+Pi, Claude Code, Vibe and omp read the same ideas in different files. Pi wants `~/.pi/agent/AGENTS.md`, lowercase tool names and `thinking`; Claude Code wants `~/.claude/CLAUDE.md`, capitalised tool names, `name:` in agent frontmatter, and commands under `commands/`; Vibe wants `~/.vibe/AGENTS.md`, TOML agent profiles with `agent_type = "subagent"`, and skills under `~/.vibe/skills/`; omp wants `~/.omp/agent/AGENTS.md`, its own tool names (`find` is semantic search, so the pi `find` becomes `glob`), `thinking-level:`, agents in `agents/`, and prompt templates in `prompts/`.
 
-agent-state does not keep a copy per host. It keeps one source (`shared/`) and renders each host's home from it, with the translation rules in `extensions/pi-state/translate.ts` (tested) mirrored in `tools/state.py` (the implementation every host calls). Vibe's rules live in `tools/state.py` alone: `translate.ts` covers pi and Claude, and `tests/state.test.mjs` covers Vibe.
+agent-state does not keep a copy per host. It keeps one source (`shared/`) and renders each host's home from it, with the translation rules in `extensions/pi-state/translate.ts` (tested) mirrored in `tools/state.py` (the implementation every host calls). Vibe's and omp's rules live in `tools/state.py` alone: `translate.ts` covers pi and Claude, and `tests/state.test.mjs` covers Vibe and omp.
 
 ## The clone is not a home
 
@@ -18,7 +18,7 @@ Rendering writes *into* the host homes and never reads them back. A rendered fil
 
 ## Which hosts a machine renders
 
-A machine may run any of the three hosts. `sync` and `pull` render the hosts named in `config.json`'s `hosts` key, or in `AGENT_STATE_HOSTS` (comma-separated), which wins over the file. With neither, they render all three. A host outside that list is skipped, and `check` stays silent about it, so a Claude-only machine never grows a `~/.pi/agent` or a `~/.vibe`, and the reverse.
+A machine may run any of the four hosts. `sync` and `pull` render the hosts named in `config.json`'s `hosts` key, or in `AGENT_STATE_HOSTS` (comma-separated), which wins over the file. With neither, they render all four. A host outside that list is skipped, and `check` stays silent about it, so a Claude-only machine never grows a `~/.pi/agent` or a `~/.vibe`, and the reverse.
 
 ## `{{AGENT_STATE}}`
 
