@@ -152,8 +152,13 @@ rig/                 the rig kit: agents, skills, installers, bench tests, and
                      .rig/playbooks/ (the playbooks the contract reads)
 plugin/              the Claude Code plugin (commands, hooks)
 extensions/pi-state/ the pi extension: an /agent-state command over the manager
+extensions/promptimize/ the omp extension: the /promptimize popup and its prompt core
 tools/state.py       the manager every host calls
 ```
+
+`extensions/promptimize/` is loaded by omp from the clone through the host-only
+`~/.omp/agent/config.yml`; nothing is copied into `~/.omp/agent/extensions/`.
+The pi extension stays in `extensions/pi-state/` and is installed by hand.
 
 `docs/subagents.md` compares the ways Claude Code runs work at once and maps them onto this setup.
 
