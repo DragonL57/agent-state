@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-11 Remove the final-reviewer step from the review flow
+
+- `review.md` no longer schedules `final-reviewer`; a correction delta goes to the reviewers that raised it. The deep-review trigger, the 40-turn final budget, and the final-pass sentence are gone. `reviewing.md` A3 and `workflow.md` step 6 follow.
+- `shared/AGENTS.md` drops the deep-review bullet and the final-reviewer add clause. `HARNESS.md`'s sensitive-path rule takes the user's own read.
+- Both `docs-reviewer` copies drop the final-pass ordering; both `uiux-reviewer` copies drop the final-reviewer ownership clause.
+- The agent definition and its model pinning stay, available like `fallback-runner`.
+
 ### TASK-10 Enforce general interface design rules in the rig
 
 - The kit ships `.rig/playbooks/ui.md`: the general rules from the owner's DESIGN.md, as the floor under a project's own decisions. Order: the project's recorded decisions, the HIG on an Apple-platform surface, then these rules as the floor everywhere. An unchosen default that breaks one is a must-fix; a deliberate recorded project choice is a user decision.

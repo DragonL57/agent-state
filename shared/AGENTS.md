@@ -207,14 +207,11 @@ Before the first `todo list` of a request that will edit a file or write a plan,
   slice, then run one round of `spec-reviewer` and `taste-reviewer` in
   parallel for a change above the single-file exemption, whoever wrote it.
   For parallel work the integration pass is the slice's review.
-- A large change gets the deep review: more than 400 changed lines, counted as
-  added and deleted in `git diff --numstat`.
 - A landed must-fix gets one correction check, not another round: send the
-  delta to the reviewers that raised it and `final-reviewer`, 8 turns per
+  delta to the reviewers that raised it, 8 turns per
   launch, and repeat only while a must-fix lands.
-- Add `test-reviewer` when behavior changed, `docs-reviewer` when a documented
-  rule changed, and `final-reviewer` for a large change, a change that could
-  fail end to end, or before a merge. `review.md` may add to this set.
+- Add `test-reviewer` when behavior changed and `docs-reviewer` when a
+  documented rule changed. `review.md` may add to this set.
 - The orchestrator never reviews its own change in place of them, and it
   never asks the user whether to review. Keep the plan, the brief, and the check
   in the orchestrator. SLYE governs the prose around a reviewer report.
