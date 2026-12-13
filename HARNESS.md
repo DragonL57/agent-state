@@ -17,7 +17,7 @@ Delete an open item when it lands. A settled decision stays until it stops being
 
 ## Sensitive paths
 
-A change touching one of these takes `final-reviewer` and the user's own read:
+A change touching one of these takes the user's own read:
 
 - `hosts/**`: host-only settings, and the ignore rules that keep them untracked.
 - `tools/state.py`: the secret scan and the `HOST_ONLY` list.
