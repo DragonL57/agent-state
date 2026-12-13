@@ -25,7 +25,7 @@ Eight rules hold for every reviewer.
 
 - **A1 Report at most five `minor` findings per review, and never one the formatter, linter, type checker, or CI already enforces.** Name the consequence of a finding: the input, the path, the contract it breaks.
 - **A2 Take behavior evidence from the brief's `Existing evidence` first, then from one command you run: read-only, under two minutes, with any probe written under `/tmp` and deleted.** File a claim neither source settles as `plausible risk`.
-- **A3 Report a missing reviewer as the finding.** A delegated change outside the single-file exemption owes `spec-reviewer` and `taste-reviewer`, and their absence goes at the top of the report as `Unverified`. `review.md` step 1 names which reviewers a documented rule, a behavior change, and a sensitive path add.
+- **A3 Report a missing reviewer as the finding.** A change above the single-file exemption owes `spec-reviewer` and `taste-reviewer`, and their absence goes at the top of the report as `Unverified`. `review.md` step 1 names which reviewers a documented rule, a behavior change, and a sensitive path add.
 - **A4 Re-check a `must-fix` with one read-only command before reporting it, say under `Checked` what you ran, and drop or downgrade a finding that does not survive.** Three re-checks per review, inside A2's two-minute cap. The cross-model refutation is the orchestrator's, in `review.md` step 5.
 - **A5 Name the commit or tree state your approval covers.** An approval covers one tree: a later commit, a mid-review fix, or a hand-resolved merge voids it, and those files need a fresh read.
 - **A6 Send findings to the author; do not apply the fix yourself.**

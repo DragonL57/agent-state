@@ -276,12 +276,12 @@ grep -qF 'Every step that applies runs' "$fresh_target/.rig/playbooks/review.md"
     echo "FAIL: review.md no longer requires every step that applies" >&2
     exit 1
 }
-grep -qF 'A delegated change takes the review step' "$fresh_target/.rig/playbooks/workflow.md" || {
-    echo "FAIL: workflow.md no longer says a delegated change takes the review step" >&2
+grep -qF 'A change above the single-file exemption takes the review step' "$fresh_target/.rig/playbooks/workflow.md" || {
+    echo "FAIL: workflow.md no longer says a change above the single-file exemption takes the review step" >&2
     exit 1
 }
-grep -qF 'A delegated change takes the review step' "$fresh_target/.rig/playbooks/review.md" || {
-    echo "FAIL: review.md no longer says a delegated change takes the review step" >&2
+grep -qF 'A change above the single-file exemption takes the review step' "$fresh_target/.rig/playbooks/review.md" || {
+    echo "FAIL: review.md no longer says a change above the single-file exemption takes the review step" >&2
     exit 1
 }
 grep -qF 'is reported as a defect in the run' "$fresh_target/.rig/playbooks/workflow.md" || {

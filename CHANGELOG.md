@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### TASK-8 Revise the contract and rig flow against the general AGENTS.md
+
+- `shared/AGENTS.md` is revised from the general rulebook: Dependencies and APIs, Security, and Errors and edge cases are added; Research first becomes Understanding and research first and is expanded; Scope and code quality replaces Lazy senior dev mode; each moved rule is deleted from its old section so it appears once.
+- `rig/.rig/playbooks/workflow.md` confirms the working directory and branch before the first edit, and runs the repo's build, lint, typecheck and tests with real output.
+- `rig/.rig/playbooks/testing.md` tests the failure path from the requirement, names the boundary cases, requires the real database at SQL boundaries, and treats a green suite as evidence, not proof.
+- The contract's Backlog line tells a session to install `backlog.md` with `npm i -g --prefix ~/.local backlog.md` when `command -v backlog` fails, before the generated block.
+- Delegation is for parallel slices only: the main session writes a change that has no slice to run beside it, and every change above the single-file exemption takes `spec-reviewer` and `taste-reviewer` whoever wrote it.
+- Review cost: one round of spec and taste is the default after the change is built; a large change (more than 400 changed lines, counted as added and deleted in `git diff --numstat`) adds `final-reviewer`; a landed must-fix gets one 8-turn correction check, repeated only while a must-fix lands.
+
 ### TASK-7 Render the omp home
 
 - omp (oh-my-pi) is the fourth host. `sync` renders `~/.omp/agent/AGENTS.md` from `shared/AGENTS.md` plus `hosts/omp/AGENTS.append.md`, copies `HARNESS.md` beside it, writes each shared agent to `~/.omp/agent/agents/<name>.md`, copies `shared/prompts/` to `~/.omp/agent/prompts/`, and symlinks every shared skill except the pi-only ones into `~/.omp/agent/skills/`.
