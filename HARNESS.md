@@ -15,6 +15,15 @@ Delete an open item when it lands. A settled decision stays until it stops being
 - **A declared Vibe subagent gets no MCP tool.** Vibe binds the child with `integrations_enabled=False` and an empty MCP grant (`mistralai_vibe_local_harness/vibe/_subagents/_configuration.py`), and measures the ceiling against a catalogue built with `defer_mcp=True` (`vibe/app_server/_runtime.py`). The renderer writes no MCP glob into `enabled_tools`. When Vibe fills the grant, add one `<server>_*` glob per `[[mcp_servers]]` in the host `config.toml`. `enabled_tools` matches the name Vibe publishes (`<server>_<tool>`), and the Runtime route (`mcp_<server>.<tool>`) is a different name.
 - **The rig's own installer is still in `rig/`.** `rig/install.sh` writes the kit into a *target project*; it has not been re-pointed at agent-state. Decide whether the kit keeps its own project installer or becomes `rig/` inside this repository only.
 
+## Sensitive paths
+
+A change touching one of these takes `final-reviewer` and the user's own read:
+
+- `hosts/**`: host-only settings, and the ignore rules that keep them untracked.
+- `tools/state.py`: the secret scan and the `HOST_ONLY` list.
+- `shared/AGENTS.md`: the Tier 0 protocol and the autonomy and git-hygiene clauses.
+- `rig/install.sh`: it writes into the user's project.
+
 ## Settled
 
 - **Vibe is the third host.** `~/.vibe` renders `AGENTS.md` and `HARNESS.md`, symlinks every shared skill except the pi-only ones into `skills/`, and writes each shared agent as `agents/<name>.toml` with `agent_type = "subagent"`. `model:` and `thinking:` are dropped, so a Vibe subagent inherits the session's model and effort, as a Claude agent does. `sync` removes an agent file it wrote and would no longer write, and a skill link it no longer writes. An agent file without the renderer's marker is the owner's and survives; under `skills/` only a real directory survives, so a hand-installed skill such as `kaneo-api` must be a directory, not a symlink. Vibe's `config.toml` and `hooks.toml` stay host-only, and `shared/prompts/` is not rendered: `~/.vibe/prompts/` holds custom system prompts, not user commands.

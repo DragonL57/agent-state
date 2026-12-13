@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 - 2026-12-13
 
 ### TASK-8 Revise the contract and rig flow against the general AGENTS.md
 
@@ -71,9 +71,9 @@
 - Three shared lines name a skill or prompt directory relative to the harness home instead of one host's absolute path: `shared/agents/uiux-reviewer.md`, `shared/skills/instruction-craft/SKILL.md`.
 - Snapshot reads a dotted version string (`3.1048.0`) as a version, so a lockfile's `@aws-sdk/token-providers` entry no longer blocks every commit.
 
-## 0.1.0
+### Initial import
 
-First release of agent-state, a fork of `pi-state-sync` that serves pi and Claude Code from one tree.
+First release of agent-state, a fork of `pi-state-sync` that serves pi, Claude Code, Vibe and omp from one tree.
 
 - Rename the package, the command (`/agent-state`), and the repository to agent-state.
 - One manager, `tools/state.py`, backs the pi extension and the Claude Code plugin, so the verbs cannot diverge: `pull`, `status`, `snapshot`, `push`, `sync`, `check`, `hosts`.
