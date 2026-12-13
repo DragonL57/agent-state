@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-20T07:04:00Z'
-updated_date: '2026-11-20T07:23:00Z'
+updated_date: '2026-12-13T06:25:37Z'
 labels: []
 dependencies: []
 ordinal: 6000
@@ -39,4 +39,6 @@ Delete the evidence section and the source list. Move the skill rules into refer
 
 <!-- SECTION:NOTES:BEGIN -->
 User rulings: no citations of any kind; the nearest-file rule goes in the trimming section; format shape only; no CLAUDE.md line; a reference file; TASK-6 owns the commit and the changelog. Reviews: spec-reviewer changes needed (3 must-fix, all fixed). taste-reviewer changes needed (1 must-fix, fixed; 5 minor fixed; 2 rejected).
+
+Board note at 0.1.0: AC1 requires sources and citations; AC2 forbids any source name. The user's later ruling ('no citations of any kind', above) supersedes AC1. AC2's 'section 1 / section 2' and 'section 6 carries the nearest-file rule' no longer match the file: the sentence section is 1, and the nearest-file rule is in section 5. Rewrite the criteria before resuming; the commit (8b0cea7) is landed but the task stays open.
 <!-- SECTION:NOTES:END -->
