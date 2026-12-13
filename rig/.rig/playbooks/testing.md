@@ -10,7 +10,7 @@ For shipping code, tests are maintained evidence for observable product promises
 
 ## Start from the invariants
 
-For shipping work, the planner turns the requirement into "when X, then Y" invariants and writes each as a test against the sketched interface, before the implementation exists. Run them and check they fail for the missing behavior, rather than an import error or a typo. The implementer makes them pass and adds tests for promises the implementation reveals.
+For shipping work, the planner turns the requirement into "when X, then Y" invariants and writes each as a test against the sketched interface, before the implementation exists. Run them and check they fail for the missing behavior, rather than an import error or a typo. The implementer makes them pass and adds tests for promises the implementation reveals. A failure-path test takes its expected value from the requirement, never the value the code happens to produce. Test the boundary cases explicitly: empty, zero, one, exactly at the limit, too large, duplicate, malformed, and wrong type.
 
 ## Judge each test with two imagined edits
 
@@ -26,4 +26,9 @@ Keep a test that fails under the first edit and survives the second. The second 
 - Assert exactly what the contract promises. An effect on an external system is behavior; a call to an internal helper is implementation. The error type callers branch on is the contract; its message usually is not.
 - Pair a "this never happens" test with a case where it happens, so the test shows it can see the effect.
 - Use coarse fakes at real boundaries (network, storage, clock, providers) shaped by the provider's documented contract, and real code inside them.
+- Use the real database or a clean test database for anything involving SQL.
 - Add a test only when it protects a promise whose breakage is a bug, beyond what types, static analysis, compilation, linting, existence checks, or a stronger test already guarantee. Use a few representative fixtures.
+
+## A green suite is evidence, not proof
+
+A passing suite proves the tests ran, not that the code is right. An assertion that runs lines without testing behavior is decoration.
