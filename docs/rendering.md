@@ -144,8 +144,9 @@ has 24 uses across 19 files. Each renderer site resolves it:
 - the Claude skills, which are links into the clone and need no rewrite.
 
 Three shared lines name a host's own rendered output instead of clone content:
-`shared/agents/uiux-reviewer.md:56` and `:66` name a skill directory, and
-`shared/skills/instruction-craft/SKILL.md:187` names `prompts/`. Write those
+two skill directories in `shared/agents/uiux-reviewer.md`, under `Read the HIG`
+and `Measure in a browser`, and `prompts/` in
+`shared/skills/instruction-craft/SKILL.md:187`. Write those
 relative to the harness's own directories, as `uiux-reviewer.md` already does
 for a project's `.agents/skills/`. Each loses its literal "on pi" and "on
 Claude Code" split, which becomes false once one text renders for both hosts.

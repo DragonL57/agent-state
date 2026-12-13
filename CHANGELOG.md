@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### TASK-10 Enforce general interface design rules in the rig
+
+- The kit ships `.rig/playbooks/ui.md`: the general rules from the owner's DESIGN.md, as the floor under a project's own decisions. Order: the project's recorded decisions, the HIG on an Apple-platform surface, then these rules as the floor everywhere. An unchosen default that breaks one is a must-fix; a deliberate recorded project choice is a user decision.
+- `implementer` reads the rulebook. `uiux-reviewer` names the rule each finding rests on, states the three-level order, and points at the delivery gate.
+- The contract's `apple-design` row names that order. `workflow.md` step 2 derives its plan-review trigger from `review.md` instead of restating the list.
+- `tests/rig-ui-rules.test.mjs` asserts the playbook ships, both copies of each agent name it, and the reviewer states the HIG before the general rules.
+
 ## 0.1.0 - 2026-12-13
 
 ### TASK-8 Revise the contract and rig flow against the general AGENTS.md
