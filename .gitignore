@@ -20,6 +20,12 @@ downloads/
 .last-cleanup
 *.bak.*
 
+# omp host state, if a checkout ever sits in ~/.omp/agent
+/config.yml
+config.yml.bak*
+/mcp.json
+/profiles/
+
 # Vibe host state, if a checkout ever sits in ~/.vibe
 /config.toml
 /config.toml.bak

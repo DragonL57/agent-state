@@ -84,12 +84,14 @@ function fixture() {
 	mkdirSync(join(root, "hosts", "pi"), { recursive: true });
 	mkdirSync(join(root, "hosts", "claude", "output-styles"), { recursive: true });
 	mkdirSync(join(root, "hosts", "vibe"), { recursive: true });
+	mkdirSync(join(root, "hosts", "omp"), { recursive: true });
 	writeFileSync(
 		join(root, "shared", "AGENTS.md"),
 		"# Contract\n\nRead the playbooks.\n\n| Tool | Load it when | Never when |\n|---|---|---|\n| `example` | always | never |\n",
 	);
 	writeFileSync(join(root, "hosts", "pi", "AGENTS.append.md"), "# Pi only\n");
 	writeFileSync(join(root, "hosts", "vibe", "AGENTS.append.md"), "# Vibe only\n");
+	writeFileSync(join(root, "hosts", "omp", "AGENTS.append.md"), "# omp only\n");
 	mkdirSync(join(root, "shared", "prompts"), { recursive: true });
 	writeFileSync(
 		join(root, "shared", "prompts", "duo.md"),
@@ -98,6 +100,9 @@ function fixture() {
 	writeFileSync(join(root, "hosts", "pi", "settings.json"), "{}\n");
 	writeFileSync(join(root, "shared", "skills", "example", "SKILL.md"), "---\nname: example\n---\n");
 	writeFileSync(join(root, "shared", "skills", "pi-state-sync", "SKILL.md"), "---\nname: pi-state-sync\n---\n");
+	// The fixture is a three-host tree, as it was before omp joined: a test that
+	// wants the full default set, or omp alone, writes its own config.json.
+	writeFileSync(join(root, "config.json"), '{"hosts": ["pi", "claude", "vibe"]}\n');
 	git(root, "init", "-q", "-b", "main");
 	cpSync(new URL("../tools/state.py", import.meta.url).pathname, join(root, "tools", "state.py"));
 	git(root, "add", "-A");
@@ -464,6 +469,119 @@ test("vibe gets the contract, the shared skills, and the agents as TOML subagent
 		rmSync(pi, { recursive: true, force: true });
 		rmSync(claude, { recursive: true, force: true });
 		rmSync(vibe, { recursive: true, force: true });
+	}
+});
+
+test("omp gets the contract, the shared skills, the agents and the prompts", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const claude = mkdtempSync(join(tmpdir(), "agent-claude-"));
+	const vibe = mkdtempSync(join(tmpdir(), "agent-vibe-"));
+	const omp = mkdtempSync(join(tmpdir(), "agent-omp-"));
+	const run = (verb) =>
+		spawnSync("python3", ["-I", MANAGER, verb], {
+			env: {
+				...process.env,
+				AGENT_STATE_DIR: root,
+				AGENT_PI_HOME: pi,
+				AGENT_CLAUDE_HOME: claude,
+				AGENT_VIBE_HOME: vibe,
+				AGENT_OMP_HOME: omp,
+				AGENT_STATE_TEST: "1",
+			},
+			encoding: "utf8",
+		});
+	try {
+		writeFileSync(join(root, "config.json"), '{"hosts": ["omp"]}\n');
+		writeFileSync(
+			join(root, "shared", "agents", "worker.md"),
+			[
+				"---",
+				"description: >-",
+				"  Does the work.",
+				"tools: read, bash, write, find, codemode",
+				"thinking: high",
+				"model: mistral/some-model",
+				"exclude_extensions: pi-mcp-adapter",
+				"---",
+				"",
+				"Read `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`.",
+				"",
+			].join("\n"),
+		);
+		const result = run("sync");
+		assert.equal(result.status, 0, result.stderr);
+
+		const contract = readFileSync(join(omp, "AGENTS.md"), "utf8");
+		assert.match(contract, /^# Contract\n\nRead the playbooks\.\n/);
+		assert.match(contract, /# omp only/);
+		assert.ok(existsSync(join(omp, "skills", "example", "SKILL.md")), "the shared skill is linked");
+		assert.ok(!existsSync(join(omp, "skills", "pi-state-sync")), "omp gets no pi-only skill");
+
+		const agent = readFileSync(join(omp, "agents", "worker.md"), "utf8");
+		assert.match(agent, /^name: worker$/m);
+		// The folded description reaches omp as one line, and omp needs it.
+		assert.match(agent, /^description: Does the work\.$/m);
+		// omp's find is semantic search: the pi name-pattern tool becomes glob,
+		// and codemode becomes the eval cells.
+		assert.match(agent, /^tools: read, bash, write, glob, eval$/m);
+		assert.match(agent, /^thinking-level: high$/m);
+		assert.doesNotMatch(agent, /^(model|exclude_extensions):/m, "the subagent inherits the session model");
+		assert.match(agent, new RegExp(literal(root)), "the body names the clone");
+
+		const prompt = readFileSync(join(omp, "prompts", "duo.md"), "utf8");
+		assert.match(prompt, /^description: Pair up$/m);
+		assert.match(prompt, new RegExp(literal(root)), "the prompt names the clone");
+		assert.doesNotMatch(prompt, /argument-hint/, "argument-hint is Claude's key");
+
+		// A machine configured for omp alone renders no other home.
+		for (const home of [pi, claude, vibe]) {
+			assert.deepEqual(readdirSync(home), [], `${home} stays untouched`);
+		}
+
+		writeFileSync(join(omp, "agents", "worker.md"), "# hand edit\n");
+		const drift = run("check");
+		assert.equal(drift.status, 1);
+		assert.match(drift.stdout, /the omp copy at .*worker\.md is stale/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(claude, { recursive: true, force: true });
+		rmSync(vibe, { recursive: true, force: true });
+		rmSync(omp, { recursive: true, force: true });
+	}
+});
+
+test("an omp agent omp would drop or reserve is refused, and nothing is half-rendered", () => {
+	const root = fixture();
+	const omp = mkdtempSync(join(tmpdir(), "agent-omp-"));
+	const run = (verb) =>
+		spawnSync("python3", ["-I", MANAGER, verb], {
+			env: {
+				...process.env,
+				AGENT_STATE_DIR: root,
+				AGENT_OMP_HOME: omp,
+				AGENT_STATE_TEST: "1",
+			},
+			encoding: "utf8",
+		});
+	try {
+		writeFileSync(join(root, "config.json"), '{"hosts": ["omp"]}\n');
+
+		writeFileSync(join(root, "shared", "agents", "worker.md"), "---\ntools: read\n---\n\nBody.\n");
+		let result = run("sync");
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /has no description/);
+		unlinkSync(join(root, "shared", "agents", "worker.md"));
+
+		writeFileSync(join(root, "shared", "agents", "main.md"), "---\ndescription: A thing.\n---\n\nBody.\n");
+		result = run("sync");
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /reserves/);
+		assert.ok(!existsSync(join(omp, "agents")), "a refused render writes no agent");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(omp, { recursive: true, force: true });
 	}
 });
 
@@ -899,11 +1017,14 @@ test("hosts prints the configured hosts only", () => {
 
 test("hosts prints each home's default when no override is set", () => {
 	const root = fixture();
+	// No config.json, so the defaults decide the list: every host the manager knows.
+	rmSync(join(root, "config.json"));
 	const home = mkdtempSync(join(tmpdir(), "agent-home-"));
 	const env = { ...process.env, AGENT_STATE_DIR: root, HOME: home };
 	delete env.AGENT_PI_HOME;
 	delete env.AGENT_CLAUDE_HOME;
 	delete env.AGENT_VIBE_HOME;
+	delete env.AGENT_OMP_HOME;
 	delete env.AGENT_STATE_TEST;
 	delete env.AGENT_STATE_HOSTS;
 	try {
@@ -912,6 +1033,7 @@ test("hosts prints each home's default when no override is set", () => {
 		assert.match(result.stdout, new RegExp("^pi:\\s+" + literal(join(home, ".pi", "agent")) + "$", "m"));
 		assert.match(result.stdout, new RegExp("^claude:\\s+" + literal(join(home, ".claude")) + "$", "m"));
 		assert.match(result.stdout, new RegExp("^vibe:\\s+" + literal(join(home, ".vibe")) + "$", "m"));
+		assert.match(result.stdout, new RegExp("^omp:\\s+" + literal(join(home, ".omp", "agent")) + "$", "m"));
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 		rmSync(home, { recursive: true, force: true });

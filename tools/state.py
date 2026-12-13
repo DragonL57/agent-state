@@ -10,9 +10,11 @@ homes from it:
                     conventions, plus the Claude plugin
     ~/.vibe         Vibe's home; rendered from shared/ in Vibe's conventions
                     (AGENTS.md, skills, agents as TOML subagents)
+    ~/.omp/agent    omp's home; rendered from shared/ in omp's conventions
+                    (AGENTS.md, skills, agents, prompts)
 
 The hosts a machine renders come from `AGENT_STATE_HOSTS`, then this clone's
-`config.json` `hosts` key, then all three.
+`config.json` `hosts` key, then all of them.
 
 Commands (same verbs on every host):
 
@@ -73,6 +75,11 @@ HOST_ONLY = (
     "downloads/",
     "session-env/",
     ".last-cleanup",
+    # omp's home: credentials, sessions, caches, and its own YAML config. A
+    # profile keeps a whole second home under `profiles/`.
+    "config.yml",
+    "mcp.json",
+    "profiles/",
     # Vibe's home: credentials, trust, caches, sessions, and its own config.
     "config.toml",
     "hooks.toml",
@@ -109,6 +116,7 @@ SHARED = Path("shared")
 PI = Path("hosts/pi")
 CLAUDE = Path("hosts/claude")
 VIBE = Path("hosts/vibe")
+OMP = Path("hosts/omp")
 # A host-only name there is the tracked portable subset, rendered into the
 # home's own file: a host's credentials are never tracked, but its command
 # wiring is.
@@ -118,12 +126,13 @@ STATUSLINE_SOURCE = Path("shared/statusline/claude.sh")
 
 
 def _bind(root: Path) -> None:
-    global SHARED, PI, CLAUDE, VIBE
-    SHARED, PI, CLAUDE, VIBE = (
+    global SHARED, PI, CLAUDE, VIBE, OMP
+    SHARED, PI, CLAUDE, VIBE, OMP = (
         root / "shared",
         root / "hosts" / "pi",
         root / "hosts" / "claude",
         root / "hosts" / "vibe",
+        root / "hosts" / "omp",
     )
 
 
@@ -448,6 +457,70 @@ def vibe_agent(root: Path, path: Path) -> str:
     return "\n".join(lines)
 
 
+OMP_TOOLS = {
+    "read": ["read"],
+    "bash": ["bash"],
+    "write": ["write"],
+    "edit": ["edit"],
+    "replace": ["edit"],
+    "replace_match": ["edit"],
+    "insert": ["edit"],
+    "grep": ["grep"],
+    # omp's `find` is semantic code search, not a name pattern: the pi `find`
+    # and `ls` become `glob`, which is omp's name-pattern tool.
+    "find": ["glob"],
+    "ls": ["glob"],
+    "glob": ["glob"],
+    "websearch": ["web_search"],
+    # omp reads a URL with `read`; there is no separate fetch tool.
+    "webfetch": ["read"],
+    "todo": ["todo"],
+    # omp's code-execution cells are `eval`, the tool `codemode` is to pi.
+    "codemode": ["eval"],
+}
+# omp reserves these for its own agents (authoring-subagents).
+OMP_RESERVED_AGENTS = {"main", "sub"}
+
+
+def omp_agent(root: Path, path: Path) -> str:
+    """A pi agent definition as an omp subagent.
+
+    omp reads `agents/*.md` with pi's frontmatter shape, so the body carries
+    over and only three things change: the tool names become omp's, `thinking:`
+    becomes omp's `thinking-level:`, and the pi-only `exclude_extensions:` and
+    `extensions:` keys are dropped.
+
+    `model:` is dropped as the Claude and Vibe renderers drop it, so the
+    subagent inherits the session's model: a pi model id need not exist in
+    omp's catalog, and an unknown one would strand the agent at delegation.
+
+    omp reads agent files again before each delegation and needs a
+    description; it drops an agent without one, so the renderer refuses that
+    shape instead of writing it.
+    """
+    if path.stem.casefold() in OMP_RESERVED_AGENTS:
+        raise StateError(
+            f"{path} would render as the agent name {path.stem!r}, which omp reserves."
+        )
+    keys, body = _frontmatter(path.read_text())
+    description = keys.get("description", "").strip()
+    if not description:
+        raise StateError(f"{path} has no description; omp drops an agent without one.")
+    declared = [raw.strip() for raw in keys.get("tools", "").split(",") if raw.strip()]
+    tools: list[str] = []
+    for name in declared:
+        for mapped in OMP_TOOLS.get(name, [name]):
+            if mapped not in tools:
+                tools.append(mapped)
+    lines = ["---", f"name: {path.stem}", f"description: {description}"]
+    if tools:
+        lines.append(f"tools: {', '.join(tools)}")
+    if keys.get("thinking"):
+        lines.append(f"thinking-level: {keys['thinking']}")
+    lines += ["---", "", rewrite_paths(body, root)]
+    return "\n".join(lines)
+
+
 def claude_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
     """The tracked subset merged into the home's own settings file.
 
@@ -505,6 +578,7 @@ HOST_HOMES = {
     "pi": ("AGENT_PI_HOME", "~/.pi/agent"),
     "claude": ("AGENT_CLAUDE_HOME", "~/.claude"),
     "vibe": ("AGENT_VIBE_HOME", "~/.vibe"),
+    "omp": ("AGENT_OMP_HOME", "~/.omp/agent"),
 }
 DEFAULT_HOSTS = tuple(HOST_HOMES)
 
@@ -741,7 +815,47 @@ def _render_claude(root: Path, home: Path, written: list[str]) -> None:
         written.append(settings)
 
 
-RENDERERS = {"pi": _render_pi, "claude": _render_claude, "vibe": _render_vibe}
+def _render_omp(root: Path, home: Path, written: list[str]) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    # Every agent is rendered before anything is written, so a refused one
+    # leaves the home as it was instead of half-rendered.
+    agents = {
+        f"{src.stem}.md": omp_agent(root, src)
+        for src in sorted((SHARED / "agents").glob("*.md"))
+    }
+    (home / "AGENTS.md").write_text(host_contract(root, OMP))
+    written.append(str(home / "AGENTS.md"))
+    _render_harness(root, home, written)
+    (home / "agents").mkdir(parents=True, exist_ok=True)
+    for name, text in agents.items():
+        target = home / "agents" / name
+        target.write_text(text)
+        written.append(str(target))
+    # omp turns `prompts/*.md` into slash commands, as Claude does `commands/`.
+    # The file name is the command, and `argument-hint` is Claude's key, so only
+    # the description carries over.
+    for src in sorted((SHARED / "prompts").glob("*.md")):
+        keys, body = _frontmatter(src.read_text())
+        head = ["---"]
+        if keys.get("description"):
+            head.append(f"description: {keys['description']}")
+        head += ["---", "", rewrite_paths(body, root)]
+        (home / "prompts").mkdir(parents=True, exist_ok=True)
+        (home / "prompts" / src.name).write_text("\n".join(head))
+        written.append(str(home / "prompts" / src.name))
+    for src in _dirs(SHARED / "skills"):
+        if src.name not in PI_ONLY_SKILLS:
+            dst = home / "skills" / src.name
+            _link_skill(src, dst)
+            written.append(str(dst))
+
+
+RENDERERS = {
+    "pi": _render_pi,
+    "claude": _render_claude,
+    "vibe": _render_vibe,
+    "omp": _render_omp,
+}
 
 
 def render_home(root: Path, host: str) -> list[str]:
@@ -842,6 +956,15 @@ def drift(root: Path) -> Iterator[tuple[str, str]]:
             target = home / STATUSLINE
             if not target.exists() or target.read_text() != script.read_text() or not (target.stat().st_mode & 0o111):
                 yield ("claude", str(target))
+    if "omp" in hosts:
+        home = host_home("omp")
+        yield from _drift_file("omp", home / "AGENTS.md", host_contract(root, OMP))
+        yield from _drift_harness("omp", home, harness)
+        expected = {}
+        for src in sorted((SHARED / "agents").glob("*.md")):
+            expected[src.name] = omp_agent(root, src)
+        yield from _drift_agents("omp", home, expected, None)
+        yield from _drift_skills("omp", home, skills)
 
 
 # ------------------------------------------------------------------- commands
