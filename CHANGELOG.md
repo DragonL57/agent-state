@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### TASK-13 Revise the code review workflow against Google eng-practices
+
+- `review.md` and `reviewing.md` adopt the approval standard (approve a change that clearly improves code health; continuous improvement over perfection), map `minor` to `Nit:` and `user decision` to `Optional`/`Consider`, route the review areas to the existing role checks, bound review speed at the run that built the change, keep the 400-line small-change rule, and add a narrow emergency definition.
+- `CONTRIBUTING.md` gives authors the same obligations: one self-contained pull request, a what-and-why description with the task id, fix the code rather than the comment, and no expedited review.
+- Google terms are translated: CL is a change, LGTM is a clean verdict, OWNERS is the sensitive-path read plus role reviewers, and per-language style guides are the formatter, linter, type checker, and `npm run check`. The one-business-day response has no local equivalent: the run and its turn budget bound review, and a response time outside the run is a TODO.
+- Three `TODO:` lines name the conventions this repository does not have: per-path ownership, a response time outside the run, and who authorizes an emergency review.
+
+### TASK-14 Merge the rig kit into agent-state
+
+- The kit's `.rig/playbooks/`, `agents/`, `skills/`, `install.sh`, `harnesses.sh`, `models.sh`, `check-update`, and installer tests move from `rig/` to the repository root. `tests/` merges the two test sets; no file path collided.
+- Every live reference points at the new path: the contract, the agent bodies, `HARNESS.md`, `CONTRIBUTING.md`, the design and subagent docs, `package.json`, `README.md`, `tools/rig-sync.sh`, and the tests. The installer and `check-update` keep `DragonL57/rig` as their upstream kit source, because this repository lacks the kit's root `AGENTS.md` template and `.agents/skills/`; repointing them would abort an install.
+- `docs/rendering.md` keeps the 2026-11-18 audit paths and marks them as the old tree.
+
 ### TASK-12 Move promptimize into agent-state as the pi-style omp popup
 
 - `extensions/promptimize/` tracks the omp port: the pi popup's compose, model picker, interview and result stages as an omp custom-UI overlay. `core.ts` and `LICENSE` keep the MIT package's prompt logic; `index.ts` is the port.

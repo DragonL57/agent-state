@@ -95,7 +95,7 @@ function fixture() {
 	mkdirSync(join(root, "shared", "prompts"), { recursive: true });
 	writeFileSync(
 		join(root, "shared", "prompts", "duo.md"),
-		"---\ndescription: Pair up\n---\n\nRead `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`.\n",
+		"---\ndescription: Pair up\n---\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 	);
 	writeFileSync(join(root, "hosts", "pi", "settings.json"), "{}\n");
 	writeFileSync(join(root, "shared", "skills", "example", "SKILL.md"), "---\nname: example\n---\n");
@@ -208,15 +208,15 @@ test("a prose change needs no task, and a task file alone commits", () => {
 		assert.equal(result.code, 0, result.err);
 
 		// Prose outside `docs/` is a document stage, and the playbooks are most of it.
-		mkdirSync(join(root, "rig", "agents"), { recursive: true });
-		writeFileSync(join(root, "rig", "agents", "worker.md"), "rule\n");
+		mkdirSync(join(root, "agents"), { recursive: true });
+		writeFileSync(join(root, "agents", "worker.md"), "rule\n");
 		writeFileSync(join(root, "shared", "AGENTS.MD"), "contract\n");
 		result = manager(root, "snapshot", "chore: tighten a playbook");
 		assert.equal(result.code, 0, result.err);
 		assert.equal(git(root, "log", "-1", "--format=%s"), "chore: tighten a playbook");
 
 		// One non-prose path beside the prose needs the task.
-		writeFileSync(join(root, "rig", "agents", "worker.md"), "rule 2\n");
+		writeFileSync(join(root, "agents", "worker.md"), "rule 2\n");
 		writeFileSync(join(root, "shared", "secret.env"), "KEY=1\n");
 		result = manager(root, "snapshot", "chore: prose and a config");
 		assert.equal(result.code, 1);
@@ -419,7 +419,7 @@ test("vibe gets the contract, the shared skills, and the agents as TOML subagent
 				"model: mistral/some-model",
 				"---",
 				"",
-				"Read `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`.",
+				"Read `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.",
 				"",
 			].join("\n"),
 		);
@@ -505,7 +505,7 @@ test("omp gets the contract, the shared skills, the agents and the prompts", () 
 				"exclude_extensions: pi-mcp-adapter",
 				"---",
 				"",
-				"Read `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`.",
+				"Read `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.",
 				"",
 			].join("\n"),
 		);
@@ -1148,16 +1148,16 @@ test("a rendered file names a target that exists on this machine", () => {
 	const realHome = process.env.HOME;
 	try {
 			writeFileSync(join(root, "config.json"), '{"hosts": ["pi", "claude", "vibe"]}\n');
-		mkdirSync(join(root, "rig", ".rig", "playbooks"), { recursive: true });
-		writeFileSync(join(root, "rig", ".rig", "playbooks", "workflow.md"), "# Workflow\n");
+		mkdirSync(join(root, ".rig", "playbooks"), { recursive: true });
+		writeFileSync(join(root, ".rig", "playbooks", "workflow.md"), "# Workflow\n");
 		writeFileSync(
 			join(root, "shared", "AGENTS.md"),
-			"# Contract\n\nRead `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`.\n",
+			"# Contract\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 		);
 		mkdirSync(join(root, "shared", "agents"), { recursive: true });
 		writeFileSync(
 			join(root, "shared", "agents", "worker.md"),
-			"---\ndescription: worker\ntools: read\n---\n\nRead `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`.\n",
+			"---\ndescription: worker\ntools: read\n---\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 		);
 		mkdirSync(join(fakeHome, ".probe"), { recursive: true });
 		process.env.HOME = fakeHome;

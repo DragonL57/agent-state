@@ -13,7 +13,7 @@ Delete an open item when it lands. A settled decision stays until it stops being
 - **Vibe has no behind-check hook.** The Claude plugin tells a session once when the checkout is behind origin; Vibe's `session_start` hook could do the same through `additional_context`, but nothing renders `~/.vibe/hooks.toml` yet. Until then, `pull` from the `agent-state` skill is the check.
 - **omp-side drift coverage is partial.** `check` compares omp's `AGENTS.md`, `HARNESS.md`, agent files and skill links. A hand edit to a rendered prompt under `~/.omp/agent/prompts/` is not compared, as on pi.
 - **A declared Vibe subagent gets no MCP tool.** Vibe binds the child with `integrations_enabled=False` and an empty MCP grant (`mistralai_vibe_local_harness/vibe/_subagents/_configuration.py`), and measures the ceiling against a catalogue built with `defer_mcp=True` (`vibe/app_server/_runtime.py`). The renderer writes no MCP glob into `enabled_tools`. When Vibe fills the grant, add one `<server>_*` glob per `[[mcp_servers]]` in the host `config.toml`. `enabled_tools` matches the name Vibe publishes (`<server>_<tool>`), and the Runtime route (`mcp_<server>.<tool>`) is a different name.
-- **The rig's own installer is still in `rig/`.** `rig/install.sh` writes the kit into a *target project*; it has not been re-pointed at agent-state. Decide whether the kit keeps its own project installer or becomes `rig/` inside this repository only.
+- **The rig's own installer sits at the repository root.** `install.sh` writes the kit into a *target project*; it has not been re-pointed at agent-state, because this repository lacks the kit's root `AGENTS.md` template and `.agents/skills/`. Its upstream stays `DragonL57/rig`. Decide whether the repository keeps the project installer or drops it.
 
 ## Sensitive paths
 
@@ -22,7 +22,7 @@ A change touching one of these takes the user's own read:
 - `hosts/**`: host-only settings, and the ignore rules that keep them untracked.
 - `tools/state.py`: the secret scan and the `HOST_ONLY` list.
 - `shared/AGENTS.md`: the Tier 0 protocol and the autonomy and git-hygiene clauses.
-- `rig/install.sh`: it writes into the user's project.
+- `install.sh`: it writes into the user's project.
 
 ## Settled
 

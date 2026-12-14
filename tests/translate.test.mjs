@@ -36,11 +36,11 @@ test("pi tools become capitalised Claude tools, once each", () => {
 });
 
 test("state paths point at the clone, where the content lives", () => {
-	const text = "Read `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md` and `{{AGENT_STATE}}/AGENTS.md`.";
+	const text = "Read `{{AGENT_STATE}}/.rig/playbooks/workflow.md` and `{{AGENT_STATE}}/AGENTS.md`.";
 	const out = claudePaths(text, ROOT);
 	assert.equal(
 		out,
-		"Read `/home/user/agent-state/rig/.rig/playbooks/workflow.md` and `/home/user/agent-state/AGENTS.md`.",
+		"Read `/home/user/agent-state/.rig/playbooks/workflow.md` and `/home/user/agent-state/AGENTS.md`.",
 	);
 });
 
