@@ -7,7 +7,7 @@ npm install
 npm run check
 ```
 
-Node 24 LTS from the official binary; see [README Development](README.md#development).
+Node 24 LTS from the official binary and Python 3.11+; see [README Development](README.md#development).
 
 Try the extension without installing it:
 

@@ -14,6 +14,11 @@
 - `observe.py resolve` closes, declines, supersedes, or parks one entry, appends the fix commit to the resolution, and archives tracked entries under `observations/archive/` and local entries under `observations/local/archive/`.
 - `.rig/playbooks/observations.md` defines the review: cluster, worktree, reviewers, land, resolve. `rig-pickup` and the workflow commit step surface a due review.
 
+### TASK-22 Wire the observation check into the repo check
+
+- `npm run check` runs `observe.py check` after the tests and typecheck, with `AGENT_STATE_DIR` cleared so it validates the checkout npm runs in. The check needs Python 3.11+ (`tomllib`).
+- `tools/state.py` refuses a tracked `observations/local/` path as host-only at snapshot before staging and at push.
+
 ## 0.2.0 - 2026-12-14
 
 ### TASK-16 Bump the development Node to 24

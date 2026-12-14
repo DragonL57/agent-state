@@ -233,12 +233,13 @@ It is public because the owner chose to keep it public. Read `shared/AGENTS.md` 
 
 ## Development
 
-Node 24 LTS is the development runtime (`.node-version`). Use the official binary or a version manager: the Ubuntu `nodejs` package is compiled without TypeScript support, so the `.ts` imports in the tests fail with `ERR_UNKNOWN_FILE_EXTENSION`.
+Node 24 LTS is the development runtime (`.node-version`), and Python 3.11 or newer runs the observation store (`tomllib`). Use the official binary or a version manager: the Ubuntu `nodejs` package is compiled without TypeScript support, so the `.ts` imports in the tests fail with `ERR_UNKNOWN_FILE_EXTENSION`.
 
 ```bash
-npm test          # node --test: manager, translation, extension helpers
+npm test                    # node --test: manager, observation store, translation, extension
 npm run typecheck
-npm run check     # both
+npm run check:observations  # the observation store
+npm run check               # all three
 ```
 
 The suite renders into temporary homes only. With `AGENT_STATE_TEST=1` set, the manager refuses to run unless every configured host's home variable is given (`AGENT_PI_HOME`, `AGENT_CLAUDE_HOME`, `AGENT_VIBE_HOME`, `AGENT_OMP_HOME`). The guard only covers the calls that set it, so every test that spawns the manager hands over all four homes, and the suite clears an inherited `AGENT_STATE_HOSTS` before it starts.

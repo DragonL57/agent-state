@@ -44,7 +44,7 @@ from pathlib import Path
 REPO = "DragonL57/agent-state"
 DEFAULT_REMOTE = f"https://github.com/{REPO}.git"
 
-# Files and directories that belong to a host, never to the shared tree.
+# Files and directories that belong to one machine, never to the shared tree.
 HOST_ONLY = (
     ".env",
     ".env.keys",
@@ -60,6 +60,7 @@ HOST_ONLY = (
     "mcp-cache.json",
     "mcp-npx-cache.json",
     "install/",
+    "observations/local/",
     "projects/",
     "plugins/",
     "todos/",
@@ -198,7 +199,7 @@ def require_root() -> Path:
 
 
 def is_forbidden(path: str) -> bool:
-    """A host-only name, at the root of the tree only.
+    """A host-only name or directory prefix, matched at the repository root.
 
     `settings.json` at the root is a host's file; `hosts/pi/settings.json` is the
     tracked portable subset for the pi renderer.

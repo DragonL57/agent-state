@@ -124,6 +124,81 @@ test("snapshot refuses a host-only file even when it is in the tree", () => {
 	}
 });
 
+test("snapshot refuses a tracked local observation", () => {
+	const root = fixture();
+	try {
+		const head = git(root, "rev-parse", "HEAD");
+		const note = "observations/local/20261214T120000Z-note.md";
+		mkdirSync(join(root, "observations", "local"), { recursive: true });
+		writeFileSync(join(root, note), "+++\ntitle = \"private\"\n+++\n\nKeep this out.\n");
+		git(root, "add", "-f", note);
+		const { code, err } = manager(root, "snapshot", "chore: leak");
+		assert.equal(code, 1);
+		assert.match(err, /Tracked host-only files/);
+		assert.equal(git(root, "rev-parse", "HEAD"), head, "the refusal committed nothing");
+
+		// A leak already in HEAD is invisible to the staged diff; the tracked scan is
+		// the only guard that sees it. Re-add first so this case does not depend on
+		// the refused snapshot leaving the index as it found it.
+		git(root, "add", "-f", note);
+		git(root, "commit", "-qm", "host note");
+		const committed = git(root, "rev-parse", "HEAD");
+		writeFileSync(join(root, "hosts", "pi", "AGENTS.append.md"), "# Pi only\n\nchanged\n");
+		const second = manager(root, "snapshot", "chore: leak again");
+		assert.equal(second.code, 1);
+		assert.match(second.err, /Tracked host-only files/);
+		assert.equal(git(root, "rev-parse", "HEAD"), committed, "the refusal committed nothing");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("snapshot accepts a tracked observation outside the local store", () => {
+	const root = fixture();
+	try {
+		const head = git(root, "rev-parse", "HEAD");
+		const note = "observations/20261214T120000Z-note.md";
+		mkdirSync(join(root, "observations", "locality"), { recursive: true });
+		writeFileSync(join(root, note), "+++\ntitle = \"shared\"\n+++\n\nSafe to publish.\n");
+		writeFileSync(join(root, "observations", "local.md"), "Safe to publish.\n");
+		writeFileSync(join(root, "observations", "locality", "note.md"), "Safe to publish.\n");
+		git(root, "add", "observations");
+		const { code, err } = manager(root, "snapshot", "chore: note");
+		assert.equal(code, 0, err);
+		assert.notEqual(git(root, "rev-parse", "HEAD"), head, "the note committed");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("push refuses a committed local observation", () => {
+	const origin = mkdtempSync(join(tmpdir(), "agent-origin-"));
+	const seed = fixture();
+	const clone = join(origin, "clone");
+	try {
+		cpSync(seed, join(origin, "seed"), { recursive: true });
+		git(origin, "clone", "-q", "--bare", join(origin, "seed"), join(origin, "remote.git"));
+		git(origin, "clone", "-q", join(origin, "remote.git"), clone);
+		const remote = join(origin, "remote.git");
+		const remoteHead = () => git(origin, "ls-remote", remote, "refs/heads/main");
+		const before = remoteHead();
+
+		const note = "observations/local/20261214T120000Z-note.md";
+		mkdirSync(join(clone, "observations", "local"), { recursive: true });
+		writeFileSync(join(clone, note), "+++\ntitle = \"private\"\n+++\n\nKeep this out.\n");
+		git(clone, "add", "-f", note);
+		git(clone, "commit", "-qm", "host note");
+
+		const { code, err } = manager(clone, "push");
+		assert.equal(code, 1);
+		assert.match(err, /Tracked host-only files/);
+		assert.equal(remoteHead(), before, "the remote ref did not move");
+	} finally {
+		rmSync(origin, { recursive: true, force: true });
+		rmSync(seed, { recursive: true, force: true });
+	}
+});
+
 test("snapshot refuses a literal secret and accepts an env reference", () => {
 	const root = fixture();
 	try {

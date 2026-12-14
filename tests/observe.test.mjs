@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -407,6 +409,91 @@ test("check reads the local and archived stores", (t) => {
 	assert.match(result.stderr, /observations\/local\/private\.md/);
 	assert.match(result.stderr, /observations\/archive\/old\.md/);
 	assert.match(result.stdout, /3 file\(s\), 2 problem\(s\)/);
+});
+
+test("check reports a tracked local entry in the index and at HEAD", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	assert.equal(spawnSync("git", ["-C", root, "init", "-q"], { encoding: "utf8" }).status, 0);
+	const created = newOpen(root, "Private note", ["--local"]);
+	assert.equal(created.status, 0, created.stderr);
+	const name = `observations/local/${readdirSync(join(root, "observations", "local"))[0]}`;
+	assert.equal(spawnSync("git", ["-C", root, "add", "-f", name], { encoding: "utf8" }).status, 0);
+
+	let result = run(root, ["check"]);
+	assert.equal(result.status, 1);
+	assert.ok(result.stderr.includes("local entry is tracked or in HEAD"), result.stderr);
+	assert.ok(result.stderr.includes(name), result.stderr);
+
+	// The index scan is not enough: a committed entry removed from the index is
+	// still in HEAD, and a plain push publishes HEAD.
+	const commit = spawnSync(
+		"git",
+		["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "note"],
+		{ encoding: "utf8" },
+	);
+	assert.equal(commit.status, 0, commit.stderr);
+	assert.equal(spawnSync("git", ["-C", root, "rm", "--cached", "-q", name], { encoding: "utf8" }).status, 0);
+	result = run(root, ["check"]);
+	assert.equal(result.status, 1);
+	assert.ok(result.stderr.includes("local entry is tracked or in HEAD"), result.stderr);
+	assert.ok(result.stderr.includes(name), result.stderr);
+});
+
+test("check reports a tracked bare local-store path", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	assert.equal(spawnSync("git", ["-C", root, "init", "-q"], { encoding: "utf8" }).status, 0);
+	mkdirSync(join(root, "observations"), { recursive: true });
+	symlinkSync(join(root, "hosts"), join(root, "observations", "local"));
+	assert.equal(
+		spawnSync("git", ["-C", root, "add", "-f", "observations/local"], { encoding: "utf8" }).status,
+		0,
+	);
+
+	const result = run(root, ["check"]);
+	assert.equal(result.status, 1);
+	assert.ok(result.stderr.includes("observations/local"), result.stderr);
+	assert.ok(result.stderr.includes("local entry is tracked or in HEAD"), result.stderr);
+});
+
+test("check accepts tracked observations beside the local store", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	assert.equal(spawnSync("git", ["-C", root, "init", "-q"], { encoding: "utf8" }).status, 0);
+	const day = utcDay();
+	mkdirSync(join(root, "observations", "locality"), { recursive: true });
+	writeFileSync(
+		join(root, "observations", "locality", `${day.replaceAll("-", "")}T120000Z-note.md`),
+		openEntry(day, "Locality note"),
+	);
+	assert.equal(spawnSync("git", ["-C", root, "add", "observations"], { encoding: "utf8" }).status, 0);
+
+	const result = run(root, ["check"]);
+	assert.equal(result.status, 0, result.stderr);
+});
+
+test("check scans a store inside a parent repository", (t) => {
+	const source = clone();
+	const outer = mkdtempSync(join(tmpdir(), "observe-parent-"));
+	const root = join(outer, "state");
+	t.after(() => {
+		rmSync(source, { recursive: true, force: true });
+		rmSync(outer, { recursive: true, force: true });
+	});
+	cpSync(source, root, { recursive: true });
+	const created = newOpen(root, "Private note", ["--local"]);
+	assert.equal(created.status, 0, created.stderr);
+	assert.equal(spawnSync("git", ["-C", outer, "init", "-q"], { encoding: "utf8" }).status, 0);
+	assert.equal(
+		spawnSync("git", ["-C", outer, "add", "-f", "state/observations/local"], { encoding: "utf8" })
+			.status,
+		0,
+	);
+
+	const result = run(root, ["check"]);
+	assert.equal(result.status, 1);
+	assert.ok(result.stderr.includes("local entry is tracked or in HEAD"), result.stderr);
 });
 
 test("list filters by open and by target, and an empty open queue exits 0", (t) => {
