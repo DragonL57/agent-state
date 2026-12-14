@@ -1,10 +1,13 @@
 # Promptimize (omp)
 
-`/promptimize [text]` or `alt+p` opens the pi-style popup. Type a rough prompt,
+`/promptimize [text]` or `alt+u` opens the pi-style popup. Type a rough prompt,
 pick small / medium / large, and generate: the model interviews you when the
 prompt leaves real gaps, then shows the optimized prompt for review. `Enter`
 puts it in the editor, `r` regenerates, `e` edits the rough prompt, `1`-`3` or
 `←`/`→` switch size without repeating the interview.
+
+omp binds `alt+p` to its temporary-model selector and `alt+o`, `alt+r` and
+`alt+shift+p` are taken, so the shortcut is `alt+u`. The command always works.
 
 The recent session context is **on by default**: the branch's last 10 messages,
 serialized, capped at 16,000 characters. `Space` on the Context field toggles

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@orchestrator'
 created_date: '2026-12-13T16:44:27Z'
-updated_date: '2026-12-13T16:51:13Z'
+updated_date: '2026-12-14T01:16:22Z'
 labels: []
 dependencies: []
 priority: medium
@@ -36,7 +36,7 @@ The omp promptimize extension lives outside the repo, at ~/.omp/agent/extensions
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-index.ts is a custom-UI rows object (omp removed pi-tui's Editor/SelectList and overlay positioning). PTY runs verified: compose renders, the context toggle starts [x], Generate runs the interview (2 questions with 'fix it'; Tab accepts defaults), the result stage uses the prompt, the model picker opens with Shift+Tab+Enter and filters. Session context uses convertToLlm/serializeConversation over the branch's last 10 messages, 16k cap. The pi package's settings.json promptimize block is not read: omp exposes no settings getter; choices are remembered per process. The alt+p shortcut is registered but was not exercised. Node 22 runs two pre-existing suite failures (ERR_UNKNOWN_FILE_EXTENSION for .ts imports in core and translate tests).
+index.ts is a custom-UI rows object (omp removed pi-tui's Editor/SelectList and overlay positioning). PTY runs verified: compose renders, the context toggle starts [x], size keys and Tab/Enter work, Generate runs the interview (2 questions with 'fix it'; Tab accepts defaults), the result stage uses the prompt, the model picker opens with Shift+Tab+Enter and filters. Session context uses convertToLlm/serializeConversation over the branch's last 10 messages, 16k cap (probe: 2 messages, 631 chars). Text from the model and pastes is stripped of escape/control sequences before rendering. omp binds alt+p to its temporary-model selector, so the shortcut is alt+u; the command always works. The pi package's settings.json promptimize block is not read: omp exposes no settings getter; choices are remembered per process. The file stays outside tsconfig (include is extensions/pi-state); its boundary casts name the streamSimple parameter types, not never. The alt+u shortcut was verified in a PTY. Node 22 runs two pre-existing suite failures (ERR_UNKNOWN_FILE_EXTENSION/ERR_NO_TYPESCRIPT for .ts imports in core and translate tests).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
