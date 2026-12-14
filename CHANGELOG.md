@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-20 Add the observation capture loop
+
+- `observations/` holds one Markdown file per correction, repeated workflow, or blind spot, with a TOML header and a timestamped file name as the id. Tracked entries are public; `observations/local/` is untracked for raw quotes.
+- `tools/observe.py` creates (`new`), prints (`list`), and validates (`check`) the store. Targets are skills, agents, prompts, playbooks, tools, and contract headings; an unresolved target is refused, and a non-empty store with zero parsed files exits 2.
+- `shared/skills/skill-observer/SKILL.md` tells an agent when a finding is worth a file and how to write the evidence. The contract's activation clause is pending the owner's read.
+
 ## 0.2.0 - 2026-12-14
 
 ### TASK-16 Bump the development Node to 24

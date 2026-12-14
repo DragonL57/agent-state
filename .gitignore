@@ -70,6 +70,8 @@ debug/
 ide/
 node_modules/
 /decisions/
+# Observation bodies that must not be published; the tracked store is public.
+/observations/local/
 *.tgz
 __pycache__/
 *.pyc
