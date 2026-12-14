@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@orchestrator'
 created_date: '2026-12-13T16:44:27Z'
-updated_date: '2026-12-14T01:16:22Z'
+updated_date: '2026-12-14T01:25:48Z'
 labels: []
 dependencies: []
 priority: medium
@@ -21,7 +21,7 @@ The omp promptimize extension lives outside the repo, at ~/.omp/agent/extensions
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 extensions/promptimize holds index.ts, core.ts and LICENSE, all tracked
-- [x] #2 The popup mirrors the pi stages: compose with model picker, prompt editor, size radios, context toggle, Generate; interview; result with regenerate, other size and edit
+- [x] #2 The popup mirrors the pi stages: compose with model picker, prompt editor, size radios, context toggle and Generate; interview with default and skip; result with use, scroll, regenerate, other size and edit; Tab and Esc transitions as in the pi original
 - [x] #3 Session context is on by default and is the branch's last 10 messages serialized and capped at 16000 characters
 - [x] #4 omp loads the clone copy through its host-only config.yml; the old home copy is removed
 - [x] #5 A PTY smoke test opens the popup and completes compose to result
