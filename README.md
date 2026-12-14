@@ -156,7 +156,9 @@ skills/              the kit's skill copies (shared/skills/ feeds the hosts)
 plugin/              the Claude Code plugin (commands, hooks)
 extensions/pi-state/ the pi extension: an /agent-state command over the manager
 extensions/promptimize/ the omp extension: the /promptimize popup and its prompt core
+observations/        one file per correction or repeated workflow; local/ is untracked
 tools/state.py       the manager every host calls
+tools/observe.py     the observation store: new, list, check
 ```
 
 `extensions/promptimize/` is loaded by omp from the clone through the host-only
