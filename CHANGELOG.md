@@ -19,6 +19,11 @@
 - `npm run check` runs `observe.py check` after the tests and typecheck, with `AGENT_STATE_DIR` cleared so it validates the checkout npm runs in. The check needs Python 3.11+ (`tomllib`).
 - `tools/state.py` refuses a tracked `observations/local/` path as host-only at snapshot before staging and at push.
 
+### TASK-23 Harden the local-observation boundary
+
+- `tools/state.py` matches host-only names case-insensitively, refuses a bare directory path, and scans HEAD as well as the index before snapshot and push.
+- `observe.py check` reports an `observations/local/` path in the index or HEAD, so `npm run check` and CI fail while an entry is there; a plain push that skips the check still publishes first.
+
 ## 0.2.0 - 2026-12-14
 
 ### TASK-16 Bump the development Node to 24

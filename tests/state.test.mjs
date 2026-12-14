@@ -153,6 +153,39 @@ test("snapshot refuses a tracked local observation", () => {
 	}
 });
 
+test("snapshot refuses a case variant of the local store", () => {
+	const root = fixture();
+	try {
+		const head = git(root, "rev-parse", "HEAD");
+		const note = "Observations/local/20261214T120000Z-note.md";
+		mkdirSync(join(root, "Observations", "local"), { recursive: true });
+		writeFileSync(join(root, note), "private\n");
+		git(root, "add", "-f", note);
+		const { code, err } = manager(root, "snapshot", "chore: leak");
+		assert.equal(code, 1);
+		assert.match(err, /Tracked host-only files/);
+		assert.equal(git(root, "rev-parse", "HEAD"), head, "the refusal committed nothing");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("snapshot refuses a bare local-store path", () => {
+	const root = fixture();
+	try {
+		const head = git(root, "rev-parse", "HEAD");
+		mkdirSync(join(root, "observations"), { recursive: true });
+		symlinkSync(join(root, "hosts"), join(root, "observations", "local"));
+		git(root, "add", "-f", "observations/local");
+		const { code, err } = manager(root, "snapshot", "chore: leak");
+		assert.equal(code, 1);
+		assert.match(err, /Tracked host-only files/);
+		assert.equal(git(root, "rev-parse", "HEAD"), head, "the refusal committed nothing");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("snapshot accepts a tracked observation outside the local store", () => {
 	const root = fixture();
 	try {
@@ -192,6 +225,13 @@ test("push refuses a committed local observation", () => {
 		const { code, err } = manager(clone, "push");
 		assert.equal(code, 1);
 		assert.match(err, /Tracked host-only files/);
+		assert.equal(remoteHead(), before, "the remote ref did not move");
+
+		// HEAD alone: untracking the note leaves the commit that carries it.
+		git(clone, "rm", "--cached", "-q", note);
+		const headOnly = manager(clone, "push");
+		assert.equal(headOnly.code, 1);
+		assert.match(headOnly.err, /Tracked host-only files/);
 		assert.equal(remoteHead(), before, "the remote ref did not move");
 	} finally {
 		rmSync(origin, { recursive: true, force: true });

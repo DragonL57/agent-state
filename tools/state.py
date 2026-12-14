@@ -60,7 +60,7 @@ HOST_ONLY = (
     "mcp-cache.json",
     "mcp-npx-cache.json",
     "install/",
-    "observations/local/",
+    "observations/local/",  # mirrors LOCAL_STORE in tools/observe.py
     "projects/",
     "plugins/",
     "todos/",
@@ -155,7 +155,11 @@ class StateError(RuntimeError):
 
 def git(root: Path, *args: str, check: bool = True) -> str:
     result = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        timeout=60,
     )
     if check and result.returncode != 0:
         raise StateError(result.stderr.strip() or f"git {' '.join(args)} failed")
@@ -163,9 +167,15 @@ def git(root: Path, *args: str, check: bool = True) -> str:
 
 
 def git_ok(root: Path, *args: str) -> bool:
-    return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True
-    ).returncode == 0
+    return (
+        subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+        ).returncode
+        == 0
+    )
 
 
 # ------------------------------------------------------------------ state root
@@ -199,17 +209,22 @@ def require_root() -> Path:
 
 
 def is_forbidden(path: str) -> bool:
-    """A host-only name or directory prefix, matched at the repository root.
+    """A host-only name or directory prefix, matched case-insensitively at the root.
+
+    A case-insensitive filesystem can record a case variant that the case-sensitive
+    ignore rule misses; the fold is fail-safe. A directory entry also matches its
+    bare path, so snapshot and push refuse a symlink at `observations/local`.
 
     `settings.json` at the root is a host's file; `hosts/pi/settings.json` is the
     tracked portable subset for the pi renderer.
     """
     # Not `lstrip("./")`: it takes a character set, so it would eat the leading
     # dot of `.env` and `.last-cleanup` and never match them.
-    path = path.replace("\\", "/")
+    path = path.replace("\\", "/").casefold()
     for entry in HOST_ONLY:
+        entry = entry.casefold()
         if entry.endswith("/"):
-            if path.startswith(entry):
+            if path == entry[:-1] or path.startswith(entry):
                 return True
         elif path == entry or path.startswith(entry + "."):
             # A host writes its own copies beside the file: `config.toml.bak`
@@ -220,8 +235,14 @@ def is_forbidden(path: str) -> bool:
 
 
 def tracked_violations(root: Path) -> list[str]:
-    files = git(root, "ls-files", "-z").split("\0")
-    return [path for path in files if path and is_forbidden(path)]
+    files = [path for path in git(root, "ls-files", "-z").split("\0") if path]
+    if git_ok(root, "rev-parse", "--verify", "HEAD"):
+        files += [
+            path
+            for path in git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0")
+            if path
+        ]
+    return [path for path in dict.fromkeys(files) if is_forbidden(path)]
 
 
 # --------------------------------------------------------------------- secrets
@@ -1038,7 +1059,7 @@ def task_code_missing(root: Path, message: str, paths: list[str]) -> None:
 def cmd_snapshot(root: Path, message: str) -> str:
     violations = tracked_violations(root)
     if violations:
-        raise StateError("Tracked host-only files: " + ", ".join(violations))
+        raise StateError("Tracked host-only files: " + ", ".join(map(repr, violations)))
     issues = inspect_json(root)
     if issues:
         raise StateError("Literal secrets or invalid JSON: " + ", ".join(issues))
@@ -1051,7 +1072,7 @@ def cmd_snapshot(root: Path, message: str) -> str:
     if leaked:
         # Unstage only what this snapshot staged, so work staged before it stays.
         git(root, "reset", "-q", "--", *leaked, check=False)
-        raise StateError("Refused to stage host-only files: " + ", ".join(leaked))
+        raise StateError("Refused to stage host-only files: " + ", ".join(map(repr, leaked)))
     # `--quiet` exits 1 when there *are* staged changes; it prints nothing either way.
     if git_ok(root, "diff", "--cached", "--quiet"):
         return "Nothing to commit."
@@ -1062,7 +1083,7 @@ def cmd_snapshot(root: Path, message: str) -> str:
 def cmd_push(root: Path) -> str:
     violations = tracked_violations(root)
     if violations:
-        raise StateError("Tracked host-only files: " + ", ".join(violations))
+        raise StateError("Tracked host-only files: " + ", ".join(map(repr, violations)))
     git(root, "push")
     return "Pushed."
 
