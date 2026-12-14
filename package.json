@@ -48,7 +48,8 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "check": "npm run test && npm run typecheck"
+    "check:observations": "env -u AGENT_STATE_DIR python3 -I tools/observe.py check",
+    "check": "npm run test && npm run typecheck && npm run check:observations"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

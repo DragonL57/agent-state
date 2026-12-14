@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
 import unicodedata
@@ -33,6 +34,7 @@ KINDS = ("correction", "gap", "blindspot")
 STATUSES = ("open", "done", "declined", "superseded", "parked")
 CLOSED = ("done", "declined", "superseded")
 TARGET_TYPES = ("skill", "agent", "prompt", "contract", "playbook", "tool")
+LOCAL_STORE = "observations/local"
 FIELDS = {
     "title",
     "date",
@@ -70,6 +72,45 @@ def observations(root_path: Path) -> Path:
 
 def relative(root_path: Path, path: Path) -> str:
     return path.relative_to(root_path).as_posix()
+
+
+def git_paths(root_path: Path, *args: str) -> list[str]:
+    result = subprocess.run(
+        ["git", "-C", str(root_path), *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="surrogateescape",
+        timeout=60,
+    )
+    if result.returncode != 0:
+        message = result.stderr.strip() or "git failed"
+        raise ObserveError(f"cannot list files: {message}")
+    return [path for path in result.stdout.split("\0") if path]
+
+
+def tracked_local(root_path: Path) -> list[str]:
+    """Paths under observations/local that git tracks or HEAD carries."""
+    inside = subprocess.run(
+        ["git", "-C", str(root_path), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        timeout=60,
+    )
+    if inside.returncode != 0 or inside.stdout.strip() != b"true":
+        return []
+    paths = set(git_paths(root_path, "ls-files", "-z"))
+    head = subprocess.run(
+        ["git", "-C", str(root_path), "rev-parse", "--verify", "--quiet", "HEAD"],
+        capture_output=True,
+        timeout=60,
+    )
+    if head.returncode == 0:
+        paths.update(git_paths(root_path, "ls-tree", "-r", "-z", "--name-only", "HEAD"))
+    folded = LOCAL_STORE.casefold()
+    return sorted(
+        path
+        for path in paths
+        if path.casefold() == folded or path.casefold().startswith(folded + "/")
+    )
 
 
 def toml_string(value: str) -> str:
@@ -435,6 +476,11 @@ def cmd_check(root_path: Path) -> int:
             problems.append(f"{relative(root_path, path)}: {error}")
             continue
         problems.extend(f"{relative(root_path, path)}: {issue}" for issue in issues)
+
+    for path in tracked_local(root_path):
+        problems.append(
+            f"{ascii(path)}: local entry is tracked or in HEAD; keep it out of git"
+        )
 
     for problem in problems:
         print(problem, file=sys.stderr)
