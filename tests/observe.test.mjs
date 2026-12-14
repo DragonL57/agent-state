@@ -59,12 +59,44 @@ function create(root, args = [], body = BODY) {
 	);
 }
 
+function newOpen(root, title, args = []) {
+	return run(
+		root,
+		["new", "--target", "skill:instruction-craft", "--kind", "gap", "--title", title, ...args],
+		BODY,
+	);
+}
+
+function utcDay(offset = 0) {
+	return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+}
+
+function writeOpen(root, day, title) {
+	const name = `${day.replaceAll("-", "")}T000000Z-${title.toLowerCase().replaceAll(" ", "-")}.md`;
+	writeFileSync(join(root, "observations", name), openEntry(day, title));
+	return name;
+}
+
 function files(root) {
 	try {
 		return readdirSync(join(root, "observations")).filter((name) => name.endsWith(".md"));
 	} catch {
 		return [];
 	}
+}
+
+function openEntry(day = "2026-12-14", title = "Open entry") {
+	return `+++
+title = "${title}"
+date = ${day}
+targets = ["skill:instruction-craft"]
+kind = "correction"
+status = "open"
++++
+
+## What happened
+x
+`;
 }
 
 function closedEntry(target = "agent:implementer") {
@@ -494,4 +526,457 @@ test("--body-file and --local write the body where they promise", (t) => {
 	assert.match(readFileSync(localPath, "utf8"), /## What happened/);
 	assert.equal(files(root).length, 1);
 	assert.match(run(root, ["check"]).stdout, /2 file\(s\), 0 problem\(s\)/);
+});
+
+test("brief reports the open queue and due by age", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+
+	const empty = run(root, ["brief"]);
+	assert.equal(empty.status, 0, empty.stderr);
+	assert.match(empty.stdout, /0 open; review due: no/);
+
+	mkdirSync(join(root, "observations"), { recursive: true });
+	writeFileSync(
+		join(root, "observations", "20200101T000000Z-old.md"),
+		openEntry("2020-01-01", "Old finding"),
+	);
+
+	const due = run(root, ["brief"]);
+	assert.equal(due.status, 0, due.stderr);
+	assert.match(due.stdout, /1 open, oldest \d+ day\(s\); review due: yes/);
+});
+
+test("brief reports an unreadable store instead of zero open", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+	writeFileSync(join(root, "observations", "notes.md"), "no header\n");
+
+	const result = run(root, ["brief"]);
+	assert.equal(result.status, 2);
+	assert.equal(result.stdout, "");
+	assert.match(result.stderr, /missing \+\+\+ header/);
+	assert.match(result.stderr, /scan broken; no entry parsed/);
+});
+
+test("brief is due at ten open and counts a local entry", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+
+	for (let index = 1; index <= 9; index += 1) {
+		assert.equal(newOpen(root, `Entry ${index}`).status, 0);
+	}
+	const nine = run(root, ["brief"]);
+	assert.equal(nine.status, 0, nine.stderr);
+	assert.match(nine.stdout, /9 open.*review due: no/);
+
+	assert.equal(newOpen(root, "Local entry", ["--local"]).status, 0);
+	const ten = run(root, ["brief"]);
+	assert.equal(ten.status, 0, ten.stderr);
+	assert.match(ten.stdout, /10 open.*review due: yes/);
+});
+
+test("brief is due at exactly fourteen days and not at thirteen", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+
+	writeOpen(root, utcDay(-13), "Thirteen days");
+	const thirteen = run(root, ["brief"]);
+	assert.equal(thirteen.status, 0, thirteen.stderr);
+	assert.match(thirteen.stdout, /1 open, oldest 13 day\(s\); review due: no/);
+
+	writeOpen(root, utcDay(-14), "Fourteen days");
+	const fourteen = run(root, ["brief"]);
+	assert.equal(fourteen.status, 0, fourteen.stderr);
+	assert.match(fourteen.stdout, /2 open, oldest 14 day\(s\); review due: yes/);
+});
+
+test("brief does not count parked or closed entries as open", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+	create(root);
+	const day = utcDay();
+	writeFileSync(
+		join(root, "observations", `${day.replaceAll("-", "")}T000001Z-parked.md`),
+		`+++
+title = "Parked entry"
+date = ${day}
+targets = ["skill:instruction-craft"]
+kind = "gap"
+status = "parked"
+parked_until = "When X lands"
++++
+
+## What happened
+x
+`,
+	);
+	writeFileSync(
+		join(root, "observations", `${day.replaceAll("-", "")}T000002Z-closed.md`),
+		closedEntry(),
+	);
+
+	const result = run(root, ["brief"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(result.stdout, /1 open, 1 parked.*review due: no/);
+});
+
+test("brief reports a mistyped status instead of dropping the entry", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+	const day = utcDay();
+	writeFileSync(
+		join(root, "observations", `${day.replaceAll("-", "")}T000000Z-typo.md`),
+		`+++
+title = "Typo"
+date = ${day}
+targets = ["skill:instruction-craft"]
+kind = "gap"
+status = "Opned"
++++
+
+## What happened
+x
+`,
+	);
+
+	const result = run(root, ["brief"]);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /status 'Opned' is not one of/);
+	assert.match(result.stdout, /0 open, 1 unreadable; review due: no/);
+});
+
+test("resolve closes, records the commit, and archives a tracked entry", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+
+	const resolved = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"done",
+		"--note",
+		"Landed in the review",
+		"--commit",
+		"abc1234",
+		"--archive",
+	]);
+	assert.equal(resolved.status, 0, resolved.stderr);
+	assert.match(resolved.stdout, /^observations\/archive\//);
+
+	const text = readFileSync(join(root, resolved.stdout.trim()), "utf8");
+	assert.match(text, /status = "done"/);
+	assert.match(text, /resolution = "Landed in the review \(commit abc1234\)"/);
+	assert.match(text, /resolved = \d{4}-\d{2}-\d{2}/);
+	assert.equal(files(root).length, 0);
+	assert.equal(run(root, ["check"]).status, 0);
+});
+
+test("resolve archives a local entry under the ignored tree", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root, ["--local"]);
+	const name = created.stdout.trim().split("/").pop();
+
+	const resolved = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"declined",
+		"--note",
+		"Not a shared rule",
+		"--archive",
+	]);
+	assert.equal(resolved.status, 0, resolved.stderr);
+	assert.match(resolved.stdout, /^observations\/local\/archive\//);
+	assert.ok(!existsSync(join(root, "observations", "archive", name)));
+	assert.equal(run(root, ["check"]).status, 0);
+});
+
+test("resolve parks with until and refuses to archive it", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+
+	const parked = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"parked",
+		"--until",
+		"When the release lands",
+	]);
+	assert.equal(parked.status, 0, parked.stderr);
+	const text = readFileSync(join(root, "observations", name), "utf8");
+	assert.match(text, /status = "parked"/);
+	assert.match(text, /parked_until = "When the release lands"/);
+	assert.equal(run(root, ["check"]).status, 0);
+
+	const archived = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"parked",
+		"--until",
+		"Later",
+		"--archive",
+	]);
+	assert.equal(archived.status, 1);
+	assert.match(archived.stderr, /drop --archive/);
+});
+
+test("resolve accepts the relative path that list prints", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+
+	const resolved = run(root, [
+		"resolve",
+		created.stdout.trim(),
+		"--status",
+		"done",
+		"--note",
+		"Landed",
+	]);
+	assert.equal(resolved.status, 0, resolved.stderr);
+	assert.match(readFileSync(join(root, created.stdout.trim()), "utf8"), /status = "done"/);
+});
+
+test("resolve refuses an ambiguous prefix and keeps both entries open", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+	create(root);
+	newOpen(root, "Second entry");
+
+	const ambiguous = run(root, [
+		"resolve",
+		"observations/",
+		"--status",
+		"done",
+		"--note",
+		"x",
+	]);
+	assert.equal(ambiguous.status, 1);
+	assert.match(ambiguous.stderr, /matches more than one observation/);
+	for (const name of files(root)) {
+		assert.match(readFileSync(join(root, "observations", name), "utf8"), /status = "open"/);
+	}
+
+	const exact = run(root, [
+		"resolve",
+		`observations/${files(root)[0]}`,
+		"--status",
+		"done",
+		"--note",
+		"x",
+	]);
+	assert.equal(exact.status, 0, exact.stderr);
+});
+
+test("resolve closes a parked entry, drops parked_until, and keeps the body", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+
+	assert.equal(
+		run(root, ["resolve", name, "--status", "parked", "--until", "When X lands"]).status,
+		0,
+	);
+	const done = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"done",
+		"--note",
+		"Landed in the review",
+		"--commit",
+		"abc1234",
+		"--archive",
+	]);
+	assert.equal(done.status, 0, done.stderr);
+	const text = readFileSync(join(root, done.stdout.trim()), "utf8");
+	assert.match(text, /status = "done"/);
+	assert.doesNotMatch(text, /parked_until/);
+	assert.match(text, /## What happened\nOne rule was skipped\./);
+	assert.ok(text.includes("+++\n\n## What happened"));
+	assert.ok(!text.includes("\n\n\n## What happened"));
+	assert.equal(run(root, ["check"]).status, 0);
+});
+
+test("resolve reopens a parked entry into the queue", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+	assert.equal(
+		run(root, ["resolve", name, "--status", "parked", "--until", "When X lands"]).status,
+		0,
+	);
+
+	const reopened = run(root, ["resolve", name, "--status", "open"]);
+	assert.equal(reopened.status, 0, reopened.stderr);
+	const text = readFileSync(join(root, "observations", name), "utf8");
+	assert.match(text, /status = "open"/);
+	assert.doesNotMatch(text, /parked_until/);
+	assert.match(run(root, ["brief"]).stdout, /1 open.*review due: no/);
+	assert.equal(run(root, ["check"]).status, 0);
+});
+
+test("resolve archives a local entry without touching the tracked tree", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root, ["--local"]);
+	const name = created.stdout.trim().split("/").pop();
+
+	const resolved = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"declined",
+		"--note",
+		"Not a shared rule",
+		"--archive",
+	]);
+	assert.equal(resolved.status, 0, resolved.stderr);
+	assert.match(resolved.stdout, /^observations\/local\/archive\//);
+	const text = readFileSync(join(root, resolved.stdout.trim()), "utf8");
+	assert.match(text, /status = "declined"/);
+	assert.match(text, /resolution = "Not a shared rule"/);
+	assert.match(text, /## What happened/);
+	assert.ok(!existsSync(join(root, "observations", "local", name)));
+	assert.ok(!existsSync(join(root, "observations", "archive", name)));
+	assert.match(run(root, ["brief"]).stdout, /0 open/);
+	assert.equal(run(root, ["check"]).status, 0);
+});
+
+test("resolve refuses an archive collision and leaves the live entry open", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+	const live = join(root, "observations", name);
+	const archived = join(root, "observations", "archive", name);
+	mkdirSync(join(root, "observations", "archive"), { recursive: true });
+	writeFileSync(archived, "the earlier copy\n");
+	const before = readFileSync(live, "utf8");
+
+	const result = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"done",
+		"--note",
+		"x",
+		"--archive",
+	]);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /already exists/);
+	assert.equal(readFileSync(live, "utf8"), before);
+	assert.equal(readFileSync(archived, "utf8"), "the earlier copy\n");
+});
+
+test("resolve leaves the file byte-identical when the note is refused", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+	const path = join(root, "observations", name);
+	const before = readFileSync(path, "utf8");
+
+	const result = run(root, ["resolve", name, "--status", "done", "--note", "bad\u0001note"]);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /resolution holds a control character/);
+	assert.equal(readFileSync(path, "utf8"), before);
+});
+
+test("resolve closes an entry whose target was removed", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+	rmSync(join(root, "shared", "skills", "instruction-craft"), {
+		recursive: true,
+		force: true,
+	});
+
+	const resolved = run(root, [
+		"resolve",
+		name,
+		"--status",
+		"done",
+		"--note",
+		"Deleted the obsolete skill",
+		"--archive",
+	]);
+	assert.equal(resolved.status, 0, resolved.stderr);
+	assert.equal(run(root, ["check"]).status, 0);
+});
+
+test("check accepts a closed entry whose target was removed", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+	writeFileSync(
+		join(root, "observations", "20990101T000000Z-removed.md"),
+		`+++
+title = "Removed target"
+date = 2099-01-01
+targets = ["skill:gone"]
+kind = "gap"
+status = "done"
+resolution = "Deleted the obsolete skill"
+resolved = 2099-01-02
++++
+
+## What happened
+x
+`,
+	);
+
+	const result = run(root, ["check"]);
+	assert.equal(result.status, 0, result.stderr);
+});
+
+test("resolve refuses unknown keys, a missing note, and a closed entry", (t) => {
+	const root = clone();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "observations"), { recursive: true });
+
+	const unknown = run(root, ["resolve", "nope", "--status", "done", "--note", "x"]);
+	assert.equal(unknown.status, 1);
+	assert.match(unknown.stderr, /no observation matches/);
+
+	const created = create(root);
+	const name = created.stdout.trim().split("/").pop();
+	const noNote = run(root, ["resolve", name, "--status", "done"]);
+	assert.equal(noNote.status, 1);
+	assert.match(noNote.stderr, /needs --note/);
+
+	const emptyNote = run(root, ["resolve", name, "--status", "done", "--note", "   "]);
+	assert.equal(emptyNote.status, 1);
+	assert.match(emptyNote.stderr, /non-empty --note/);
+
+	mkdirSync(join(root, "observations"), { recursive: true });
+	writeFileSync(join(root, "observations", "20990101T000000Z-done.md"), closedEntry());
+	const closed = run(root, [
+		"resolve",
+		"20990101T000000Z-done.md",
+		"--status",
+		"done",
+		"--note",
+		"x",
+	]);
+	assert.equal(closed.status, 1);
+	assert.match(closed.stderr, /already 'done'/);
 });
