@@ -29,6 +29,7 @@
   },
   "files": [
     "extensions/pi-state/",
+    "extensions/promptimize/",
     "plugin/",
     ".claude-plugin/",
     "tools/state.py",

@@ -26,8 +26,9 @@ import {
 	type Size,
 } from "./core.ts";
 
-// alt+p only works when the terminal sends Option as Alt (Ghostty: macos-option-as-alt); ctrl+r is omp's session rename.
-const SHORTCUTS = ["alt+p"] as const;
+// omp binds alt+p to its temporary-model selector, and alt+o, alt+r, alt+shift+p are taken too.
+// alt+u is free; it only works when the terminal sends Option as Alt (Ghostty: macos-option-as-alt).
+const SHORTCUTS = ["alt+u"] as const;
 const CONTEXT_MESSAGES = 10;
 const CONTEXT_CHARS = 16_000;
 
@@ -35,14 +36,14 @@ type Model = { provider: string; id: string; name?: string };
 type Stage = "compose" | "pick" | "interview" | "result";
 // Fields of the compose stage, in Tab order.
 const Z = { model: 0, prompt: 1, size: 2, context: 3, generate: 4 } as const;
-const ZONES = 5;
+const ZONES = Object.keys(Z).length;
 
 // What the popup remembers between openings in this omp process. The context
 // toggle starts on: the interviewer and the rewrite see the recent conversation.
 const last = {
 	prompt: "",
 	sizeIdx: 1,
-	includeContext: true as boolean | undefined,
+	includeContext: true,
 	model: undefined as string | undefined,
 };
 
@@ -90,6 +91,15 @@ function oneOf(data: string, keys: string | readonly string[]): boolean {
 	return typeof keys === "string" ? data === keys : keys.includes(data);
 }
 
+/** Strip escape sequences and control characters from model text and pastes. */
+function plain(text: string): string {
+	return text
+		.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+		.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+		.replace(/\x1b[@-_]/g, "")
+		.replace(/[\u0000-\u0008\u0009\u000b-\u001f\u007f-\u009f]/g, "");
+}
+
 function isPrintable(data: string): boolean {
 	if (!data || data.includes(K.esc)) return false;
 	for (const ch of data) {
@@ -109,11 +119,11 @@ function idOf(model: unknown): string {
 /** The recent conversation on the current branch, serialized and capped; undefined when there is none. */
 function sessionContext(ctx: ExtensionContext): string | undefined {
 	const messages = ctx.sessionManager
-		.getBranch()
-		.flatMap((entry) => (entry.type === "message" ? [entry.message] : []))
-		.slice(-CONTEXT_MESSAGES);
+	.getBranch()
+	.flatMap((entry) => (entry.type === "message" ? [entry.message] : []))
+	.slice(-CONTEXT_MESSAGES);
 	if (!messages.length) return;
-	const text = serializeConversation(convertToLlm(messages as never));
+	const text = serializeConversation(convertToLlm(messages));
 	return text.length > CONTEXT_CHARS ? `…${text.slice(-CONTEXT_CHARS)}` : text;
 }
 
@@ -157,7 +167,11 @@ function makeLlm(ctx: ExtensionContext, pi: ExtensionAPI, model: Model): Llm {
 				if (!auth.ok) {
 					return { stopReason: "error", errorMessage: auth.error ?? "the model has no usable credentials", content: [] };
 				}
-				const stream = streamSimple(chosen as never, context as never, { ...options, apiKey: auth.apiKey, headers: auth.headers });
+				const stream = streamSimple(
+					chosen as Parameters<typeof streamSimple>[0],
+					context as Parameters<typeof streamSimple>[1],
+					{ ...options, apiKey: auth.apiKey, headers: auth.headers } as Parameters<typeof streamSimple>[2],
+				);
 				return stream.result();
 			},
 		}),
@@ -173,13 +187,14 @@ class TextArea {
 	cursor = 0;
 
 	setText(text: string) {
-		this.text = text;
-		this.cursor = text.length;
+		this.text = plain(text);
+		this.cursor = this.text.length;
 	}
 
 	private insert(chunk: string) {
-		this.text = this.text.slice(0, this.cursor) + chunk + this.text.slice(this.cursor);
-		this.cursor += chunk.length;
+		const clean = plain(chunk);
+		this.text = this.text.slice(0, this.cursor) + clean + this.text.slice(this.cursor);
+		this.cursor += clean.length;
 	}
 
 	private lineStart(): number {
@@ -271,8 +286,9 @@ class TextArea {
 	/** Lines for the frame, width-safe, with a block cursor drawn at the caret. */
 	lines(width: number): string[] {
 		const lines = this.text.split("\n");
-		const cursorLine = this.text.slice(0, this.cursor).split("\n").length - 1;
-		const lineStart = this.cursor - (this.text.slice(0, this.cursor).split("\n").pop() ?? "").length;
+		let cursorLine = 0;
+		for (let i = 0; i < this.cursor; i++) if (this.text[i] === "\n") cursorLine++;
+		const lineStart = this.text.lastIndexOf("\n", this.cursor - 1) + 1;
 		const out: string[] = [];
 		for (let li = 0; li < lines.length; li++) {
 			const segments = layoutLine(lines[li], width);
@@ -291,17 +307,25 @@ class TextArea {
 	}
 }
 
-/** Word-wrap one logical line, keeping source offsets so the caret can be placed. */
+/** Word-wrap one logical line by display columns, keeping source offsets for the caret. */
 function layoutLine(line: string, width: number): { start: number; end: number; text: string }[] {
 	if (!line) return [{ start: 0, end: 0, text: "" }];
 	const out: { start: number; end: number; text: string }[] = [];
 	let start = 0;
 	while (start < line.length) {
-		let end = Math.min(line.length, start + width);
+		let end = start;
+		let columns = 0;
+		for (const ch of line.slice(start)) {
+			const cells = visibleWidth(ch);
+			if (columns + cells > width) break;
+			columns += cells;
+			end += ch.length;
+		}
 		if (end < line.length) {
 			const space = line.lastIndexOf(" ", end);
 			if (space > start) end = space;
 		}
+		if (end === start) end = start + 1;
 		out.push({ start, end, text: line.slice(start, end) });
 		start = end;
 		if (line[start] === " ") start++;
@@ -345,7 +369,7 @@ class PromptimizePopup {
 		private done: (result: string | null) => void,
 		initial: string,
 	) {
-		this.includeContext = last.includeContext ?? true;
+		this.includeContext = last.includeContext;
 		this.promptEditor.setText(initial || last.prompt);
 	}
 
@@ -383,6 +407,17 @@ class PromptimizePopup {
 		if (!model) return;
 		this.llm.model = model;
 		this.ui.requestRender();
+	}
+
+	private cycleSize(step: number) {
+		this.sizeIdx = (this.sizeIdx + step + SIZES.length) % SIZES.length;
+	}
+
+	private setSizeFromKey(data: string): boolean {
+		const index = Number(data) - 1;
+		if (!Number.isInteger(index) || index < 0 || index >= SIZES.length) return false;
+		this.sizeIdx = index;
+		return true;
 	}
 
 	private filtered(): Model[] {
@@ -472,7 +507,10 @@ class PromptimizePopup {
 		if (!res) return; // cancelled or failed: stay where we are, Enter retries
 		if (res.unreadable) this.ctx.ui.notify("promptimize: the interview reply was unreadable, so it was skipped.", "warning");
 		if (!res.questions.length) return this.finish();
-		this.questions = res.questions;
+		this.questions = res.questions.map((question) => ({
+			question: plain(question.question),
+			default: question.default ? plain(question.default) : undefined,
+		}));
 		this.qIdx = 0;
 		this.round++;
 		this.answerEditor.setText("");
@@ -486,7 +524,7 @@ class PromptimizePopup {
 		}
 		const out = await this.run(`Writing the ${this.size} prompt`, (signal) => rewrite(this.llm, this.request(), signal));
 		if (out === undefined) return;
-		this.result = out;
+		this.result = plain(out);
 		this.scroll = 0;
 		this.setStage("result");
 	}
@@ -530,15 +568,17 @@ class PromptimizePopup {
 			if (data === K.right) return this.setModel((this.modelIdx + 1) % this.models.length);
 			if (data === K.enter || data === " ") return this.openPicker();
 		} else if (this.zone === Z.size) {
-			if (data === K.left) this.sizeIdx = (this.sizeIdx + 2) % 3;
-			else if (data === K.right) this.sizeIdx = (this.sizeIdx + 1) % 3;
+			if (data === K.left) this.cycleSize(-1);
+			else if (data === K.right) this.cycleSize(1);
 		} else if (this.zone === Z.context) {
 			if (data === " " || data === K.enter) this.includeContext = !this.includeContext;
-		} else if (this.zone === Z.generate) {
-			if (data === K.enter || data === " ") void this.start();
 		}
-		if (["1", "2", "3"].includes(data)) this.sizeIdx = Number(data) - 1;
-		else if (data === K.enter && (this.zone === Z.size || this.zone === Z.generate)) void this.start();
+		if (this.setSizeFromKey(data)) {
+			this.ui.requestRender();
+			return;
+		}
+		if (this.zone === Z.generate && (data === " " || data === K.enter)) void this.start();
+		else if (this.zone === Z.size && data === K.enter) void this.start();
 		this.ui.requestRender();
 	}
 
@@ -571,9 +611,11 @@ class PromptimizePopup {
 			this.status = undefined;
 			this.zone = Z.prompt;
 			return this.setStage("compose");
-		} else if (data === K.left || data === K.right || ["1", "2", "3"].includes(data)) {
+		} else if (data === K.left || data === K.right) {
 			// Another size keeps the interview answers; only the rewrite runs again.
-			this.sizeIdx = ["1", "2", "3"].includes(data) ? Number(data) - 1 : (this.sizeIdx + (data === K.left ? 2 : 1)) % 3;
+			this.cycleSize(data === K.left ? -1 : 1);
+			void this.finish();
+		} else if (this.setSizeFromKey(data)) {
 			void this.finish();
 		}
 		this.ui.requestRender();
@@ -605,8 +647,8 @@ class PromptimizePopup {
 				const start = Math.max(0, Math.min(this.pickIdx - Math.floor(room / 2), items.length - room));
 				for (let i = start; i < Math.min(items.length, start + room); i++) {
 					const model = items[i];
-					const label = idOf(model);
-					const name = model.name && model.name !== model.id ? `  ${t.fg("muted", model.name)}` : "";
+					const label = plain(idOf(model));
+					const name = model.name && model.name !== model.id ? `  ${t.fg("muted", plain(model.name))}` : "";
 					lines.push(i === this.pickIdx ? t.fg("accent", `> ${label}`) + name : `  ${label}${name}`);
 				}
 			}
