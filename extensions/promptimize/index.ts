@@ -1,5 +1,5 @@
 /**
- * Promptimize for omp: /promptimize or alt+p opens the pi-style popup where you
+ * Promptimize for omp: /promptimize or alt+u opens the pi-style popup where you
  * type a rough prompt, pick a size (small / medium / large) and include the
  * recent session context (on by default). The model interviews you when the
  * prompt leaves real gaps, then shows the optimized prompt for review: use it,
@@ -119,9 +119,9 @@ function idOf(model: unknown): string {
 /** The recent conversation on the current branch, serialized and capped; undefined when there is none. */
 function sessionContext(ctx: ExtensionContext): string | undefined {
 	const messages = ctx.sessionManager
-	.getBranch()
-	.flatMap((entry) => (entry.type === "message" ? [entry.message] : []))
-	.slice(-CONTEXT_MESSAGES);
+		.getBranch()
+		.flatMap((entry) => (entry.type === "message" ? [entry.message] : []))
+		.slice(-CONTEXT_MESSAGES);
 	if (!messages.length) return;
 	const text = serializeConversation(convertToLlm(messages));
 	return text.length > CONTEXT_CHARS ? `…${text.slice(-CONTEXT_CHARS)}` : text;
@@ -198,8 +198,7 @@ class TextArea {
 	}
 
 	private lineStart(): number {
-		const i = this.text.lastIndexOf("\n", this.cursor - 1);
-		return i + 1;
+		return this.cursor > 0 ? this.text.lastIndexOf("\n", this.cursor - 1) + 1 : 0;
 	}
 
 	private lineEnd(): number {
@@ -288,7 +287,7 @@ class TextArea {
 		const lines = this.text.split("\n");
 		let cursorLine = 0;
 		for (let i = 0; i < this.cursor; i++) if (this.text[i] === "\n") cursorLine++;
-		const lineStart = this.text.lastIndexOf("\n", this.cursor - 1) + 1;
+		const lineStart = this.cursor > 0 ? this.text.lastIndexOf("\n", this.cursor - 1) + 1 : 0;
 		const out: string[] = [];
 		for (let li = 0; li < lines.length; li++) {
 			const segments = layoutLine(lines[li], width);
@@ -315,7 +314,8 @@ function layoutLine(line: string, width: number): { start: number; end: number; 
 	while (start < line.length) {
 		let end = start;
 		let columns = 0;
-		for (const ch of line.slice(start)) {
+		while (end < line.length) {
+			const ch = String.fromCodePoint(line.codePointAt(end) ?? 0);
 			const cells = visibleWidth(ch);
 			if (columns + cells > width) break;
 			columns += cells;
