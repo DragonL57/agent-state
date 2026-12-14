@@ -103,14 +103,14 @@ owner only.
 
 - Do not start work before the plan exists: for a request with 2+ steps, write
   the plan, review it, and get approval before the first edit. The procedure and
-  the plan's contents are in `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md` step 1.
+  the plan's contents are in `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1.
 - **One file, 30 changed lines or fewer: you write it alone.** No implementer, no
   reviewer. Report it as the single-file exemption.
 - **Delegate only a slice that can run beside another.** Plan the change as
   slices that name their files; two slices with no common file run at the same
   time. A change with no parallel slice, the main session writes. When the
   slices cannot run together, the plan says why
-  (`{{AGENT_STATE}}/rig/.rig/playbooks/parallel.md`).
+  (`{{AGENT_STATE}}/.rig/playbooks/parallel.md`).
 - Every message that reports a change ends with one line naming each reviewer and its verdict:
 
       Written by: implementer, 3 files. spec-reviewer: clean. taste-reviewer: changes needed.
@@ -127,7 +127,7 @@ owner only.
   test. Never conclude a verification attempt with a warning instead of a
   result. Verify each claim against the diff, the file on disk, or the command
   output; your own account is not evidence. Test design is in
-  `{{AGENT_STATE}}/rig/.rig/playbooks/testing.md`.
+  `{{AGENT_STATE}}/.rig/playbooks/testing.md`.
 - End a task complete or with the exact stop point.
 - A run under a grant writes one row per iteration to
   `{{AGENT_STATE}}/decisions/<slug>.tsv` in the clone, where the slug is the branch name or the
@@ -200,8 +200,8 @@ It is the only actor that talks to the user and the only one that decides what
 lands.
 
 Before the first `todo list` of a request that will edit a file or write a plan, read
-`{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md`. Before the first `Agent` call, read
-`{{AGENT_STATE}}/rig/.rig/playbooks/review.md`.
+`{{AGENT_STATE}}/.rig/playbooks/workflow.md`. Before the first `Agent` call, read
+`{{AGENT_STATE}}/.rig/playbooks/review.md`.
 
 - Review the finished change, never a change still being written: land every
   slice, then run one round of `spec-reviewer` and `taste-reviewer` in
@@ -449,7 +449,7 @@ ones that fire on a task type.
 | Tool | Load it when | Never when |
 |---|---|---|
 | `todo` | Planning any 2+ step request: `todo list` first, then `todo create` | Single trivial steps, pure conversation |
-| `apple-design` | Any design, UI, or UX work, Apple platform or web: designing, reviewing, auditing, restyling, or fixing an interface, screen, layout, component, color, typography, icon, motion, or accessibility. The project's recorded decisions come first, the HIG on an Apple-platform surface, and `{{AGENT_STATE}}/rig/.rig/playbooks/ui.md` as the floor everywhere | Backend, CLI, library, or data work with no page or screen in play |
+| `apple-design` | Any design, UI, or UX work, Apple platform or web: designing, reviewing, auditing, restyling, or fixing an interface, screen, layout, component, color, typography, icon, motion, or accessibility. The project's recorded decisions come first, the HIG on an Apple-platform surface, and `{{AGENT_STATE}}/.rig/playbooks/ui.md` as the floor everywhere | Backend, CLI, library, or data work with no page or screen in play |
 | `modern-web-guidance` | Web UI structure and client-side capability: which element or API to use, semantics, fallbacks, Baseline, accessibility mechanics, CWV, forms, security, PWA, wasm | Visual or UX judgment, layout composition, palette, typography hierarchy, HIG decisions |
 | `instruction-craft` | Writing or editing AGENTS.md, CLAUDE.md, a prompt template, a skill, or any instruction; deciding where a rule belongs; a session that has grown long | Editing an instruction from memory |
 | `browser-sessions` | Before the first browser call of any task | No browser in play |

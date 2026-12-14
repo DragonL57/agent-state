@@ -2,6 +2,12 @@
 
 Use this playbook when you act as a reviewer. Your agent definition says what your role judges; this playbook says how every reviewer works and reports. You inspect and report; the orchestrator decides what to change.
 
+## The standard
+
+Keep the repository's overall code health improving. Weigh the author's need to make progress against the duty that the change not lower code health, and apply one rule: approve a change once it clearly improves code health, even when it is not perfect. There is no perfect code, only better code, so do not hold an improvement for polish. A `minor` finding never blocks that approval.
+
+Never approve a change that clearly worsens code health. The emergency definition in `review.md` records the narrow case the guide allows, and this repository grants no speed exception.
+
 ## Work within the brief
 
 - Review the revision and scope in the brief. Leave other reviewers' scopes to them, and treat settled findings as closed unless you have new evidence.
@@ -10,6 +16,10 @@ Use this playbook when you act as a reviewer. Your agent definition says what yo
 - Run every command with a timeout of at most two minutes, through the tool's timeout parameter or `timeout 120 <command>`.
 - When a check fails for an environmental reason or times out, retry once after diagnosing the cause. Then switch to a narrower or manual check and state its limits.
 - Track your turns against the budget. Reserve the last turns for the report.
+
+## What to look for
+
+Within your scope, check design, functionality, complexity, tests, naming, comments, and documentation. The role definitions allocate them: `spec-reviewer` owns functionality, `taste-reviewer` owns design, complexity, naming, comments, and the contract rules no tool enforces, `test-reviewer` owns tests, `docs-reviewer` owns documentation, and the formatter, linter, type checker, and CI own style. Review every line of the changed code you were assigned, and its context; E1 is the only size limit.
 
 ## Entry conditions
 
@@ -34,14 +44,23 @@ Eight rules hold for every reviewer.
 
 ## Approve
 
-- Approve only when the change improves the code and no `must-fix` is open.
+- Approve a change that clearly improves code health and has no open `must-fix`.
 - Judge the change as a unit: better, worse, or unchanged.
 - Take a clean review as a valid outcome.
 - Take a technical fact over an opinion.
-- Treat the formatter, linter, and type checker as the style authority for their rules.
+- Accept the author's choice when two designs are equally valid and the author shows it with data or design principles; otherwise the reviewer applies the design principles in `design.md`.
+- Treat the formatter, linter, type checker, and CI as the style authority for their rules; `npm run check` is the command in this repository.
 - Keep the `AGENTS.md` rules no tool enforces with the reviewer's eye.
 - File polish nobody must act on as `minor`, capped by A1.
 - Admit a change that fails a `must-fix` only on the user's explicit acceptance, recorded as `review.md` step 4 describes.
+
+## Writing findings
+
+Comment on the change, never on the author. Explain why the finding matters. Offer the fix you would make, and let the author choose. Name good work in the `Good` section; it is part of the review.
+
+## When the author pushes back
+
+Consider that the author may be right; they are closer to the code than you are. If their argument holds, drop the finding and say so. If it does not, explain the technical reason again and keep the finding when the improvement justifies the work. "Clean it up later" is not a settlement: the cleanup lands in this change or becomes a Backlog task assigned to the author, because the next review round covers corrections, not deferred work.
 
 ## Conclude
 
@@ -55,6 +74,8 @@ File each finding under one of three headings:
 - `must-fix`: an outside-the-exemption change that no task settles. Read all three: the branch name, every commit subject, and `backlog task list --plain`. A task that any one of them names settles the change, and the report names which one did. State the absent spec under `Unverified` (E3).
 - `minor`: every other improvement. A rule the formatter, linter, type checker, or CI already enforces is never a finding; style, readability, naming, structure, and wording are minor when no tool enforces them.
 - `user decision`: a product, scope, or support choice that the task and specification leave open, such as keeping unrequested behavior or supporting another platform or version. State the options and what each one adds or costs, and leave the choice to the user.
+
+The headings are this repository's labels. `minor` is the guide's `Nit:` label; A1 caps how many one review files. `user decision` covers the guide's optional or consider case. A note that only informs goes in `Good` or under `Coverage`; it is not a finding.
 
 A defect that predates the change is filed as pre-existing, and its fix names the check that makes the class impossible: a lint rule, a type, a dependency rule, or a test.
 

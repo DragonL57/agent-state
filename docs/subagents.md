@@ -23,8 +23,8 @@ Claude Code has five ways to run work at once. Pick by who decides what runs nex
 
 ## How this repository lines up
 
-- Slice partition by file and the one-writer rule for shared artifacts: `{{AGENT_STATE}}/rig/.rig/playbooks/parallel.md`.
-- Brief, review, and integration: `{{AGENT_STATE}}/rig/.rig/playbooks/review.md`.
+- Slice partition by file and the one-writer rule for shared artifacts: `{{AGENT_STATE}}/.rig/playbooks/parallel.md`.
+- Brief, review, and integration: `{{AGENT_STATE}}/.rig/playbooks/review.md`.
 - Agents that own a file slice need write access, which `implementer` has. Every reviewer here is read-only on purpose: a reviewer that edits both reviews and supplies the change.
 - Reviewers run in parallel already, on the same diff, each with its own lens. That is safe because none of them writes.
 - Isolation: `isolation: "worktree"` on one `Agent` call. In frontmatter it puts every slice on its own branch, where the orchestrator's diff misses it. The worktree starts from the default branch, or from the session's HEAD with `worktree.baseRef: "head"`.

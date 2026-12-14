@@ -13,7 +13,7 @@ const frontmatter = (text) => {
 };
 
 test("the kit ships the general interface rules", () => {
-	const rules = flat(read("rig/.rig/playbooks/ui.md"));
+	const rules = flat(read(".rig/playbooks/ui.md"));
 	const steps = [
 		"1. The project's recorded decisions",
 		"2. The HIG, on an Apple-platform surface",
@@ -48,8 +48,8 @@ test("the kit ships the general interface rules", () => {
 
 test("both interface reviewer copies name the rulebook and order it under the HIG", () => {
 	const copies = [
-		{ body: read("rig/agents/uiux-reviewer.md"), path: "`.rig/playbooks/ui.md`" },
-		{ body: read("shared/agents/uiux-reviewer.md"), path: "`{{AGENT_STATE}}/rig/.rig/playbooks/ui.md`" },
+		{ body: read("agents/uiux-reviewer.md"), path: "`.rig/playbooks/ui.md`" },
+		{ body: read("shared/agents/uiux-reviewer.md"), path: "`{{AGENT_STATE}}/.rig/playbooks/ui.md`" },
 	];
 	for (const { body, path } of copies) {
 		assert.ok(lineStarting(body, "Read ").includes(path), `the read line does not name ${path}`);
@@ -71,8 +71,8 @@ test("both interface reviewer copies name the rulebook and order it under the HI
 
 test("both implementer copies read the interface rules", () => {
 	const copies = [
-		{ body: read("rig/agents/implementer.md"), path: "`.rig/playbooks/ui.md`" },
-		{ body: read("shared/agents/implementer.md"), path: "`{{AGENT_STATE}}/rig/.rig/playbooks/ui.md`" },
+		{ body: read("agents/implementer.md"), path: "`.rig/playbooks/ui.md`" },
+		{ body: read("shared/agents/implementer.md"), path: "`{{AGENT_STATE}}/.rig/playbooks/ui.md`" },
 	];
 	for (const { body, path } of copies) {
 		assert.ok(lineStarting(body, "1. Read ").includes(path), `the read line does not name ${path}`);

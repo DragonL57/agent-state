@@ -34,8 +34,8 @@
     ".claude-plugin/",
     "tools/state.py",
     "hosts/",
-    "rig/agents/",
-    "rig/skills/",
+    "agents/",
+    "skills/",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

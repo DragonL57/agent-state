@@ -5,7 +5,8 @@ correct on their own. Run the checks below after a renderer change, on a new
 machine, and whenever the rendered home and the clone can disagree.
 
 Baseline for section 3: the 2026-11-18 run, which fails section 2's targets
-check on both hosts it covered.
+check on both hosts it covered. The kit's source paths in section 3 are that
+run's tree; the kit moved to the repository root on 2026-12-14.
 
 ## (1) What a correct apply means
 

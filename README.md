@@ -88,7 +88,7 @@ python3 -I ~/agent-state/tools/state.py sync
 The old layout tracked about 200 files that the current tree derives instead. Do **not** delete `~/.pi/agent` to clean this up: it also holds host-only state that never belonged in the repository — `auth.json`, sessions, package caches — and it may hold uncommitted edits. Only the rendered leftovers are safe to remove, and only after `~/agent-state` renders:
 
 ```bash
-# Old rendered playbooks; the kit's sources are now rig/.rig/playbooks/.
+# Old rendered playbooks; the kit's sources are now .rig/playbooks/.
 rm -rf ~/.pi/agent/rig/playbooks
 
 # The old checkout's own git metadata, once ~/agent-state is rendering.
@@ -148,8 +148,11 @@ hosts/claude/        Claude-only: output styles, the portable settings.json subs
                      (the tracked statusLine key, merged into the home's file)
 hosts/vibe/          Vibe-only: AGENTS.append.md
 hosts/omp/           omp-only: AGENTS.append.md
-rig/                 the rig kit: agents, skills, installers, bench tests, and
-                     .rig/playbooks/ (the playbooks the contract reads)
+.rig/playbooks/      the playbooks the contract reads
+agents/              the rig agents
+skills/              the kit's skill copies (shared/skills/ feeds the hosts)
+install.sh           the kit installer, with harnesses.sh and models.sh
+check-update         checks an installed kit against its upstream
 plugin/              the Claude Code plugin (commands, hooks)
 extensions/pi-state/ the pi extension: an /agent-state command over the manager
 extensions/promptimize/ the omp extension: the /promptimize popup and its prompt core

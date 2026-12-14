@@ -19,11 +19,11 @@
 #                     write a pre-commit hook in the kit that runs --check, so
 #                     the drift is caught at commit time instead of by memory
 #
-# The kit checkout is `$RIG_KIT`, default this repository: the rig kit lives
-# in `rig/`, with its playbooks under `rig/.rig/playbooks/`.
+# The kit checkout is `$RIG_KIT`, default this repository: the kit lives at
+# the root, with its playbooks under `.rig/playbooks/`.
 set -euo pipefail
 
-kit="${RIG_KIT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/rig}"
+kit="${RIG_KIT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 playbooks_dir="$here/playbooks"
 agents_dir="$(cd "$here/.." && pwd)/agents"

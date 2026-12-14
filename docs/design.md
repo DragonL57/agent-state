@@ -22,7 +22,7 @@ A machine may run any of the four hosts. `sync` and `pull` render the hosts name
 
 ## `{{AGENT_STATE}}`
 
-One token, one resolution. Shared files may not name a host path: `{{AGENT_STATE}}` becomes the clone root on every host, so `{{AGENT_STATE}}/rig/.rig/playbooks/workflow.md` is a file the clone holds. The clone is the right target because it is where playbooks, prompts, skills and `tools/state.py` live, and it is the same path on every machine. A host home holds only rendered output, and only the files this machine's `hosts` config asks for. Both renderers resolve the token the same way: `tools/state.py`'s `rewrite_paths` (the renderer's, and the one `claude_settings_sync` applies to the tracked subset) and `extensions/pi-state/translate.ts`'s `claudePaths`. The Claude renderer passes shared agent bodies through that substitution, so an agent's "read the playbook" line points at a file that exists on every host.
+One token, one resolution. Shared files may not name a host path: `{{AGENT_STATE}}` becomes the clone root on every host, so `{{AGENT_STATE}}/.rig/playbooks/workflow.md` is a file the clone holds. The clone is the right target because it is where playbooks, prompts, skills and `tools/state.py` live, and it is the same path on every machine. A host home holds only rendered output, and only the files this machine's `hosts` config asks for. Both renderers resolve the token the same way: `tools/state.py`'s `rewrite_paths` (the renderer's, and the one `claude_settings_sync` applies to the tracked subset) and `extensions/pi-state/translate.ts`'s `claudePaths`. The Claude renderer passes shared agent bodies through that substitution, so an agent's "read the playbook" line points at a file that exists on every host.
 
 ## The tracked settings subset
 
@@ -51,7 +51,7 @@ Claude Code loads plugins (`.claude-plugin/plugin.json` with commands and hooks)
 
 ## Why agent and playbook bodies stay together
 
-Each rig agent's body is shared verbatim and only its wrapper differs. `rig/harnesses.sh` has writers for pi, Claude Code, opencode, and codex; agent-state uses the pi and Claude writers' rules in `translate.ts`/`state.py`. The bodies here no longer repeat the project-scoped "read `.rig/playbooks/...`" preamble, because the contract they read is rendered globally into each home.
+Each rig agent's body is shared verbatim and only its wrapper differs. `harnesses.sh` has writers for pi, Claude Code, opencode, and codex; agent-state uses the pi and Claude writers' rules in `translate.ts`/`state.py`. The bodies here no longer repeat the project-scoped "read `.rig/playbooks/...`" preamble, because the contract they read is rendered globally into each home.
 
 ## Why sessions are excluded
 
