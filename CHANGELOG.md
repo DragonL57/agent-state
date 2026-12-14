@@ -5,7 +5,7 @@
 ### TASK-12 Move promptimize into agent-state as the pi-style omp popup
 
 - `extensions/promptimize/` tracks the omp port: the pi popup's compose, model picker, interview and result stages as an omp custom-UI overlay. `core.ts` and `LICENSE` keep the MIT package's prompt logic; `index.ts` is the port.
-- The recent session context is on by default: the branch's last 10 messages, serialized and capped at 16,000 characters. The Space toggle turns it off; the model, size and toggle are remembered per process.
+- The recent session context is on by default: the branch's last 10 messages, serialized and capped at 16,000 characters. Space on the Context field turns it off; the model, size and toggle are remembered per process.
 - `/promptimize` or `alt+u` opens it. omp already binds `alt+p` to its temporary-model selector, so the port does not claim that chord.
 - omp loads the clone copy through the host-only `~/.omp/agent/config.yml`; no copy lives in `~/.omp/agent/extensions/`.
 

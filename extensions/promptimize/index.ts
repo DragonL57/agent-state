@@ -124,7 +124,7 @@ function sessionContext(ctx: ExtensionContext): string | undefined {
 		.slice(-CONTEXT_MESSAGES);
 	if (!messages.length) return;
 	const text = serializeConversation(convertToLlm(messages));
-	return text.length > CONTEXT_CHARS ? `…${text.slice(-CONTEXT_CHARS)}` : text;
+	return text.length > CONTEXT_CHARS ? `…${text.slice(-(CONTEXT_CHARS - 1))}` : text;
 }
 
 interface ModelAuth {
@@ -164,7 +164,7 @@ function makeLlm(ctx: ExtensionContext, pi: ExtensionAPI, model: Model): Llm {
 		streamSimple: (chosen, context, options) => ({
 			result: async () => {
 				const auth = await readAuth(ctx.modelRegistry, chosen);
-				if (!auth.ok) {
+				if (auth.ok === false) {
 					return { stopReason: "error", errorMessage: auth.error ?? "the model has no usable credentials", content: [] };
 				}
 				const stream = streamSimple(
@@ -206,6 +206,26 @@ class TextArea {
 		return i < 0 ? this.text.length : i;
 	}
 
+	private prevIndex(index: number): number {
+		if (index <= 0) return 0;
+		const low = this.text.charCodeAt(index - 1);
+		if (low >= 0xdc00 && low <= 0xdfff) {
+			const high = this.text.charCodeAt(index - 2);
+			if (high >= 0xd800 && high <= 0xdbff) return index - 2;
+		}
+		return index - 1;
+	}
+
+	private nextIndex(index: number): number {
+		if (index >= this.text.length) return this.text.length;
+		const high = this.text.charCodeAt(index);
+		if (high >= 0xd800 && high <= 0xdbff && index + 1 < this.text.length) {
+			const low = this.text.charCodeAt(index + 1);
+			if (low >= 0xdc00 && low <= 0xdfff) return index + 2;
+		}
+		return index + 1;
+	}
+
 	private moveVertical(dir: -1 | 1) {
 		const start = this.lineStart();
 		const col = this.cursor - start;
@@ -238,21 +258,25 @@ class TextArea {
 		}
 		if (oneOf(data, K.backspace)) {
 			if (this.cursor > 0) {
-				this.text = this.text.slice(0, this.cursor - 1) + this.text.slice(this.cursor);
-				this.cursor--;
+				const prev = this.prevIndex(this.cursor);
+				this.text = this.text.slice(0, prev) + this.text.slice(this.cursor);
+				this.cursor = prev;
 			}
 			return "edited";
 		}
 		if (data === K.del) {
-			if (this.cursor < this.text.length) this.text = this.text.slice(0, this.cursor) + this.text.slice(this.cursor + 1);
+			if (this.cursor < this.text.length) {
+				const next = this.nextIndex(this.cursor);
+				this.text = this.text.slice(0, this.cursor) + this.text.slice(next);
+			}
 			return "edited";
 		}
 		if (data === K.left) {
-			if (this.cursor > 0) this.cursor--;
+			this.cursor = this.prevIndex(this.cursor);
 			return "edited";
 		}
 		if (data === K.right) {
-			if (this.cursor < this.text.length) this.cursor++;
+			this.cursor = this.nextIndex(this.cursor);
 			return "edited";
 		}
 		if (data === K.up) {
@@ -282,19 +306,21 @@ class TextArea {
 		return "edited";
 	}
 
-	/** Lines for the frame, width-safe, with a block cursor drawn at the caret. */
-	lines(width: number): string[] {
+	/** Lines for the frame, width-safe, scrolling around the caret when maxRows is set. */
+	lines(width: number, maxRows: number = Number.POSITIVE_INFINITY): string[] {
 		const lines = this.text.split("\n");
 		let cursorLine = 0;
 		for (let i = 0; i < this.cursor; i++) if (this.text[i] === "\n") cursorLine++;
 		const lineStart = this.cursor > 0 ? this.text.lastIndexOf("\n", this.cursor - 1) + 1 : 0;
 		const out: string[] = [];
+		let caretAt = 0;
 		for (let li = 0; li < lines.length; li++) {
 			const segments = layoutLine(lines[li], width);
 			const col = li === cursorLine ? this.cursor - lineStart : -1;
 			for (const segment of segments) {
 				let body = segment.text;
 				if (col >= segment.start && col <= segment.end) {
+					caretAt = out.length;
 					const pos = Math.max(0, Math.min(col - segment.start, body.length));
 					const ch = body[pos] ?? " ";
 					body = body.slice(0, pos) + "\x1b[7m" + ch + "\x1b[27m" + body.slice(pos + 1);
@@ -302,7 +328,10 @@ class TextArea {
 				out.push(body);
 			}
 		}
-		return out;
+		if (out.length <= maxRows) return out;
+		const keep = Math.max(1, Math.floor(maxRows));
+		const start = Math.min(Math.max(0, caretAt - Math.floor(keep / 2)), out.length - keep);
+		return out.slice(start, start + keep);
 	}
 }
 
@@ -681,7 +710,7 @@ class PromptimizePopup {
 				lines.push(t.fg("accent", `Round ${this.round}/${SIZE_SPEC[this.size].rounds} · question ${this.qIdx + 1}/${this.questions.length}`));
 				lines.push(...wrapLine(t.fg("text", t.style("strong", question.question))));
 				if (question.default) lines.push(...wrapLine(t.fg("muted", `Default: ${question.default}`)));
-				lines.push(...this.answerEditor.lines(inner));
+				lines.push(...this.answerEditor.lines(inner, Math.max(2, this.ui.size().rows - 24)));
 			}
 			lines.push("");
 			lines.push(...status());
@@ -695,7 +724,7 @@ class PromptimizePopup {
 			);
 			lines.push("");
 			lines.push(t.fg(this.zone === Z.prompt ? "text" : "muted", "Your rough prompt:"));
-			lines.push(...this.promptEditor.lines(inner));
+			lines.push(...this.promptEditor.lines(inner, Math.max(2, this.ui.size().rows - 18)));
 			lines.push("");
 			lines.push(`${t.fg(this.zone === Z.size ? "text" : "muted", "Size:")}     ${this.radios(this.zone === Z.size)}`);
 			const box = `${this.includeContext ? "[x]" : "[ ]"} Include recent session context`;

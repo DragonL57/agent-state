@@ -1,5 +1,5 @@
-// Promptimize core: prompts, model calls and parsing. No UI and no runtime omp imports,
-// so the tests (node --test) and the eval script can use it directly.
+// Promptimize core: prompts, model calls and parsing. No UI and no runtime host imports,
+// so it can be tested standalone.
 import { basename } from "node:path";
 
 export const SIZES = ["small", "medium", "large"] as const;
