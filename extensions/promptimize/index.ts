@@ -226,6 +226,14 @@ class TextArea {
 		return index + 1;
 	}
 
+	/** Keep a vertical move from landing between a surrogate pair. */
+	private snapIndex(index: number): number {
+		if (index <= 0 || index >= this.text.length) return index;
+		const before = this.text.charCodeAt(index - 1);
+		const at = this.text.charCodeAt(index);
+		return before >= 0xd800 && before <= 0xdbff && at >= 0xdc00 && at <= 0xdfff ? index - 1 : index;
+	}
+
 	private moveVertical(dir: -1 | 1) {
 		const start = this.lineStart();
 		const col = this.cursor - start;
@@ -236,7 +244,7 @@ class TextArea {
 			}
 			const prevEnd = start - 1;
 			const prevStart = this.text.lastIndexOf("\n", prevEnd - 1) + 1;
-			this.cursor = Math.min(prevStart + col, prevEnd);
+			this.cursor = this.snapIndex(Math.min(prevStart + col, prevEnd));
 			return;
 		}
 		const end = this.lineEnd();
@@ -246,7 +254,7 @@ class TextArea {
 		}
 		const nextStart = end + 1;
 		const nextEnd = this.text.indexOf("\n", nextStart);
-		this.cursor = Math.min(nextStart + col, nextEnd < 0 ? this.text.length : nextEnd);
+		this.cursor = this.snapIndex(Math.min(nextStart + col, nextEnd < 0 ? this.text.length : nextEnd));
 	}
 
 	/** Returns "submit" on Enter, "edited" for a change, "ignored" for a key the editor does not take. */
@@ -319,6 +327,7 @@ class TextArea {
 			const col = li === cursorLine ? this.cursor - lineStart : -1;
 			for (const segment of segments) {
 				let body = segment.text;
+				if (col >= 0) caretAt = out.length;
 				if (col >= segment.start && col <= segment.end) {
 					caretAt = out.length;
 					const pos = Math.max(0, Math.min(col - segment.start, body.length));
