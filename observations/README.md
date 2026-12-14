@@ -21,7 +21,7 @@ EOF
 
 `--body-file PATH` reads the body from a file; `-` reads stdin. `--local` writes under `observations/local/`, which is untracked. A target is `skill:<name>`, `agent:<name>`, `prompt:<name>`, `playbook:<name>`, `tool:<file>` (one file name under `tools/`), or `contract:<heading-slug>` (for example `contract:metaprompting-and-self-repair`). The tool refuses a target that does not resolve.
 
-Both commands assume `AGENT_STATE_DIR` is exported. With it unset, call `<clone>/tools/observe.py`, using the clone path the contract names.
+The commands assume `AGENT_STATE_DIR` is exported. With it unset, call `<clone>/tools/observe.py`, using the clone path the contract names.
 
 ## Frontmatter
 
@@ -51,7 +51,11 @@ The header is the only machine-read part. Unknown fields, a status/field mismatc
 - `superseded`: a later observation replaced it. `resolution` names the replacement.
 - `parked`: sound, blocked on an external condition. `parked_until` names it.
 
-A closed entry can move to `observations/archive/`; the path stays the id. The move is manual.
+Closing writes the status, `resolution`, and `resolved`, and `--archive` moves the file under `archive/`. Parking writes `parked_until` and leaves the file in place; a parked entry reopens with `resolve <file> --status open`. The file name, the id, does not change.
+
+## Review
+
+`brief` prints the open count, the parked count when there is one, and `review due: yes|no`; the oldest age appears when an entry is open. A review is due at 10 open entries or when the oldest is 14 days old. The procedure is `.rig/playbooks/observations.md`.
 
 ## Body
 
@@ -76,7 +80,16 @@ Every tracked file is public. Write the rule, not the client. Keep names, reposi
 python3 -I "$AGENT_STATE_DIR/tools/observe.py" check
 ```
 
-`check` reads `observations/`, `observations/local/`, and `observations/archive/`. It prints one line per problem and exits 1. `list --open` prints the queue; `list --target skill:instruction-craft` narrows it.
+`check` reads `observations/`, `observations/local/`, `observations/local/archive/`, and `observations/archive/`. It prints one line per problem and exits 1. `brief` reports the queue and whether a review is due; `list --open` prints it; `list --target skill:instruction-craft` narrows it.
+
+Close one entry:
+
+```bash
+python3 -I "$AGENT_STATE_DIR/tools/observe.py" resolve <file> \
+  --status done --note "<what landed>" --commit <sha> --archive
+```
+
+Park one: `resolve <file> --status parked --until "<a condition answerable yes or no>"`. Declined and superseded take `--note`; add `--archive` to file them under `archive/`. A local entry archives under `observations/local/archive/`.
 
 ## Attribution
 

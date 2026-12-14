@@ -23,7 +23,7 @@ python3 -I ~/agent-state/tools/state.py sync
 
 `sync` writes the configured homes from the clone. Everything below is the per-host install; there is no separate project installer.
 
-> The clone the script lives in is the default when `AGENT_STATE_DIR` is unset, so the export is optional — set it if you run the script from somewhere other than the clone.
+> The clone the script lives in is the default when `AGENT_STATE_DIR` is unset, so the export is optional for `state.py`. The observation skill snippets call `$AGENT_STATE_DIR`; each says what to do when it is unset.
 
 ### Which hosts a machine renders
 
@@ -158,7 +158,7 @@ extensions/pi-state/ the pi extension: an /agent-state command over the manager
 extensions/promptimize/ the omp extension: the /promptimize popup and its prompt core
 observations/        one file per correction or repeated workflow; local/ is untracked
 tools/state.py       the manager every host calls
-tools/observe.py     the observation store: new, list, check
+tools/observe.py     the observation store: new, list, check, brief, resolve
 ```
 
 `extensions/promptimize/` is loaded by omp from the clone through the host-only

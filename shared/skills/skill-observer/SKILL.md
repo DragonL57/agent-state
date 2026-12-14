@@ -85,3 +85,5 @@ Every tracked file is public. Write the rule, not the client or the repository. 
 Print the created path. Leave `status = "open"`.
 
 Do not edit the target skill in the same turn just to close the entry. The fix belongs with the other observations against that target. If the fix is this task's deliverable, make it and skip the file.
+
+The review procedure is `$AGENT_STATE_DIR/.rig/playbooks/observations.md`; when it is unset, use the clone path the contract names. `observe.py brief` says when the review is due.

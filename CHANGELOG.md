@@ -8,6 +8,12 @@
 - `tools/observe.py` creates (`new`), prints (`list`), and validates (`check`) the store. Targets are skills, agents, prompts, playbooks, tools, and contract headings; an unresolved target is refused, and a non-empty store with zero parsed files exits 2.
 - `shared/skills/skill-observer/SKILL.md` tells an agent when a finding is worth a file and how to write the evidence. The contract's activation clause is pending the owner's read.
 
+### TASK-21 Add the observation review loop
+
+- `observe.py brief` reports the open count and `review due` at 10 open entries or 14 days, with the oldest age when the queue is non-empty.
+- `observe.py resolve` closes, declines, supersedes, or parks one entry, appends the fix commit to the resolution, and archives tracked entries under `observations/archive/` and local entries under `observations/local/archive/`.
+- `.rig/playbooks/observations.md` defines the review: cluster, worktree, reviewers, land, resolve. `rig-pickup` and the workflow commit step surface a due review.
+
 ## 0.2.0 - 2026-12-14
 
 ### TASK-16 Bump the development Node to 24

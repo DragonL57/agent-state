@@ -11,6 +11,8 @@ Commands:
     new      write one observation; the body comes from stdin or --body-file
     list     print observations; --open and --target filter the queue
     check    validate every observation, one line per problem, exit 1
+    brief    report the open queue and whether a review is due
+    resolve  close, park, or reopen one observation
 
 The repository is public. A raw quote or a project-specific detail goes under
 observations/local/, which .gitignore keeps untracked.
@@ -49,6 +51,8 @@ SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 TOOL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
+DUE_COUNT = 10
+DUE_DAYS = 14
 
 
 class ObserveError(Exception):
@@ -166,7 +170,7 @@ def parse(path: Path) -> tuple[dict, str]:
         data = tomllib.loads(text[4:end])
     except tomllib.TOMLDecodeError as error:
         raise ObserveError(f"header: {error}") from None
-    return data, text[end + 5 :]
+    return data, text[end + 5 :].lstrip("\n")
 
 
 def validate(
@@ -193,6 +197,12 @@ def validate(
         if issue:
             problems.append(issue)
 
+    status = data.get("status")
+    status_ok = isinstance(status, str) and status in STATUSES
+    if not status_ok:
+        problems.append(f"status must be one of {', '.join(STATUSES)}")
+    historical = status_ok and status in CLOSED
+
     targets = data.get("targets")
     if not isinstance(targets, list) or not targets:
         problems.append("targets must be a non-empty list")
@@ -200,7 +210,7 @@ def validate(
         for target in targets:
             if not isinstance(target, str):
                 problems.append(f"target {target!r} is not a string")
-            else:
+            elif not historical:
                 issue = target_problem(root_path, target, sections)
                 if issue:
                     problems.append(issue)
@@ -208,11 +218,6 @@ def validate(
     kind = data.get("kind")
     if kind not in KINDS:
         problems.append(f"kind must be one of {', '.join(KINDS)}")
-
-    status = data.get("status")
-    status_ok = isinstance(status, str) and status in STATUSES
-    if not status_ok:
-        problems.append(f"status must be one of {', '.join(STATUSES)}")
 
     day = data.get("date")
     parsed_day = None
@@ -268,18 +273,24 @@ def validate(
     return problems
 
 
+def toml_value(value: object) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
+    return toml_string(str(value))
+
+
 def header_text(data: dict) -> str:
     lines = [
         "+++",
         f"title = {toml_string(data['title'])}",
-        f"date = {data['date'].isoformat()}",
+        f"date = {toml_value(data['date'])}",
         "targets = [" + ", ".join(toml_string(target) for target in data["targets"]) + "]",
         f"kind = {toml_string(data['kind'])}",
         f"status = {toml_string(data['status'])}",
     ]
-    for key in ("task", "session", "commit"):
+    for key in ("task", "session", "commit", "resolution", "resolved", "parked_until"):
         if key in data:
-            lines.append(f"{key} = {toml_string(data[key])}")
+            lines.append(f"{key} = {toml_value(data[key])}")
     lines.append("+++")
     return "\n".join(lines)
 
@@ -339,11 +350,10 @@ def cmd_new(root_path: Path, args: argparse.Namespace) -> int:
     raise ObserveError("could not allocate a file name in observations/")
 
 
-def cmd_list(root_path: Path, only_open: bool, target: str | None) -> int:
+def observation_files(root_path: Path) -> tuple[Path, list[Path]]:
     base = observations(root_path)
     if not base.is_dir():
         raise ObserveError(f"no observations directory at {relative(root_path, base)}")
-
     directories = [base]
     local = base / "local"
     if local.is_dir():
@@ -352,7 +362,11 @@ def cmd_list(root_path: Path, only_open: bool, target: str | None) -> int:
         (path for directory in directories for path in directory.glob("*.md")),
         key=lambda path: path.name,
     )
-    files = [path for path in files if path.name.lower() != "readme.md"]
+    return base, [path for path in files if path.name.lower() != "readme.md"]
+
+
+def cmd_list(root_path: Path, only_open: bool, target: str | None) -> int:
+    _base, files = observation_files(root_path)
 
     parsed = 0
     errors: list[str] = []
@@ -428,6 +442,151 @@ def cmd_check(root_path: Path) -> int:
     return 1 if problems else 0
 
 
+def cmd_brief(root_path: Path) -> int:
+    _base, files = observation_files(root_path)
+
+    open_days: list[date] = []
+    parked = 0
+    readable = 0
+    errors: list[str] = []
+    for path in files:
+        try:
+            data, _ = parse(path)
+            readable += 1
+            status = data.get("status")
+            if not isinstance(status, str):
+                raise ObserveError("missing status")
+            if status not in STATUSES:
+                raise ObserveError(
+                    f"status {status!r} is not one of {', '.join(STATUSES)}"
+                )
+            raw_day = data.get("date")
+            try:
+                day = as_date(raw_day)
+            except (TypeError, ValueError):
+                raise ObserveError(
+                    f"date is not a YYYY-MM-DD date: {raw_day!r}"
+                ) from None
+            if status == "open":
+                open_days.append(day)
+            elif status == "parked":
+                parked += 1
+        except (ObserveError, UnicodeDecodeError, OSError) as error:
+            errors.append(f"{relative(root_path, path)}: {error}")
+
+    for error in errors:
+        print(error, file=sys.stderr)
+
+    if files and readable == 0:
+        print("observations: scan broken; no entry parsed", file=sys.stderr)
+        return 2
+
+    today = datetime.now(timezone.utc).date()
+    oldest = min(open_days) if open_days else None
+    age = (today - oldest).days if oldest else 0
+    due = len(open_days) >= DUE_COUNT or (oldest is not None and age >= DUE_DAYS)
+
+    line = f"observations: {len(open_days)} open"
+    if parked:
+        line += f", {parked} parked"
+    if errors:
+        line += f", {len(errors)} unreadable"
+    if oldest is not None:
+        line += f", oldest {age} day(s)"
+    line += f"; review due: {'yes' if due else 'no'}"
+    print(line)
+    return 1 if errors else 0
+
+
+def cmd_resolve(root_path: Path, args: argparse.Namespace) -> int:
+    base, files = observation_files(root_path)
+
+    matches = [
+        path
+        for path in files
+        if path.name.startswith(args.key)
+        or relative(root_path, path).startswith(args.key)
+    ]
+    if not matches:
+        raise ObserveError(f"no observation matches {args.key!r}")
+    if len(matches) > 1:
+        names = ", ".join(relative(root_path, path) for path in matches)
+        raise ObserveError(f"{args.key!r} matches more than one observation: {names}")
+
+    path = matches[0]
+    try:
+        data, body = parse(path)
+    except (ObserveError, UnicodeDecodeError, OSError) as error:
+        raise ObserveError(f"{relative(root_path, path)}: {error}") from None
+    status = data.get("status")
+    if not isinstance(status, str):
+        raise ObserveError(f"{relative(root_path, path)} has no status")
+    if status not in ("open", "parked"):
+        raise ObserveError(f"{relative(root_path, path)} is already {status!r}")
+
+    if args.status == "open":
+        if status != "parked":
+            raise ObserveError("only a parked observation reopens")
+        if args.note or args.commit or args.until or args.archive:
+            raise ObserveError("reopening takes no note, commit, until, or archive")
+        data["status"] = "open"
+        data.pop("parked_until", None)
+        data.pop("resolution", None)
+        data.pop("resolved", None)
+    elif args.status == "parked":
+        if not args.until:
+            raise ObserveError("--status parked needs --until")
+        if args.note or args.commit:
+            raise ObserveError("--status parked takes --until, not --note or --commit")
+        if args.archive:
+            raise ObserveError("a parked observation stays in place; drop --archive")
+        data["status"] = "parked"
+        data["parked_until"] = args.until
+        data.pop("resolution", None)
+        data.pop("resolved", None)
+    else:
+        if not args.note:
+            raise ObserveError(f"--status {args.status} needs --note")
+        if args.until:
+            raise ObserveError("--until belongs to --status parked")
+        resolution = args.note.strip()
+        if not resolution:
+            raise ObserveError(f"--status {args.status} needs a non-empty --note")
+        if args.commit:
+            resolution = f"{resolution} (commit {args.commit})"
+        data["status"] = args.status
+        data["resolution"] = resolution
+        data["resolved"] = datetime.now(timezone.utc).date()
+        data.pop("parked_until", None)
+
+    problems = validate(root_path, path, data, body)
+    if problems:
+        raise ObserveError("; ".join(problems))
+
+    destination = path
+    if args.archive:
+        if path.parent == base:
+            destination = base / "archive" / path.name
+        else:
+            destination = base / "local" / "archive" / path.name
+        if destination.exists():
+            raise ObserveError(f"{relative(root_path, destination)} already exists")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+    text = header_text(data) + "\n\n" + body.rstrip() + "\n"
+    temporary = destination.with_name(f".{destination.name}.tmp-{os.getpid()}")
+    temporary.write_text(text, encoding="utf-8")
+    try:
+        os.replace(temporary, destination)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+    if destination != path:
+        path.unlink()
+    print(relative(root_path, destination))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="observe", description=__doc__.splitlines()[0]
@@ -455,6 +614,21 @@ def main(argv: list[str]) -> int:
     listing.add_argument("--target", metavar="TYPE:NAME")
 
     commands.add_parser("check", help="validate every observation")
+    commands.add_parser("brief", help="report the open queue and whether a review is due")
+
+    resolve = commands.add_parser(
+        "resolve", help="close, park, or reopen one observation"
+    )
+    resolve.add_argument("key", help="file name prefix")
+    resolve.add_argument(
+        "--status",
+        choices=("open", "done", "declined", "superseded", "parked"),
+        required=True,
+    )
+    resolve.add_argument("--note", help="what landed, or why declined")
+    resolve.add_argument("--commit", help="fix commit, appended to the note")
+    resolve.add_argument("--until", help="reopen condition for --status parked")
+    resolve.add_argument("--archive", action="store_true")
 
     args = parser.parse_args(argv)
     try:
@@ -463,6 +637,10 @@ def main(argv: list[str]) -> int:
             return cmd_new(root_path, args)
         if args.command == "list":
             return cmd_list(root_path, args.open, args.target)
+        if args.command == "brief":
+            return cmd_brief(root_path)
+        if args.command == "resolve":
+            return cmd_resolve(root_path, args)
         return cmd_check(root_path)
     except (ObserveError, OSError) as error:
         print(f"observe: {error}", file=sys.stderr)
