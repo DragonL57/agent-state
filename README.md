@@ -1,8 +1,10 @@
 # agent-state
 
-Git-backed configuration for **four agent hosts**: [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), [Mistral Vibe](https://docs.mistral.ai/vibe/code/overview), and [oh-my-pi](https://omp.sh) (`omp`).
+This is my personal production coding setup. It is one Git repository that defines how the AI coding agents I use for real work behave: [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), [Mistral Vibe](https://docs.mistral.ai/vibe/code/overview), and [oh-my-pi](https://omp.sh) (`omp`). The contract, agents, prompts, skills, and review flow live here once, versioned and tested, and each machine renders them into the hosts it runs.
 
-One repository holds the contract, agents, playbooks, prompts, skills and rig kit. Each machine keeps one clone and renders the homes of the hosts it runs: pi into its agent home (`AGENTS.md`, `HARNESS.md`, `agents/`, `prompts/`, `skills/`, `settings.json`), Claude Code into `~/.claude` (`CLAUDE.md`, `HARNESS.md`, `agents/`, `commands/`, `skills/`, `statusline.sh`, the `statusLine` key in `settings.json`) plus the Claude plugin, Vibe into `~/.vibe` (`AGENTS.md`, `HARNESS.md`, `skills/`, `agents/` as TOML subagents), and omp into `~/.omp/agent` (`AGENTS.md`, `HARNESS.md`, `agents/`, `prompts/`, `skills/`). A machine that runs one host renders one home. A change is written once, on any host, and the others pick it up with their own `pull`.
+I keep one clone per machine. `tools/state.py` renders the clone into each host's own format under `~/.pi/agent`, `~/.claude`, `~/.vibe`, and `~/.omp/agent`: the contract (`AGENTS.md` or `CLAUDE.md`), `HARNESS.md`, agents, prompts, skills, and the few settings each host owns. Change a rule once, run `sync`, and every host on that machine reads it. `check` reports drift, and `pull` and `push` move changes between machines through git.
+
+Changes follow the same path as production code: a Backlog task, a reviewed change, `npm run check`, a tagged release. A host home is output: `check` reports drift in rendered files, and `sync` replaces them. [Quick start](#quick-start) clones the repository and renders the homes; the rest of this page covers each host.
 
 ## Quick start
 
