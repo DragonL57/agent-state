@@ -72,7 +72,7 @@ The evidence is concrete: the user's words, a command and its output, a task cod
 
 ## Privacy
 
-Every tracked file is public. Write the rule, not the client. Keep names, repository paths, proprietary code, and raw quotes out of the tracked store; put them in `observations/local/`, which `.gitignore` keeps untracked. A local entry stays on its machine; `snapshot` and `push` refuse a tracked local entry.
+Every tracked file is public. Write the rule, not the client. Keep names, repository paths, proprietary code, and raw quotes out of the tracked store; put them in `observations/local/`, which `.gitignore` keeps untracked. A local entry stays on its machine: `snapshot` and `push` refuse a tracked local entry in the index or HEAD; rewrite the commit to remove an unpushed one. A plain `git push` that skips both still publishes it.
 
 ## Validation
 
@@ -80,7 +80,7 @@ Every tracked file is public. Write the rule, not the client. Keep names, reposi
 python3 -I "$AGENT_STATE_DIR/tools/observe.py" check
 ```
 
-`check` reads `observations/`, `observations/local/`, `observations/local/archive/`, and `observations/archive/`. It prints one line per problem and exits 1. `brief` reports the queue and whether a review is due; `list --open` prints it; `list --target skill:instruction-craft` narrows it. `npm run check` runs this check after the tests and typecheck.
+`check` reads `observations/`, `observations/local/`, `observations/local/archive/`, and `observations/archive/`. It also reads the git index and HEAD for tracked local entries; outside a work tree that scan is skipped. It prints one line per problem and exits 1. `brief` reports the queue and whether a review is due; `list --open` prints it; `list --target skill:instruction-craft` narrows it. `npm run check` runs this check after the tests and typecheck.
 
 Close one entry:
 
