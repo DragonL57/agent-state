@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## 0.2.0 - 2026-12-14
+
+### TASK-16 Bump the development Node to 24
+
+- `.node-version` and CI name Node 24 LTS. Under official v24.24.0, `npm test` runs 63 tests with 63 passing and `npm run typecheck` passes; the previous run was 53 tests, 51 passing and 2 failing, on Ubuntu's `nodejs` 22.22.1, which is compiled without TypeScript support.
+- The Ubuntu `nodejs` package fails the two `.ts`-importing test files with `ERR_UNKNOWN_FILE_EXTENSION`; the README Development section now says to use the official binary or a version manager.
+- The runtime `engines.node` stays `>=20`; the type-stripping requirement is for the development test runner.
+
+### TASK-15 Drop the broken project installer
+
+- `install.sh`, `check-update`, `harnesses.sh`, `models.sh`, `tests/test_install.sh`, and the dead `tools/rig-sync.sh` helper are deleted. The installer's upstream `DragonL57/rig` was deleted, so every remote install fetched a 404.
+- The two inputs the installer needed were never here: a root `AGENTS.md` kit template and `.agents/skills/`. `shared/AGENTS.md` is the four-host contract for this owner's machines, and the README already says the repository is not a general-purpose template, so it was not repurposed.
+- One install route remains: clone the repository and run `python3 -I tools/state.py sync`; the plugin, extension, and per-host skills call the same manager.
+- Historical mentions stay in this changelog, `HARNESS.md`'s dated settled entry, and the completed Backlog tasks.
+
 ### TASK-13 Revise the code review workflow against Google eng-practices
 
 - `review.md` and `reviewing.md` adopt the approval standard (approve a change that clearly improves code health; continuous improvement over perfection), map `minor` to `Nit:` and `user decision` to `Optional`/`Consider`, route the review areas to the existing role checks, bound review speed at the run that built the change, keep the 400-line small-change rule, and add a narrow emergency definition.

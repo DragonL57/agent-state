@@ -51,7 +51,7 @@ Claude Code loads plugins (`.claude-plugin/plugin.json` with commands and hooks)
 
 ## Why agent and playbook bodies stay together
 
-Each rig agent's body is shared verbatim and only its wrapper differs. `harnesses.sh` has writers for pi, Claude Code, opencode, and codex; agent-state uses the pi and Claude writers' rules in `translate.ts`/`state.py`. The bodies here no longer repeat the project-scoped "read `.rig/playbooks/...`" preamble, because the contract they read is rendered globally into each home.
+Each rig agent's body is shared verbatim and only its wrapper differs. agent-state translates the bodies for its four hosts in `translate.ts` and `state.py`. The bodies here no longer repeat the project-scoped "read `.rig/playbooks/...`" preamble, because the contract they read is rendered globally into each home.
 
 ## Why sessions are excluded
 

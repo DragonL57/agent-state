@@ -12,14 +12,14 @@ One clone per machine serves every host on it. Clone it beside the homes, never 
 git clone https://github.com/DragonL57/agent-state.git ~/agent-state
 ```
 
-The clone is the state; the homes (`~/.pi/agent`, `~/.claude`, `~/.vibe`) are rendered *from* it. Point the hosts at the clone with `AGENT_STATE_DIR`, then render:
+The clone is the state; the homes (`~/.pi/agent`, `~/.claude`, `~/.vibe`, `~/.omp/agent`) are rendered *from* it. Point the hosts at the clone with `AGENT_STATE_DIR`, then render:
 
 ```bash
 export AGENT_STATE_DIR=~/agent-state    # add to your shell profile
 python3 -I ~/agent-state/tools/state.py sync
 ```
 
-`sync` writes the configured homes from the clone. Everything below is the per-host install.
+`sync` writes the configured homes from the clone. Everything below is the per-host install; there is no separate project installer.
 
 > The clone the script lives in is the default when `AGENT_STATE_DIR` is unset, so the export is optional — set it if you run the script from somewhere other than the clone.
 
@@ -151,8 +151,6 @@ hosts/omp/           omp-only: AGENTS.append.md
 .rig/playbooks/      the playbooks the contract reads
 agents/              the rig agents
 skills/              the kit's skill copies (shared/skills/ feeds the hosts)
-install.sh           the kit installer, with harnesses.sh and models.sh
-check-update         checks an installed kit against its upstream
 plugin/              the Claude Code plugin (commands, hooks)
 extensions/pi-state/ the pi extension: an /agent-state command over the manager
 extensions/promptimize/ the omp extension: the /promptimize popup and its prompt core
@@ -230,6 +228,8 @@ Host-local credentials stay out of the tree: `auth.json`, `.env.keys`, sessions,
 It is public because the owner chose to keep it public. Read `shared/AGENTS.md` before relying on anything here: it is written for one person's machines, and it states operating rules, git hygiene, and environment facts that describe a private setup. It is not a general-purpose template.
 
 ## Development
+
+Node 24 LTS is the development runtime (`.node-version`). Use the official binary or a version manager: the Ubuntu `nodejs` package is compiled without TypeScript support, so the `.ts` imports in the tests fail with `ERR_UNKNOWN_FILE_EXTENSION`.
 
 ```bash
 npm test          # node --test: manager, translation, extension helpers

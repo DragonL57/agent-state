@@ -7,6 +7,8 @@ npm install
 npm run check
 ```
 
+Node 24 LTS from the official binary; see [README Development](README.md#development).
+
 Try the extension without installing it:
 
 ```bash
