@@ -1,6 +1,6 @@
 {
   "name": "agent-state",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Git-backed configuration shared by pi, Claude Code and Vibe: pull before work, snapshot and push after a change.",
   "author": {
     "name": "DragonL57"

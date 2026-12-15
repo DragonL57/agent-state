@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## 0.3.0 - 2026-12-15
+
+### TASK-25 Remove the final-reviewer agent completely
+
+- TASK-11 removed the final-reviewer step from the flow but kept the agent definition on purpose. This deletes `shared/agents/final-reviewer.md` and `agents/final-reviewer.md`, drops the role from `.rig/playbooks/workflow.md`, and updates the agent count in both `rig-update` skill copies.
+- Removed the rendered `final-reviewer` copies from `~/.pi/agent/agents/`, `~/.claude/agents/`, `~/.vibe/agents/`, and `~/.omp/agent/agents/`.
+
+### TASK-24 Rewrite the README and agent prompts in human writing style
+
+- `README.md` explains the workflow, the stack, and how rendering works in plain language.
+- `shared/AGENTS.md` and `.rig/playbooks/writing.md` carry the five-step human writing framework: name the reader, bottom line first, plain language, structure for attention, and an AI-habit pass with a self-check.
+- All agent prompts in `shared/agents/` and `agents/`, plus `shared/prompts/duo.md`, use the same plain style. No new skill was added.
+
 ### TASK-20 Add the observation capture loop
 
 - `observations/` holds one Markdown file per correction, repeated workflow, or blind spot, with a TOML header and a timestamped file name as the id. Tracked entries are public; `observations/local/` is untracked for raw quotes.
