@@ -97,7 +97,7 @@ The same verbs run on every host. They are implemented once, in `tools/state.py`
 
 No verb both records and publishes. Run `pull` before work on a machine that may be behind; it fast-forwards the clone and re-renders the configured homes. `snapshot` records locally and `push` publishes, so a change can be reviewed before it leaves the machine. `snapshot` refuses host-only files and literal secrets. It also requires a Backlog task code when a change touches a non-prose file outside `backlog/`, in a repository that has `backlog/` and at least one commit. The commit message starts with the code of the Backlog task the change serves.
 
-Never edit a rendered file (`~/.claude/CLAUDE.md`, `~/.claude/agents/*`, `~/.pi/agent/AGENTS.md`, `~/.vibe/AGENTS.md`, `~/.vibe/agents/*.toml`, `~/.omp/agent/AGENTS.md`, `~/.omp/agent/agents/*.md`, and the other files `sync` writes). The next render overwrites it. Edit `shared/`, `hosts/`, or `HARNESS.md` in the clone, then run `sync` after those changes. `.rig/playbooks/` and `tools/` stay in the clone.
+Never edit a rendered file (`~/.claude/CLAUDE.md`, `~/.claude/agents/*`, `~/.pi/agent/AGENTS.md`, `~/.vibe/AGENTS.md`, `~/.vibe/agents/*.toml`, `~/.omp/agent/AGENTS.md`, `~/.omp/agent/agents/*.md`, and the other files `sync` writes). The next render overwrites it. The settings exceptions are keys the tracked subset does not name, plus entries already present in the additive `packages` and `extensions` lists: `sync` merges each tracked `settings.json` subset into its home file, leaves other keys in place, and keeps the home's existing `packages` and `extensions` entries beside the tracked ones. Edit `shared/`, `hosts/`, or `HARNESS.md` in the clone, then run `sync` after those changes. `.rig/playbooks/` and `tools/` stay in the clone.
 
 The `agent-state` skill documents the manager on each host. The `rig-update` skill wraps `status`, `pull`, and `sync` for updates. Every host gets the contract, agents, and skills in its own format; pi, Claude Code, and omp also get the shared prompts. The translation details live in `shared/skills/agent-state/SKILL.md` and `docs/design.md`.
 
@@ -194,6 +194,7 @@ shared/              the rig source rendered to every host
   skills/            SKILL.md trees
   statusline/        the Claude Code status line, rendered to ~/.claude/statusline.sh
 hosts/pi/            pi-only: AGENTS.append.md, the portable settings.json subset
+                     (merged into the home's file; packages and extensions additive)
 hosts/claude/        Claude-only: the portable settings.json subset
                      (the tracked statusLine key, merged into the home's file)
 hosts/vibe/          Vibe-only: AGENTS.append.md

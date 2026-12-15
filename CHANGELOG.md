@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### TASK-28 Bring pi-arnab-extensions online under the agent-state rig flow
+
+- `hosts/pi/settings.json` loads the sibling `pi-arnab-extensions` package (`{{AGENT_STATE}}/../pi-arnab-extensions`) and `{{AGENT_STATE}}/extensions/pi-state/index.ts`.
+- `recipes/rig-flow/README.md` documents the rig contract, roles, Backlog and pickup records, delegation and review, and job, watch, and compact-at tooling on Pi team sessions; `recipes/README.md` links it.
+- The pi-watch supervisor no longer crashes when readline emits close while a resume is pending, and the reload-continuity test no longer depends on ambient `NO_COLOR`.
+
+### TASK-29 Restore Pi provider and model settings and stop sync clobbering them
+
+- `hosts/pi/settings.json` adds `npm:pi-commandcode-provider` and stops tracking Pi's provider, model, thinking, and changelog keys.
+- Pi settings sync merges the tracked subset into `~/.pi/agent/settings.json`, keeping host-local keys and additive `packages` and `extensions` entries instead of replacing the file.
+- `check` reports drift in tracked Pi settings, and malformed or unreadable settings files are refused with one line.
+
 ## 0.3.0 - 2026-12-15
 
 ### TASK-25 Remove the final-reviewer agent completely

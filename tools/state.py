@@ -38,7 +38,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 REPO = "DragonL57/agent-state"
@@ -122,6 +122,7 @@ OMP = Path("hosts/omp")
 # home's own file: a host's credentials are never tracked, but its command
 # wiring is.
 SETTINGS = "settings.json"
+PI_ADDITIVE_SETTINGS = ("packages", "extensions")
 STATUSLINE = "statusline.sh"
 STATUSLINE_SOURCE = Path("shared/statusline/claude.sh")
 
@@ -543,42 +544,107 @@ def omp_agent(root: Path, path: Path) -> str:
     return "\n".join(lines)
 
 
-def claude_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
+def _read_json_object(path: Path, root: Path | None = None) -> dict | None:
+    """Read a JSON object file, rewriting path tokens when root names the clone.
+
+    None means the file is absent. Malformed text, invalid UTF-8 and a non-object
+    shape are one StateError line, so a bad file is never replaced by a default.
+    """
+    if not path.exists():
+        return None
+    hint = "Fix the tracked subset." if root is not None else "Fix it before sync."
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as error:
+        raise StateError(f"{path} cannot be read ({error}). {hint}") from error
+    if root is not None:
+        text = rewrite_paths(text, root)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise StateError(f"{path} is not valid JSON ({error}). {hint}") from error
+    if not isinstance(data, dict):
+        raise StateError(f"{path} is not a JSON object. {hint}")
+    return data
+
+
+def _merge_additive(
+    target: Path, tracked: Path, merged: dict, key: str, value: object
+) -> list:
+    if key in merged and not isinstance(merged[key], list):
+        raise StateError(f"{target} `{key}` is not a JSON array. Fix it before sync.")
+    if not isinstance(value, list):
+        raise StateError(f"{tracked} `{key}` is not a JSON array. Fix the tracked subset.")
+    entries = list(merged.get(key, []))
+    for entry in value:
+        if entry not in entries:
+            entries.append(entry)
+    return entries
+
+
+def host_settings_sync(
+    tracked: Path,
+    target: Path,
+    root: Path,
+    *,
+    additive: tuple[str, ...] = (),
+    adjust: Callable[[dict], None] | None = None,
+    mode: str = "write",
+) -> str:
     """The tracked subset merged into the home's own settings file.
 
     The home's file holds the host's choices, and the render owns the keys the
-    subset names. A file that is not an object is refused rather than replaced:
-    it holds the user's configuration. `mode="probe"` answers which path the
-    render would change, or "" when the file already matches.
+    subset names. Named additive keys keep existing home entries and append the
+    tracked entries that are missing, so a host-side install survives a sync.
+    A file that is not an object is refused rather than replaced: it holds the
+    user's configuration. `mode="probe"` answers which path the render would
+    change, or "" when the file already matches.
     """
-    tracked = CLAUDE / SETTINGS
-    if not tracked.exists():
+    subset = _read_json_object(tracked, root)
+    if subset is None:
         return ""
-    try:
-        subset = json.loads(rewrite_paths(tracked.read_text(), root))
-    except json.JSONDecodeError as error:
-        raise StateError(f"{tracked} is not valid JSON ({error}).")
-    if not isinstance(subset, dict):
-        raise StateError(f"{tracked} is not a JSON object. Fix the tracked subset.")
-    target = home / SETTINGS
-    current: dict = {}
-    if target.exists():
-        try:
-            current = json.loads(target.read_text())
-        except json.JSONDecodeError as error:
-            raise StateError(f"{target} is not valid JSON ({error}). Fix it before sync.")
-        if not isinstance(current, dict):
-            raise StateError(f"{target} is not a JSON object. Fix it before sync.")
-    status_line = subset.get("statusLine")
-    if isinstance(status_line, dict):
-        status_line["command"] = str(root / STATUSLINE_SOURCE)
-    merged = {**current, **subset}
+    if adjust is not None:
+        adjust(subset)
+    current = _read_json_object(target)
+    if current is None:
+        current = {}
+    merged = dict(current)
+    for key, value in subset.items():
+        if key in additive:
+            merged[key] = _merge_additive(target, tracked, merged, key, value)
+        else:
+            merged[key] = value
     if merged == current:
         return ""
     if mode == "write":
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(merged, indent=2) + "\n")
     return str(target)
+
+
+def claude_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
+    def adjust(subset: dict) -> None:
+        status_line = subset.get("statusLine")
+        if isinstance(status_line, dict):
+            status_line["command"] = str(root / STATUSLINE_SOURCE)
+
+    return host_settings_sync(
+        CLAUDE / SETTINGS,
+        home / SETTINGS,
+        root,
+        adjust=adjust,
+        mode=mode,
+    )
+
+
+def pi_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
+    return host_settings_sync(
+        PI / SETTINGS,
+        home / SETTINGS,
+        root,
+        additive=PI_ADDITIVE_SETTINGS,
+        mode=mode,
+    )
 
 
 # --------------------------------------------------------------------- homes
@@ -713,7 +779,7 @@ def _drift_harness(host: str, home: Path, expected: str | None) -> list[tuple[st
 
 def _render_pi(root: Path, home: Path, written: list[str]) -> None:
     home.mkdir(parents=True, exist_ok=True)
-    pairs = [(PI / "settings.json", home / "settings.json")]
+    pairs: list[tuple[Path, Path]] = []
     for src in sorted((SHARED / "agents").glob("*.md")):
         pairs.append((src, home / "agents" / src.name))
     for src in sorted((SHARED / "prompts").glob("*.md")):
@@ -733,6 +799,9 @@ def _render_pi(root: Path, home: Path, written: list[str]) -> None:
     (home / "AGENTS.md").write_text(host_contract(root, PI))
     written.append(str(home / "AGENTS.md"))
     _render_harness(root, home, written)
+    settings = pi_settings_sync(root, home)
+    if settings:
+        written.append(settings)
     # Text files inside a copied skill keep the token otherwise.
     skill_files = (home / "skills").rglob("*") if (home / "skills").exists() else []
     for path in skill_files:
@@ -952,6 +1021,9 @@ def drift(root: Path) -> Iterator[tuple[str, str]]:
         home = host_home("pi")
         yield from _drift_file("pi", home / "AGENTS.md", host_contract(root, PI))
         yield from _drift_harness("pi", home, harness)
+        stale_settings = pi_settings_sync(root, home, mode="probe")
+        if stale_settings:
+            yield ("pi", stale_settings)
     if "vibe" in hosts:
         home = host_home("vibe")
         yield from _drift_file("vibe", home / "AGENTS.md", host_contract(root, VIBE))
