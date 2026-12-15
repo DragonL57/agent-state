@@ -20,7 +20,7 @@ branch="observe/$(date +%Y%m%d-%H%M%S)"
 git -C "$AGENT_STATE_DIR" worktree add "$AGENT_STATE_DIR/../agent-state-observe" -b "$branch"
 ```
 
-Edit there. Run `spec-reviewer` and `taste-reviewer`; add `test-reviewer` when a check or test changes, and `docs-reviewer` when a documented rule changes. The review rules are in `$AGENT_STATE_DIR/.rig/playbooks/review.md`.
+Edit there. Choose the reviewers as `$AGENT_STATE_DIR/.rig/playbooks/review.md` step 1 says. The review rules are in `$AGENT_STATE_DIR/.rig/playbooks/review.md`.
 
 ## Land
 

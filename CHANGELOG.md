@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-30 Cap parallel subagents at five and alternate code and review waves
+
+- `shared/AGENTS.md` limits subagents to five at the same time, runs work in code then review waves, makes the orchestrator choose reviewer roles from the diff instead of launching every role or a reviewer per slice or finding, and requires every review brief to state the turn budget `review.md` step 3 sets with the efficiency instruction from `reviewing.md`.
+- `.rig/playbooks/parallel.md` groups ready slices into waves of at most five and holds the next wave until the review of the one ahead settles.
+- `.rig/playbooks/review.md` and `.rig/playbooks/workflow.md` review each landed wave with only the roles the change needs, at most five agents at once, and carry the turn budget and efficiency instruction in the brief template. `.rig/playbooks/reviewing.md` states the 20-turn default. `docs/subagents.md` and `README.md` match the new rule.
+
 ### TASK-28 Bring pi-arnab-extensions online under the agent-state rig flow
 
 - `hosts/pi/settings.json` loads the sibling `pi-arnab-extensions` package (`{{AGENT_STATE}}/../pi-arnab-extensions`) and `{{AGENT_STATE}}/extensions/pi-state/index.ts`.

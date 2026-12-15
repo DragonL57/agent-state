@@ -26,7 +26,8 @@ Claude Code has five ways to run work at once. Pick by who decides what runs nex
 - Slice partition by file and the one-writer rule for shared artifacts: `{{AGENT_STATE}}/.rig/playbooks/parallel.md`.
 - Brief, review, and integration: `{{AGENT_STATE}}/.rig/playbooks/review.md`.
 - Agents that own a file slice need write access, which `implementer` has. Every reviewer here is read-only on purpose: a reviewer that edits both reviews and supplies the change.
-- Reviewers run in parallel already, on the same diff, each with its own lens. That is safe because none of them writes.
+- At most five subagents run at the same time. Ready slices run in waves of up to five, and each wave is reviewed before the next starts: code, review, code, review (`{{AGENT_STATE}}/.rig/playbooks/parallel.md`). The orchestrator chooses the reviewers from the diff, so a round uses only the roles the change needs (`{{AGENT_STATE}}/.rig/playbooks/review.md` step 1), and each brief states the turn budget `review.md` step 3 sets with the efficiency instruction from `reviewing.md`.
+- Reviewers run in parallel on the same diff, each with its own lens. That is safe because none of them writes.
 - Isolation: `isolation: "worktree"` on one `Agent` call. In frontmatter it puts every slice on its own branch, where the orchestrator's diff misses it. The worktree starts from the default branch, or from the session's HEAD with `worktree.baseRef: "head"`.
 - In this repo, parallel implementers share one checkout and take disjoint files, as `parallel.md` says. A worktree is for a slice you merge as its own branch.
 - Model and effort: a subagent runs on the parent's model unless its frontmatter sets `model` or `effort`. Exploration and mechanical edits can run on a cheaper model; review and planning want the parent's.
@@ -38,7 +39,8 @@ Claude Code has five ways to run work at once. Pick by who decides what runs nex
 
 1. Finish the plan first, as `.rig/playbooks/workflow.md` step 1 says.
 2. Move the shared pieces (enum, constants, schema, shared test helper) into one landed edit before any slice starts.
-3. Spawn implementers on disjoint file sets in one message, so they run at the same time. Give each one the brief `parallel.md` describes.
+3. Spawn implementers on disjoint file sets in one message, at most five at a time. Give each one the brief `parallel.md` describes.
 4. While they run, read the plan and trace the user path. Do not busy-wait.
 5. Integrate: read each slice's diff, run its check, then one pass for the contradictions only the whole change shows.
-6. Reviewers on the whole change, in parallel, all read-only. Fix, then verify with a command.
+6. Review the landed wave with the reviewers the diff needs, at most five, all read-only, each briefed with the turn budget `review.md` step 3 sets and the efficiency instruction from `reviewing.md`. Fix, then verify with a command.
+7. Start the next wave only after the review settles.
