@@ -1,59 +1,78 @@
-# agent-state
+# The rig
 
-One Git repository holds the rules, agent prompts, slash commands, and skills I use with my AI coding tools. It works with [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), [Mistral Vibe](https://docs.mistral.ai/vibe/code/overview), and [oh-my-pi](https://omp.sh) (`omp`).
+The rig is my personal coding setup for AI agents on [pi](https://pi.dev), [Claude Code](https://claude.com/claude-code), [Mistral Vibe](https://docs.mistral.ai/vibe/code/overview), and [oh-my-pi](https://omp.sh) (`omp`). `agent-state` only backs up this setup in Git and restores it to each machine and host.
 
-I edit the source files here once. Then `tools/state.py` renders them into each tool's own folder under `~/.pi/agent`, `~/.claude`, `~/.vibe`, and `~/.omp/agent`. Every tool reads the same contract, agents, and skills. pi, Claude Code, and omp also get the shared slash commands; Vibe does not.
+## How the rig is put together
 
-The key rule is simple: the clone is the source. The tool folders are generated output.
-
-## How it works
-
-Each machine keeps one clone of this repository. Keep the clone beside the tool homes, never inside one.
-
-```text
-~/agent-state/          the source clone
-  shared/               files I edit
-  tools/state.py        renderer and manager
-        |
-        | sync or pull
-        v
-~/.pi/agent, ~/.claude, ~/.vibe, ~/.omp/agent    generated homes
-```
-
-The work cycle has five steps:
-
-1. Edit a shared file or a playbook in the clone.
-2. Run `sync` to render the configured tool homes.
-3. Run the repo checks and review the change.
-4. Run `snapshot` to commit it locally.
-5. Run `push` to send commits to the remote. On another machine, run `pull` to fetch them and render its homes.
-
-`check` reports drift between the clone and the rendered homes. `status` shows local changes, commits ahead or behind the remote, and drift. No command commits and pushes at the same time, so a change gets reviewed before it leaves the machine.
-
-Changes follow the same path as production code: a Backlog task, a reviewed change, `npm run check`, and a tagged release.
-
-## The stack
-
-The repository has five main parts.
+The rig is a set of small parts that one agent session reads in order. The contract sets the rules, playbooks carry the procedures, agents give each role its scope, skills load for a matching task, and Backlog plus the observation store keep work and lessons between sessions.
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Contract | `shared/AGENTS.md` | The rules every agent reads: workflow, code style, writing style, and Git safety. |
-| Agent prompts | `shared/agents/` | Roles such as `implementer`, `spec-reviewer`, and `taste-reviewer`, translated for each host. |
-| Skills | `shared/skills/` | Instructions an agent loads when a task needs them, for example `apple-design` or `browser-sessions`. |
-| Playbooks | `.rig/playbooks/` | Step-by-step guides for planning, reviewing, testing, writing, UI work, and observations. |
-| Manager | `tools/state.py` | One script for rendering and for `pull`, `status`, `snapshot`, `push`, `sync`, `check`, and `hosts`. |
+| Contract | `shared/AGENTS.md`, plus `hosts/<host>/AGENTS.append.md` where a host adds its own facts | Rules every session reads: workflow, delegation, code quality, writing style, Git safety, and host facts. |
+| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, testing, writing, design, docs, UI, debugging, and observation review. |
+| Agents | `shared/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
+| Skills | `shared/skills/` | Instructions an agent loads when a task matches, including `rig-pickup`, `rig-handoff`, `rig-update`, `skill-observer`, and `agent-state`. |
+| Prompts | `shared/prompts/` | Explicit slash commands, such as `/duo` on pi, Claude Code, and omp. |
+| Harness notes | `HARNESS.md` | Pending harness work and settled decisions, rendered beside the contract. |
+| Work tracking | `backlog/` | Backlog tasks that hold the plan, acceptance criteria, notes, and final summary for a change. |
+| Observation store | `observations/`, `tools/observe.py`, `.rig/playbooks/observations.md` | One file per correction, repeated workflow, or failed rule. `observe.py brief` reports the open queue and when a review is due. |
 
-Supporting parts:
+```text
+rig source (one clone)
+  shared/ + hosts/      contract, agents, skills, prompts, settings
+  .rig/playbooks/       procedures
+  backlog/              task plans and outcomes
+  observations/         lessons and review queue
+          |
+          | tools/state.py render (sync or pull)
+          v
+host homes  ~/.pi/agent  ~/.claude  ~/.vibe  ~/.omp/agent
+          |
+          v
+agent session reads the rendered contract and agents, then opens playbooks and tools from the clone through `{{AGENT_STATE}}`
+```
 
-- `shared/prompts/`: slash commands such as `/duo`. They work on pi, Claude Code, and omp, and not on Vibe.
-- `hosts/<host>/`: host-only additions, such as append files and portable settings.
-- `plugin/`: the Claude Code plugin. It adds the `/pull`, `/status`, `/snapshot`, `/push`, and `/sync` commands and the behind-check hook.
-- `extensions/pi-state/`: the pi extension that exposes `/agent-state`.
-- `extensions/promptimize/`: the omp extension that adds the `/promptimize` popup.
-- `tools/observe.py` and `observations/`: a small store for corrections and repeated workflows.
-- `agents/`: the rig's agent prompt copies for tools that use the repository directly.
-- `tests/`: tests for the manager, observation store, translation, status line, and extensions.
+The contract is the entry point for every session. The contract and agent definitions point at `.rig/playbooks/` for the procedures a role needs. Agents read the contract and the playbooks their role names. Skills open when a task matches their trigger, and prompts are explicit slash commands.
+
+Backlog owns the work item. The `rig-pickup` and `rig-handoff` skills carry session state between agents by replacing one Backlog task per operator named `Session pickup — <name>`. The observation store holds lessons that outlive one session; `brief` reports a review due at 10 open entries or when the oldest entry is 14 days old, and `.rig/playbooks/observations.md` gives the review procedure.
+
+Playbooks stay in the clone. Rendered contracts and agents reach them through `{{AGENT_STATE}}`, which resolves to the clone root on every host. Only the host-facing files are written into the host homes.
+
+## The rig workflow
+
+The full procedure lives in `.rig/playbooks/workflow.md`. The pickup and handoff skills wrap it at session boundaries.
+
+| Step | What you do | What it produces |
+| --- | --- | --- |
+| 1. Resume | Run `backlog instructions overview`, load `rig-pickup`, read the operator's `Session pickup — <name>` task, and run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief`. Verify the snapshot with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks it names. | Current state, gates to watch, a review-due flag, and the first action under `WHAT'S NEXT`. |
+| 2. Plan | Reuse or create a Backlog task. Write the plan before editing: files, slices, checks, exit condition, defaults, and out of scope; add acceptance criteria. Review the plan with `spec-reviewer` and, when the shape is a product choice, `taste-reviewer` or `uiux-reviewer`. Get the user's approval. | A Backlog task with a plan and acceptance criteria, plus reviewed slices and checks. |
+| 3. Build | For shipping code, write the invariants as failing tests and watch them fail. The main session writes changes with no parallel slice; delegate disjoint file slices to `implementer`. | Failing tests first, then the change and its tests per slice. |
+| 4. Review | Once all slices land, run one round of `spec-reviewer` and `taste-reviewer` in parallel for a change above the single-file exemption. Add `test-reviewer` for behavior or test changes, `docs-reviewer` when a documented rule changes, and `uiux-reviewer` for user-facing UI. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
+| 5. Verify | Read the diff and run the repository's checks. Report the real output, including any failure. | Check results that settle the change. |
+| 6. Record | Run `observe.py brief`; write one observation when the session produced a correction or repeated workflow that the change does not fix; commit once with the Backlog task code, or use `agent-state snapshot`, on the user's go-ahead. Update the task notes and final summary. | A commit, a task record, and either one observation or `observations: none`. |
+| 7. Hand off | Use `rig-handoff` to replace the operator's `Session pickup — <name>` task. | A four-part snapshot: `WHERE WE LEFT OFF`, `WHAT'S NEXT`, `WAITING ON / GATED BY`, and `VERIFY`. |
+
+## Backing up and restoring with agent-state
+
+`agent-state` is the Git repository and small manager that keep the rig portable. One clone per machine holds the source, and the host homes hold rendered output. Keep the clone beside the tool homes, never inside one.
+
+### Quick start
+
+```bash
+git clone https://github.com/DragonL57/agent-state.git ~/agent-state
+export AGENT_STATE_DIR=~/agent-state    # add to your shell profile
+python3 -I ~/agent-state/tools/state.py sync
+```
+
+The clone the script lives in is the default when `AGENT_STATE_DIR` is unset. The observation snippets read `$AGENT_STATE_DIR`; each snippet says what to do when it is unset.
+
+`config.json` lists which hosts this machine renders:
+
+```json
+{ "hosts": ["pi", "claude", "vibe", "omp"] }
+```
+
+`sync`, `pull`, and `check` touch only the listed hosts. A machine that runs one host can write a shorter list, for example `{ "hosts": ["pi"] }`. `AGENT_STATE_HOSTS` overrides the file for one command, for example `AGENT_STATE_HOSTS=claude,vibe`. With neither set, all four homes render. `hosts` prints the list the manager uses, the clone path, each home, and origin.
 
 ### Hosts and rendered homes
 
@@ -64,27 +83,29 @@ Supporting parts:
 | Vibe | `~/.vibe` | `/agent-state`, then ask for a verb |
 | omp | `~/.omp/agent` | `/skill:agent-state <verb>` |
 
-`config.json` lists which hosts this machine renders:
+The same verbs run on every host. They are implemented once, in `tools/state.py`.
 
-```json
-{ "hosts": ["pi", "claude", "vibe", "omp"] }
-```
+| Verb | What it does |
+| --- | --- |
+| `pull` | Refuses a dirty tree, fast-forwards, and re-renders the configured homes. |
+| `status` | Shows tree changes, commits behind or ahead of origin, and drifted host copies. |
+| `snapshot [message]` | Stages files, refuses host-only files and literal secrets, and commits locally. |
+| `push` | Uploads existing commits. It never commits. |
+| `sync` | Re-renders the configured homes from the clone. It never touches Git. |
+| `check` | Prints nothing when in sync, or one line per finding. Used by the hook. |
+| `hosts` | Prints the configured hosts, the state path, each home, and origin. |
 
-`sync`, `pull`, and `check` touch only the listed hosts. A machine that runs one host can write a shorter list, for example `{ "hosts": ["pi"] }`. `AGENT_STATE_HOSTS` overrides the file for one command, for example `AGENT_STATE_HOSTS=claude,vibe`. With neither set, all four homes render. `hosts` prints the list the manager is using.
+No verb both records and publishes. Run `pull` before work on a machine that may be behind; it fast-forwards the clone and re-renders the configured homes. `snapshot` records locally and `push` publishes, so a change can be reviewed before it leaves the machine. `snapshot` refuses host-only files and literal secrets. It also requires a Backlog task code when a change touches a non-prose file outside `backlog/`, in a repository that has `backlog/` and at least one commit. The commit message starts with the code of the Backlog task the change serves.
 
-## Quick start
+Never edit a rendered file (`~/.claude/CLAUDE.md`, `~/.claude/agents/*`, `~/.pi/agent/AGENTS.md`, `~/.vibe/AGENTS.md`, `~/.vibe/agents/*.toml`, `~/.omp/agent/AGENTS.md`, `~/.omp/agent/agents/*.md`, and the other files `sync` writes). The next render overwrites it. Edit `shared/`, `hosts/`, or `HARNESS.md` in the clone, then run `sync` after those changes. `.rig/playbooks/` and `tools/` stay in the clone.
 
-One clone per machine serves every host on it. Clone it beside the homes, never inside one:
+The `agent-state` skill documents the manager on each host. The `rig-update` skill wraps `status`, `pull`, and `sync` for updates. Every host gets the contract, agents, and skills in its own format; pi, Claude Code, and omp also get the shared prompts. The translation details live in `shared/skills/agent-state/SKILL.md` and `docs/design.md`.
 
-```bash
-git clone https://github.com/DragonL57/agent-state.git ~/agent-state
-export AGENT_STATE_DIR=~/agent-state    # add to your shell profile
-python3 -I ~/agent-state/tools/state.py sync
-```
+## Host setup
 
-The clone the script lives in is the default when `AGENT_STATE_DIR` is unset. The observation snippets read `$AGENT_STATE_DIR`; each snippet says what to do when it is unset.
+The clone renders every configured host. These steps expose the agent-state verbs inside each tool.
 
-## Install (Claude Code)
+### Claude Code
 
 ```text
 /plugin install agent-state --marketplace DragonL57/agent-state
@@ -92,9 +113,9 @@ The clone the script lives in is the default when `AGENT_STATE_DIR` is unset. Th
 
 The plugin adds `/pull`, `/status`, `/snapshot`, `/push`, and `/sync`. The commands have no prefix because a command named `status` would collide with Claude Code's own built-in command. The plugin also adds a hook that fetches origin and runs `state.py check`, then reports drift or a host behind origin at most once every 300 seconds per session.
 
-## Install (Vibe)
+### Vibe
 
-Vibe has no plugin to install. The clone is the install. Run the quick start's `sync` with `vibe` in the host list:
+Vibe has no plugin to install. The clone is the install. Run:
 
 ```bash
 AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py sync
@@ -102,13 +123,9 @@ AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py sync
 
 Then start Vibe. `/reload` picks up the contract and the skills. A new or changed agent TOML needs a Vibe restart.
 
-`sync` writes `~/.vibe/AGENTS.md` and `~/.vibe/HARNESS.md`, links every shared skill except the pi-only ones into `~/.vibe/skills/`, and renders each shared agent as a TOML subagent in `~/.vibe/agents/`. Vibe's own `config.toml`, `hooks.toml`, `.env`, sessions, and caches stay host-only and are never tracked.
+`sync` writes `~/.vibe/AGENTS.md` and `~/.vibe/HARNESS.md`, links every shared skill except the pi-only ones into `~/.vibe/skills/`, and renders each shared agent as a TOML subagent in `~/.vibe/agents/`. Vibe's own `config.toml`, `hooks.toml`, `.env`, sessions, and caches stay host-only and are never tracked. Use the verbs through the `agent-state` skill: type `/agent-state`, then ask for `pull`, `status`, `snapshot`, `push`, `sync`, `check`, or `hosts`. Vibe has no custom slash commands, so `shared/prompts/` is not rendered there.
 
-The verbs live in the `agent-state` skill. Type `/agent-state` in Vibe, then ask for `pull`, `status`, `snapshot`, `push`, `sync`, `check`, or `hosts`. The skill runs `~/agent-state/tools/state.py` and does not re-implement the Git steps.
-
-Vibe has no custom slash commands, so `shared/prompts/` is not rendered there. Ask for the same work in words.
-
-## Install (pi)
+### pi
 
 ```bash
 pi install git:github.com/DragonL57/agent-state
@@ -120,9 +137,9 @@ Restart pi, then connect the clone from the quick start:
 /agent-state configure
 ```
 
-`configure` connects `origin` if the clone has none, then renders the configured homes. A clone made with `git clone` already has `origin`, so `configure` reports that origin is already set and stops. In that case, run the quick start's `sync` to render. If the clone does not exist, `configure` errors with the `git clone` line instead of creating state inside the pi home. Pass a URL to use a fork: `/agent-state configure https://github.com/you/agent-state.git`.
+`configure` connects `origin` if the clone has none, then renders the configured homes. A clone made with `git clone` already has `origin`, so `configure` reports that origin is already set and stops; run the quick start's `sync` to render. If the clone does not exist, `configure` errors with the `git clone` line instead of creating state inside the pi home. Pass a URL to use a fork: `/agent-state configure https://github.com/you/agent-state.git`.
 
-### Migrating off the old `pi-state` layout
+#### Moving off the old `pi-state` layout
 
 Earlier versions kept the checkout inside the pi home, so `~/.pi/agent` was the repository itself. That no longer works. The clone renders the pi home, and the manager refuses a clone nested inside a home it writes because rendering would overwrite the clone's own sources.
 
@@ -134,10 +151,10 @@ export AGENT_STATE_DIR=~/agent-state
 python3 -I ~/agent-state/tools/state.py sync
 ```
 
-The old layout tracked about 200 files that the current tree derives instead. Do not delete `~/.pi/agent` to clean this up. It also holds host-only state that never belonged in the repository, such as `auth.json`, sessions, and package caches, and it may hold uncommitted edits. Remove only the rendered leftovers, and only after `~/agent-state` renders:
+Do not delete `~/.pi/agent` to clean this up. It also holds host-only state that never belonged in the repository, such as `auth.json`, sessions, and package caches, and it may hold uncommitted edits. Remove only the rendered leftovers, and only after `~/agent-state` renders:
 
 ```bash
-# Old rendered playbooks; the kit's sources are now .rig/playbooks/.
+# Old rendered playbooks; the rig's sources are now .rig/playbooks/.
 rm -rf ~/.pi/agent/rig/playbooks
 
 # The old checkout's own git metadata, once ~/agent-state is rendering.
@@ -153,7 +170,7 @@ git -C ~/.pi/agent status --short
 
 Anything listed there is not in the repository. Move it into `~/agent-state` and `snapshot` it, or keep the file where it is. Remove `.git` only when that list is empty or accounted for.
 
-## Install (omp)
+### omp
 
 omp has no plugin for this tree. The clone is the install, as on Vibe. Put `omp` in the host list and render:
 
@@ -167,68 +184,12 @@ Then start omp. `/skill:agent-state` loads the manager skill. Agent files are re
 
 `~/.omp/agent/config.yml` stays host-only. It is YAML, it holds providers, models, and approvals, and no renderer writes it.
 
-## The verbs
-
-The same verbs run on every host. They are implemented once, in `tools/state.py`.
-
-| Verb | What it does |
-| --- | --- |
-| `pull` | Refuses a dirty tree, fast-forwards, and re-renders the configured homes. |
-| `status` | Shows tree changes, commits behind or ahead of origin, and drifted host copies. |
-| `snapshot [message]` | Stages files, refuses host-only files and literal secrets, and commits locally. |
-| `push` | Uploads existing commits. It never commits. |
-| `sync` | Re-renders the configured homes from the clone. It never touches Git. |
-| `check` | Prints nothing when in sync, or one line per finding. Used by the hook. |
-| `hosts` | Prints the configured hosts, the state path, each home, and origin. |
-
-No verb both records and publishes. The Claude Code plugin hook does fetch origin and run `check` to report drift or a host behind origin.
-
-## Daily workflow
-
-Run the verbs from a host, or call the manager directly in a shell:
-
-```text
-# pi
-/agent-state pull
-/agent-state snapshot "TASK-3 chore: tighten review playbook"
-/agent-state push
-
-# Claude Code
-/pull
-/snapshot "TASK-3 chore: tighten review playbook"
-/push
-
-# Vibe
-/agent-state
-# then ask for: pull, snapshot "TASK-3 chore: tighten review playbook", push
-
-# omp
-/skill:agent-state pull
-/skill:agent-state snapshot "TASK-3 chore: tighten review playbook"
-/skill:agent-state push
-```
-
-The commit message starts with the code of the Backlog task the change serves.
-
-`snapshot` refuses a change whose message's first word is not a task id when the change touches a file that is not prose (`.md`, `.mdx`, `.txt`, `.rst`). A repository without a `backlog/` directory, or before its first commit, has no such rule.
-
-`pull` is the first command to run on any machine. It fast-forwards the clone and re-renders the configured homes, so it is also how a host picks up a change made elsewhere. Without a plugin command, call the manager directly:
-
-```bash
-python3 -I ~/agent-state/tools/state.py pull     # fetch, fast-forward, re-render
-python3 -I ~/agent-state/tools/state.py status   # changes, drift, and upstream state
-```
-
-`pull` refuses a dirty tree rather than merging over it. `snapshot` records locally and `push` publishes, so a change is reviewed before it leaves the machine.
-
-Never edit a rendered file, including `~/.claude/CLAUDE.md`, the pi `AGENTS.md`, `~/.vibe/AGENTS.md`, and `~/.vibe/agents/*.toml`. The next render overwrites it. Edit the shared tree and run `sync`.
-
 ## Repository layout
 
 ```text
-shared/              the source of truth for every host
+shared/              the rig source rendered to every host
   AGENTS.md          the full contract; every host gets all of it, only paths differ
-  agents/            pi-frontmatter agent definitions, translated per host
+  agents/            agent definitions, translated per host
   prompts/           slash commands (/duo exists on pi, Claude Code, and omp)
   skills/            SKILL.md trees
   statusline/        the Claude Code status line, rendered to ~/.claude/statusline.sh
@@ -238,14 +199,17 @@ hosts/claude/        Claude-only: the portable settings.json subset
 hosts/vibe/          Vibe-only: AGENTS.append.md
 hosts/omp/           omp-only: AGENTS.append.md
 .rig/playbooks/      the playbooks the contract reads
-agents/              the rig agents
-skills/              the kit's skill copies (shared/skills/ feeds the hosts)
+backlog/             Backlog tasks and their plans, notes, and summaries
+agents/              legacy installer-era agent copies (live source: shared/agents/)
+skills/              legacy installer-era skill copies (live source: shared/skills/)
+observations/        one file per correction or repeated workflow; local/ is untracked
 plugin/              the Claude Code plugin (commands, hooks)
 extensions/pi-state/ the pi extension: an /agent-state command over the manager
 extensions/promptimize/ the omp extension: the /promptimize popup and its prompt core
-observations/        one file per correction or repeated workflow; local/ is untracked
 tools/state.py       the manager every host calls
 tools/observe.py     the observation store: new, list, check, brief, resolve
+tests/               tests for the manager, observation store, translation, statusline, and extensions
+docs/                design, rendering, subagents, and security notes
 ```
 
 `extensions/promptimize/` is loaded by omp from the clone through the host-only `~/.omp/agent/config.yml`. Nothing is copied into `~/.omp/agent/extensions/`. The pi extension stays in `extensions/pi-state/` and is installed by hand.
@@ -254,29 +218,13 @@ tools/observe.py     the observation store: new, list, check, brief, resolve
 
 `{{AGENT_STATE}}` is the only path a shared file may use. Every renderer resolves it to the clone, where playbooks, prompts, and `tools/state.py` live. A shared file that hard-codes a home path is a bug.
 
-## Translation rules
-
-Each host gets the same content in its own format.
-
-| pi | Claude Code | Vibe | omp |
-| --- | --- | --- | --- |
-| `tools: read, bash, write` | `tools: Read, Bash, Write, Edit` (`codemode` dropped) | `enabled_tools = ["read_file", "bash", "write_file", "edit", "skill"]` (`find`/`ls` dropped: the shell covers them; `skill` is always added) | `tools: read, bash, write` (`find`/`ls` become `glob`, `codemode` becomes `eval`, `websearch` becomes `web_search`) |
-| `thinking:`, `exclude_extensions:` | dropped | dropped | `thinking:` becomes `thinking-level:`; `exclude_extensions:` dropped |
-| `model:` on a shared agent | kept for pi, dropped for Claude: Claude agents inherit the session model and effort | dropped: Vibe subagents inherit the session model and effort | dropped: omp subagents inherit the session model and effort |
-| `description:`, folded | `name:` added, description folded to one line | `description` kept, folded to one line | `name:` added, description folded to one line |
-| agent file | `agents/<name>.md` | `agents/<name>.toml`, `agent_type = "subagent"`, body as `instructions` | `agents/<name>.md`, same frontmatter shape |
-| `prompts/*.md` | `commands/*.md` (description and `argument-hint` carry) | not rendered: Vibe has no custom slash commands | `prompts/*.md` (description carries; `argument-hint` is Claude's key) |
-| skill directories | symlinked into `~/.claude/skills/`; every rendered skill is shared, so every host receives the same rendered set | symlinked into `~/.vibe/skills/` | symlinked into `~/.omp/agent/skills/` |
-| `shared/statusline/claude.sh` | copied to `~/.claude/statusline.sh`, executable | not rendered | not rendered: omp owns its own status line |
-| `hosts/claude/settings.json` | its keys merged into `~/.claude/settings.json`; every other key stays | not rendered: Vibe's `config.toml` stays host-only | not rendered: omp's `config.yml` stays host-only |
-
 ## Secrets
 
 Host-local credentials stay out of the tree. `auth.json`, `.env.keys`, sessions, and caches are refused at snapshot time. A tracked JSON file must use references (`$VAR`, `!command`) for provider keys, never literals; the manager refuses a literal. Keep `.env` host-only. Track a template such as `.env.example` instead, with no real values in it.
 
 ## Who this repository is for
 
-It is public because the owner chose to keep it public. Read `shared/AGENTS.md` before relying on anything here. It is written for one person's machines and states operating rules, Git hygiene, and environment facts that describe a private setup. It is not a general-purpose template.
+The rig is written for one person's machines and states operating rules, Git hygiene, and environment facts that describe a private setup. `agent-state` is public because the owner chose to keep it public. Read `shared/AGENTS.md` before relying on anything here. It is not a general-purpose template.
 
 ## Development
 
