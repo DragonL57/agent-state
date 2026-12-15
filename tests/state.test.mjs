@@ -417,6 +417,171 @@ test("sync renders every configured home and check reports a stale one", () => {
 	}
 });
 
+test("pi settings merge keeps the owner's keys and adds tracked packages", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const claude = mkdtempSync(join(tmpdir(), "agent-claude-"));
+	const vibe = mkdtempSync(join(tmpdir(), "agent-vibe-"));
+	const run = managerWithHomes(pi, claude, vibe);
+	try {
+		writeFileSync(
+			join(root, "hosts", "pi", "settings.json"),
+			JSON.stringify({
+				defaultTools: ["read", "bash", "write"],
+				packages: ["npm:tracked-one", "npm:shared"],
+				extensions: ["{{AGENT_STATE}}/extensions/pi-state/index.ts"],
+				quietStartup: true,
+			}) + "\n",
+		);
+		const read = () => JSON.parse(readFileSync(join(pi, "settings.json"), "utf8"));
+
+		// A fresh home gets every tracked key, including the additive lists.
+		let result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		let settings = read();
+		assert.deepEqual([...settings.packages].sort(), ["npm:shared", "npm:tracked-one"]);
+		assert.deepEqual(settings.extensions, [join(root, "extensions", "pi-state", "index.ts")]);
+		assert.deepEqual(settings.defaultTools, ["read", "bash", "write"]);
+		assert.equal(settings.quietStartup, true);
+
+		writeFileSync(
+			join(pi, "settings.json"),
+			JSON.stringify({
+				defaultProvider: "commandcode",
+				defaultModel: "deepseek/deepseek-v4.1-flash",
+				defaultThinkingLevel: "max",
+				packages: ["npm:local-only", "npm:shared"],
+				extensions: ["-builtin:mcp"],
+				theme: "dark",
+			}) + "\n",
+		);
+		result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		settings = read();
+		assert.equal(settings.defaultProvider, "commandcode", "the owner's provider survives");
+		assert.equal(settings.defaultModel, "deepseek/deepseek-v4.1-flash");
+		assert.equal(settings.defaultThinkingLevel, "max");
+		assert.equal(settings.theme, "dark");
+		assert.deepEqual([...settings.packages].sort(), ["npm:local-only", "npm:shared", "npm:tracked-one"]);
+		assert.deepEqual([...settings.extensions].sort(), ["-builtin:mcp", join(root, "extensions", "pi-state", "index.ts")].sort());
+		assert.deepEqual(settings.defaultTools, ["read", "bash", "write"]);
+		assert.equal(settings.quietStartup, true);
+		assert.equal(run(root, "check").code, 0);
+
+		// Drift in a non-additive tracked key is named and restored.
+		settings.quietStartup = false;
+		writeFileSync(join(pi, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /settings\.json is stale/);
+		result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		assert.equal(read().quietStartup, true);
+
+		// A tracked entry missing from the home is drift until sync restores it;
+		// the host-only package still stays.
+		settings = read();
+		settings.packages = settings.packages.filter((name) => name !== "npm:tracked-one");
+		writeFileSync(join(pi, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /settings\.json is stale/);
+		result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		settings = read();
+		assert.deepEqual([...settings.packages].sort(), ["npm:local-only", "npm:shared", "npm:tracked-one"]);
+		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(claude, { recursive: true, force: true });
+		rmSync(vibe, { recursive: true, force: true });
+	}
+});
+
+test("the tracked Pi subset leaves host-written keys to the host", () => {
+	const tracked = JSON.parse(readFileSync(new URL("../hosts/pi/settings.json", import.meta.url), "utf8"));
+	for (const key of [
+		"defaultProvider",
+		"defaultModel",
+		"defaultThinkingLevel",
+		"lastChangelogVersion",
+		"extensionChangelogVersions",
+	]) {
+		assert.ok(!(key in tracked), `${key} belongs to the Pi host, not the tracked subset`);
+	}
+	assert.ok(tracked.packages.includes("npm:pi-commandcode-provider"));
+	assert.ok(tracked.packages.includes("{{AGENT_STATE}}/../pi-arnab-extensions"));
+	assert.ok(tracked.extensions.includes("{{AGENT_STATE}}/extensions/pi-state/index.ts"));
+});
+
+test("pi settings refuses malformed or mis-shaped JSON", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const claude = mkdtempSync(join(tmpdir(), "agent-claude-"));
+	const vibe = mkdtempSync(join(tmpdir(), "agent-vibe-"));
+	const run = managerWithHomes(pi, claude, vibe);
+	const refuse = (pattern) => {
+		const result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, pattern);
+		assert.equal(result.err.trim().split("\n").length, 1, result.err);
+		assert.doesNotMatch(result.err, /Traceback/);
+		return result;
+	};
+	try {
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), "{not json\n");
+		writeFileSync(join(pi, "settings.json"), "{}\n");
+		refuse(/not valid JSON/);
+		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{}\n");
+
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"packages":["npm:x"]}\n');
+		writeFileSync(join(pi, "settings.json"), "{not json\n");
+		refuse(/not valid JSON/);
+		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{not json\n");
+
+		writeFileSync(join(pi, "settings.json"), "[]\n");
+		refuse(/not a JSON object/);
+		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "[]\n");
+
+		for (const value of ['"npm:x"', "null"]) {
+			writeFileSync(join(pi, "settings.json"), `{"packages":${value}}\n`);
+			refuse(/not a JSON array/);
+		}
+
+		writeFileSync(join(pi, "settings.json"), "{}\n");
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), "[]\n");
+		refuse(/not a JSON object/);
+		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{}\n");
+
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"packages":"npm:x"}\n');
+		refuse(/not a JSON array/);
+		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{}\n");
+
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"packages":["npm:x"]}\n');
+		writeFileSync(join(pi, "settings.json"), Buffer.from([0xff, 0xfe]));
+		refuse(/cannot be read/);
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, /cannot be read/);
+		assert.equal(check.out.trim().split("\n").length, 1, check.out);
+		assert.doesNotMatch(check.out + check.err, /Traceback/);
+
+		writeFileSync(join(pi, "settings.json"), "{}\n");
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), Buffer.from([0xff, 0xfe]));
+		refuse(/cannot be read/);
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, /cannot be read/);
+		assert.doesNotMatch(check.out + check.err, /Traceback/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(claude, { recursive: true, force: true });
+		rmSync(vibe, { recursive: true, force: true });
+	}
+});
+
 test("HARNESS.md is rendered beside every contract and a stale copy is drift", () => {
 	const root = fixture();
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));

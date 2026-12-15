@@ -1,9 +1,5 @@
 {
-  "lastChangelogVersion": "1.5.2",
   "theme": "light/dark",
-  "defaultProvider": "mistral",
-  "defaultModel": "deepseek-v4-1-flash-1017",
-  "defaultThinkingLevel": "high",
   "defaultTools": [
     "read",
     "bash",
@@ -13,6 +9,7 @@
     "npm:pi-mcp-adapter",
     "npm:@juicesharp/rpiv-todo",
     "npm:pi-hashline-edit-pro",
+    "npm:pi-commandcode-provider",
     "npm:pi-ollama-cloud",
     "npm:pi-permission-system@0.8.0",
     "npm:@estebanforge/pi-codegraph-enhanced",
@@ -21,7 +18,8 @@
     "https://github.com/5omeOtherGuy/pi-mistral-subscription",
     "npm:@scriptdude/pi-promptimize",
     "npm:@tintinweb/pi-subagents",
-    "npm:speak-like-you-eat"
+    "npm:speak-like-you-eat",
+    "{{AGENT_STATE}}/../pi-arnab-extensions"
   ],
   "quietStartup": true,
   "tuiMode": "fullscreen",
@@ -31,14 +29,7 @@
   },
   "hideThinkingBlock": false,
   "extensions": [
+    "{{AGENT_STATE}}/extensions/pi-state/index.ts",
     "-builtin:mcp"
-  ],
-  "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-mcp-adapter\",\"scope\":\"user\"}": "7.0.1",
-    "{\"source\":\"npm:pi-ollama-cloud\",\"scope\":\"user\"}": "0.13.1",
-    "{\"source\":\"npm:pi-permission-system@0.8.0\",\"scope\":\"user\"}": "0.8.0",
-    "{\"source\":\"npm:@estebanforge/pi-codegraph-enhanced\",\"scope\":\"user\"}": "1.1.3",
-    "{\"source\":\"npm:@moejay/pi-state-sync\",\"scope\":\"user\"}": "0.3.1",
-    "{\"source\":\"npm:@tintinweb/pi-subagents\",\"scope\":\"user\"}": "0.26.1"
-  }
+  ]
 }
