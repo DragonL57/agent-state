@@ -15,7 +15,7 @@ Never approve a change that clearly worsens code health. The emergency definitio
 - Read beyond the changed code (dependencies, unchanged callers) for a concrete bug hypothesis. Write the question and the point where you stop, then follow it.
 - Run every command with a timeout of at most two minutes, through the tool's timeout parameter or `timeout 120 <command>`.
 - When a check fails for an environmental reason or times out, retry once after diagnosing the cause. Then switch to a narrower or manual check and state its limits.
-- Track your turns against the budget. Reserve the last turns for the report.
+- Assume 20 turns unless the brief names another budget. Work efficiently within it: judge the named revision, read only the context one concrete question needs, stop when the question is settled, and reserve the last turns for the report.
 
 ## What to look for
 

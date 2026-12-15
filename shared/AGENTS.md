@@ -203,15 +203,23 @@ Before the first `todo list` of a request that will edit a file or write a plan,
 `{{AGENT_STATE}}/.rig/playbooks/workflow.md`. Before the first `Agent` call, read
 `{{AGENT_STATE}}/.rig/playbooks/review.md`.
 
-- Review the finished change, never a change still being written: land every
-  slice, then run one round of `spec-reviewer` and `taste-reviewer` in
-  parallel for a change above the single-file exemption, whoever wrote it.
-  For parallel work the integration pass is the slice's review.
+- Never run more than five subagents at the same time. Work in waves: land a
+  code wave of up to five implementers, review that wave, fix what the review
+  finds, then start the next code wave. Code, review, code, review is the
+  rhythm.
+- The orchestrator chooses the reviewers from the diff. A change above the
+  single-file exemption gets a baseline round of `spec-reviewer` and
+  `taste-reviewer` in parallel, once the wave has landed; `review.md` step 1
+  names the roles the diff adds to that round. Never launch every reviewer
+  type by default, and never spawn a reviewer per slice, per file, or per
+  finding.
+- Review the finished wave, never a change still being written.
+- Tell each reviewer in its brief the turn budget `review.md` step 3 sets and
+  that it must work efficiently within it; `reviewing.md` owns the efficiency
+  instruction.
 - A landed must-fix gets one correction check, not another round: send the
-  delta to the reviewers that raised it, 8 turns per
-  launch, and repeat only while a must-fix lands.
-- Add `test-reviewer` when behavior changed and `docs-reviewer` when a
-  documented rule changed. `review.md` may add to this set.
+  delta to the reviewers that raised it, with the correction-check budget
+  `review.md` step 3 sets, and repeat only while a must-fix lands.
 - The orchestrator never reviews its own change in place of them, and it
   never asks the user whether to review. Keep the plan, the brief, and the check
   in the orchestrator. The human writing rules below govern the prose around a

@@ -28,9 +28,22 @@ Slices: F, C; A, B after F.
 
 A and B pair because `r.ts` and `w.ts` are separate files. C edits a document, so it waits for no code and can run beside F.
 
-## Spawn the slices together
+## Five at a time, then review
 
-Two slices that wait for nothing start in the same message, one `Agent` call each. A slice that lands clean unblocks the slices that named it; spawn them in the next message. While the slices run, the orchestrator reads the plan and prepares the integration checks.
+No more than five subagents run at the same time. A wave is one group of up
+to five ready slices: put their `Agent` calls in one message, wait for the
+wave to land, review it under `.rig/playbooks/review.md`, fix what the review
+finds, then spawn the next wave. Code, review, code, review is the rhythm.
+
+When more than five slices are ready, the first wave takes up to five ready
+slices in the plan's order. The slices left behind wait for the review of the
+wave ahead of them, because a finding there can change what the next wave
+builds. A wave is closed once its `Agent` calls go out: a slice that a landing
+unblocks waits for the next wave, and the review of a wave covers every slice
+in it.
+
+While a wave runs, the orchestrator reads the plan and prepares the checks
+and the briefs for the review it will run next.
 
 ## The brief is the whole context
 
@@ -64,4 +77,4 @@ Integrate a worktree slice by its branch, never by `git status`: its edits exist
 
 Each agent can finish its slice and still leave a bug in work no slice covered: a constant that disagrees across two slices, documentation describing deleted behavior, or a stub that stops the feature working end to end. The orchestrator finds those gaps.
 
-Name each agent's files in its slice, hand the leftovers to an `implementer`, and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. One integration pass covers the cross-slice contradictions that per-slice reviews cannot see, under `.rig/playbooks/review.md`.
+Name each agent's files in its slice, hand the leftovers to an `implementer`, and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. One integration pass covers the cross-slice contradictions one review round cannot see, under `.rig/playbooks/review.md`.
