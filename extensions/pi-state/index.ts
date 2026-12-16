@@ -9,11 +9,10 @@ const GIT_TIMEOUT_MS = 60_000;
 /**
  * The pi half of agent-state.
  *
- * One clone per machine, beside the homes, and the manager renders the
- * configured homes from it (it refuses a clone inside a home it renders). The
- * manager in tools/state.py does the work for every host; this extension only
- * resolves the verbs and shows the result, so no host can drift from the
- * others.
+ * One clone per machine, beside the pi home, and the manager renders the
+ * pi home from it (it refuses a clone inside a home it renders). The
+ * manager in tools/state.py does the work; this extension only
+ * resolves the verbs and shows the result.
  */
 export default function agentStateExtension(pi: ExtensionAPI) {
 	async function manager(action: string, rest: string): Promise<string> {
@@ -39,7 +38,7 @@ export default function agentStateExtension(pi: ExtensionAPI) {
 		return result;
 	}
 
-	/** First run on a host: connect an existing clone or make one, then render. */
+	/** First run on a machine: connect an existing clone or make one, then render. */
 	async function configure(argument: string, ctx: ExtensionCommandContext): Promise<void> {
 		const remote = argument.trim() || "https://github.com/DragonL57/agent-state.git";
 		if (!isSafeRemoteUrl(remote) || !remote.includes("://")) {
@@ -69,7 +68,7 @@ export default function agentStateExtension(pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("agent-state", {
-		description: "The Git-backed state shared by pi, Claude Code and Vibe: status, snapshot, pull, push, sync, check, hosts",
+		description: "The Git-backed pi state manager: status, snapshot, pull, push, sync, check, hosts",
 		getArgumentCompletions: (prefix) => {
 			if (/\s/.test(prefix)) return null;
 			const matches = ["configure", ...COMMANDS].filter((command) => command.startsWith(prefix));

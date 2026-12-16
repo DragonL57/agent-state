@@ -6,10 +6,11 @@ agent-state reduces accidental publication of credentials and runtime data while
 
 The manager:
 
-- stages the tracked tree only, so a host-only file has to be in the index or HEAD to matter; it refuses any host-only path there at the root, including case variants and a bare directory path;
-- scans every tracked JSON file for literal secrets and accepts only references (`$VAR`, `!command`) or known local placeholders;
+- stages the tracked tree only, so a host-only file has to be in the index or `HEAD` to matter; it refuses any host-only path there at the repository root, including case variants and a bare directory path;
+- scans every tracked JSON file for invalid JSON and literal secrets, and accepts only references (`$VAR`, `!command`), known local placeholders, or version-like strings;
 - executes Git with argument arrays rather than shell-built commands;
 - requires an explicit verb for every commit, pull, and push;
+- requires a Backlog task code in the commit message for code changes when the repository has a `backlog/` directory;
 - never force-pushes, stashes, or auto-resolves conflicts.
 
 ## This repository is public
@@ -18,18 +19,36 @@ The owner chose a public repository. Read `shared/AGENTS.md` as published text: 
 
 ## Out of scope
 
-This is not a general secret scanner. Secrets can still appear in an agent, playbook, prompt, skill, or commit message the JSON check does not read, and in Git history. Review `git diff --cached` before publishing.
+This is not a general secret scanner. Secrets can still appear in an agent, playbook, prompt, skill, non-JSON file, or commit message that the JSON check does not read, and in Git history. Review `git diff --cached` before publishing.
 
 A public repository is indexed and mirrored. Deleting a file later does not un-publish it; rotate anything that leaks.
 
 ## Host-local files
 
-Never commit:
+Never commit these root names (`HOST_ONLY` in `tools/state.py`):
 
-- `.env.keys` — dotenvx private keys
-- `auth.json`, `trust.json`, `models-store.json` — OAuth and model caches
-- `sessions/`, `projects/`, `history.jsonl` — transcripts
-- `npm/`, `git/`, `bin/`, `plugins/`, caches — runtime state
-- `observations/local/` — private observation bodies
+- `.env`, `.env.keys`: environment credentials and dotenvx private keys
+- `auth.json`, `trust.json`, `models-store.json`: OAuth tokens, trust state, and model caches
+- `settings.json`: pi's own home settings. The tracked portable subset lives at `hosts/pi/settings.json`.
+- `sessions/`: pi session transcripts
+- `npm/`, `git/`, `bin/`, `node_modules/`, `install/`: runtime state and installed packages
+- `mcp-cache.json`, `mcp-npx-cache.json`, `cache/`, `downloads/`, `.last-cleanup`: caches, downloads, and cleanup state
+- `observations/local/`: private observation bodies
 
-`observe.py check` reports an `observations/local/` path that git tracks or HEAD carries; `npm run check` and CI run it. A plain `git push` that skips the check still publishes before CI sees it.
+The match is case-insensitive at the repository root. A directory entry also matches its bare path and its prefix, so a symlink at `observations/local` is refused. A file entry also matches copies beside it such as `settings.json.bak` and `settings.json.bak.20261119144853`. A template suffix `.example`, `.sample`, or `.template` stays trackable, so `.env.example` and `settings.json.example` can be committed.
+
+`snapshot` refuses tracked host-only paths in the index or `HEAD`, unstages any host-only path that enters the staged set, and leaves the index unchanged on a refusal before staging. `push` repeats the tracked host-only check against the index and `HEAD` before uploading. `observe.py check` reports an `observations/local/` path that Git tracks or `HEAD` carries; `npm run check` and CI run it. A plain `git push` that skips the check still publishes before CI sees it.
+
+## Literal secret check
+
+`snapshot` parses every tracked `*.json` file and refuses invalid JSON. In each JSON object it inspects string values whose key matches `api[-_]?key`, `token`, `secret`, `password`, or `authorization` (case-insensitive). A value is accepted when it is a reference or placeholder:
+
+- starts with `$` (environment variable) or `!` (command)
+- is `dummy`, `local`, `none`, or `ollama` in any case
+- is a version-like string matching `N.N.N` at the start, as lockfiles carry
+
+Any other literal refuses the snapshot with the file and JSON path. The scan covers tracked JSON files in the index; a secret in Markdown, a non-JSON file, or a commit message passes.
+
+## Task-code check
+
+When the repository has a `backlog/` directory and a `HEAD`, `snapshot` requires a task code for non-prose changes. Before staging it collects modified and untracked paths. If any lies outside `backlog/` and does not end in `.md`, `.mdx`, `.txt`, or `.rst`, the first word of the commit message (any case) must match a task id from `backlog/tasks/task-*` (the file name up to ` - `). A first commit, a `backlog/`-only change, and a prose-only change are exempt. The refusal leaves the index as it found it.

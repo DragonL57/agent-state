@@ -1,26 +1,25 @@
 # Observations review
 
-Drain the open observation queue. Run it when `observe.py brief` reports `review due: yes`, or when the user asks.
+When `observe.py brief` reports `review due: yes`, or the user asks, drain the open observation queue.
 
 The commands use `$AGENT_STATE_DIR`; when it is unset, use the clone path the contract names.
 
 ## Read
 
 1. Run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief` and `python3 -I "$AGENT_STATE_DIR/tools/observe.py" list --open`.
-2. Read every open body. Cluster by target. A second example of the same rule is an `## Instance` under Evidence, not another entry.
-3. For each cluster choose the cheapest fix, in this order: a check that fails on the mistake; a rule line in an existing skill; an agent, prompt, or contract line; a new skill. A new skill or a contract change becomes a Backlog task.
-4. A parked entry whose condition is met: run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" resolve <file> --status open`, then treat it in this review.
+2. Read every open body.
+3. Cluster by target. Put a second example of the same rule as an `## Instance` under Evidence, not as another entry.
+4. For each cluster choose the cheapest fix, in this order: a check that fails on the mistake; a rule line in an existing skill; an agent, prompt, or contract line; a new skill. A new skill or a contract change becomes a Backlog task.
+5. When a parked entry's condition is met, run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" resolve <file> --status open`, then treat it in this review.
 
 ## Work in a worktree
-
-The host skill symlinks point at this checkout, so an edit in `shared/skills/` is live before review.
 
 ```bash
 branch="observe/$(date +%Y%m%d-%H%M%S)"
 git -C "$AGENT_STATE_DIR" worktree add "$AGENT_STATE_DIR/../agent-state-observe" -b "$branch"
 ```
 
-Edit there. Choose the reviewers as `$AGENT_STATE_DIR/.rig/playbooks/review.md` step 1 says. The review rules are in `$AGENT_STATE_DIR/.rig/playbooks/review.md`.
+Edit in that worktree. Follow `$AGENT_STATE_DIR/.rig/playbooks/review.md`; choose the reviewers as its step 1 says.
 
 ## Land
 

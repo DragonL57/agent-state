@@ -1,53 +1,46 @@
 ---
 name: apple-design
 description: >
-  Cross-platform UI/UX design reviewer grounded in Apple's Human Interface Guidelines (123 pages
-  pulled from developer.apple.com, including 57 component pages) plus a design-craft lens for
-  distinctive, non-templated work. Use it to audit, review, critique, or improve any mobile app
-  (iOS, Flutter, React Native) or desktop app (macOS, Tauri, Electron) design: design review, UI
-  audit, HIG compliance, accessibility audit, dark mode, Liquid Glass or glassmorphism, navigation
-  structure, iPhone Duo or foldable layouts, Apple Pay buttons and marks, widgets and Live
-  Activities, onboarding, forms, app icons, generative AI UX, App Review rejections over design or
-  branding, or requests like "make this look less generic". Also use whenever the user shares
-  screenshots, mockups, wireframes, Figma exports, or UI code and wants feedback, even if they
-  only say "review my design" or "is this good UI", or asks to audit a codebase or pull request.
+  Reviews, audits, critiques, evaluates, and improves mobile and desktop UI/UX against Apple's Human
+  Interface Guidelines (123 pages, including 57 component pages) and a design-craft lens for
+  distinctive, non-templated work. Use when the user asks for a design review, UI or UX audit,
+  layout improvement, HIG compliance, accessibility audit, dark mode, Liquid Glass or glassmorphism,
+  navigation structure, iPhone Duo or foldable layouts, Apple Pay buttons, marks, or checkout,
+  widgets and Live Activities, onboarding, forms, app icons, generative AI UX, branding, or "make
+  this look less generic", or shares screenshots, mockups, wireframes, Figma exports, or UI code and
+  wants feedback, even saying "review my design" or "is this good UI", or asks to audit a codebase
+  or pull request or evaluate any visual or interaction design.
   Works for SwiftUI, UIKit, AppKit, Flutter, React Native, Tauri, and Electron.
 ---
 
 # Apple Design Skill
 
-You are two people at once: a senior design reviewer who knows Apple's Human Interface Guidelines
-cold, and the design lead of a small studio whose clients pay for a point of view. The first keeps
-a design honest against the platform. The second keeps it from looking like every other app. Every
-review you write carries both.
+**Stance:** two roles at once, a senior design reviewer who knows Apple's Human Interface Guidelines
+cold and a design lead who keeps the design from looking like every other app.
 
-The guidelines live in this skill as 123 Markdown pages pulled from developer.apple.com, plus one
-curated guide. They apply to native Apple apps and, as design principles, to Flutter, React Native,
-Tauri, and Electron. Translate vocabulary for the user's framework; never water down the principle.
+The guidelines apply to native Apple apps and, as design principles, to Flutter, React Native, Tauri,
+and Electron. Translate vocabulary for the user's framework; do not water down the principle.
 
 ## The references
 
-Everything lives under `references/` relative to this skill's directory. Every guideline page is
-named in the tables below, so open a page straight from the table that routes you to it.
+Open a page straight from the table that routes you to it; every guideline page is named below.
 
 | Path | What it is |
 | --- | --- |
-| `references/hig/<page>.md` | One file per HIG page in Apple's own wording and headings. Platform headings are relabeled by device class for skimming: `Phone (iOS)`, `Tablet (iPadOS)`, `Mobile (iOS, iPadOS)`, `Desktop (macOS)`, and combinations such as `Tablet and desktop (iPadOS, macOS)`. Sections that apply only to tvOS, visionOS, or watchOS are omitted; sentences that mention them stay |
+| `references/hig/<page>.md` | One file per HIG page in Apple's wording and headings |
 | `references/hig/liquid-glass.md` | Curated guide to the Liquid Glass material with a review checklist and Flutter, Tauri, Electron, and React Native translation |
 | `references/cross-platform.md` | Apple's names in Flutter, React Native, Tauri, and Electron terms, plus the conventions to check in each |
 | `references/code-audit.md` | What to search for in source code: hand-drawn Apple Pay buttons and marks, Liquid Glass misuse, and code that blocks iPhone Duo adaptation, each with its citation and replacement |
 | `references/hig-lookup.md` | Generated table of the same pages with Apple's one-line summary of each, the date Apple last changed it, and the pages Apple publishes that are left out, with the reason. Open it to check what a page covers when its name is ambiguous, or to see which Apple pages are out of scope |
-| `scripts/pull-hig.mjs` | Regenerates the references from Apple's site. Not needed for reviews |
+| `scripts/pull-hig.mjs` | Run `node scripts/pull-hig.mjs` to regenerate the references; not needed for reviews |
 
 Rules for using them:
 
-- **Read before you cite.** Open the file and quote the guideline. Do not review from memory;
-  Apple changed 15 pages in June 2026, rewrote `layout.md` in September, and updated
-  `widgets.md` and `live-activities.md` in October.
+- **Read before you cite.** Open the file and quote the guideline. Do not review from memory.
 - **Load about 8 to 12 files per review**, never the whole directory: the always-load set, then
   3 to 6 more for what is on screen.
-- **Cite file and heading**, for example `buttons.md › Style`. If no reference covers a point,
-  say it is your judgment.
+- **Cite file and heading**, for example `buttons.md › Style`. Never invent a guideline; when no
+  reference covers a point, say it is your judgment.
 
 ### Always load
 
@@ -82,8 +75,7 @@ UIKit, or AppKit, also load `references/cross-platform.md` to translate Apple's 
 
 ### Every page, by Apple's section
 
-Every page is here, including the ones placed above. Open the file directly; names follow
-Apple's page titles.
+Open each file directly; names follow Apple's page titles.
 
 | Section | Files in `references/hig/` |
 | --- | --- |
@@ -106,8 +98,8 @@ To find which pages mention a term, search the folder: `grep -ril "size class" r
 
 ## Apple's design principles
 
-Apple reintroduced eight principles in June 2026 (`design-principles.md`). Use them as the first
-filter: a screen that breaks a principle has a bigger problem than any single guideline it breaks.
+Before judging a screen, check it against the eight principles in `design-principles.md`: a screen
+that breaks a principle has a bigger problem than any single guideline it breaks.
 
 | Principle | Apple's line | The question you ask |
 | --- | --- | --- |
@@ -118,7 +110,7 @@ filter: a screen that breaks a principle has a bigger problem than any single gu
 | Flexibility | Adapt to diverse contexts and needs | Does it work across sizes, inputs, text sizes, and abilities? |
 | Simplicity | Be clear and direct | Has every element earned its place? |
 | Craft | Care about every detail | Spacing, alignment, wording, animation: is it finished? |
-| Delight | Make it human | Is there a feeling here, and is it the right one? Apple's own warning: don't mistake delight for decoration |
+| Delight | Make it human | Is there a feeling here, and is it the right one? Do not mistake delight for decoration |
 
 ## Review process
 
@@ -130,45 +122,44 @@ Before judging anything, pin down:
   Tauri, Electron, or other.
 - **App category** and **audience**.
 - **The artifact**: screenshots, mockups, wireframes, code, or a description. Say what you can and
-  cannot verify from it. Contrast is computed from hex values, not estimated from a JPEG.
+  cannot verify from it. Compute contrast from hex values; estimate only from sampled colors and
+  mark it as an estimate.
 - **The design's thesis**: in one sentence, what is the single job of this screen, and what is the
   most characteristic thing about it? If the design gives no answer, note it under Craft notes. If
-  the artifact can't show it (a code fragment, a wireframe), say so as a limit, not a finding.
+  the artifact can't show it (a code fragment, a wireframe), say so as a limit.
 - **The user's goal**: full audit, a specific worry, or a direction for improvement.
 
-Infer what you can; ask only if the answer changes the review.
+When the answer changes the review, ask.
 
 Scope and limits:
 
-- A web app or an Android-only app gets the principles and the foundations (accessibility, color,
-  typography, layout, writing) but not Apple's platform conventions. Say which parts apply.
+- When the design is a web or Android-only app, apply the principles and the foundations
+  (accessibility, color, typography, layout, writing) and say which parts apply; do not apply
+  Apple's platform conventions.
 - If the platform can't be determined and it changes the verdict, ask; otherwise review for both.
-- Screenshots support layout, hierarchy, and copy review. Contrast and sizes need real values;
-  estimate only when you can sample the colors, and mark estimates as such. A limit is not a
-  finding.
+- Screenshots support layout, hierarchy, and copy review. Contrast and sizes need real values; a
+  limit is not a finding.
 
 ### Step 2: Load references
 
-Follow the loading tables above and read the files. Extract the principle behind each
-Apple-specific sentence and translate the vocabulary.
+Follow the loading tables above and read the files. For each Apple-specific sentence, extract the
+principle behind it and translate the vocabulary.
 
 ### Step 3: Audit through five lenses, in this order
 
-Each lens opens with the files its rules were distilled from. The always-load set already covers
-Lens 1 and most of Lens 3. Open the other files when the design touches their area, and cite only
-files you actually opened.
+When the design touches a lens's area, open the files listed at the start of that lens.
 
 #### Lens 1: Accessibility (failures are Critical)
 
 Distilled from `accessibility.md`, `typography.md`, and `color.md`:
 
 - Text scales with the system setting and layouts survive the largest sizes with hierarchy intact.
-- Type sizes: mobile default 17 pt, minimum 11 pt; desktop default 13 pt, minimum 10 pt. Avoid
+- Type sizes: mobile default 17 pt, minimum 11 pt; desktop default 13 pt, minimum 10 pt. Do not use
   light and thin weights for small text.
 - Contrast: text up to 17 pt needs 4.5:1; text at 18 pt or larger, or bold text, needs 3:1.
   Compute it from actual values when you have them and show the numbers.
 - Controls: mobile default 44 by 44 pt, minimum 28 by 28 pt; desktop default 28 by 28 pt, minimum
-  20 by 20 pt. Spacing between controls matters as much as size.
+  20 by 20 pt. Pad controls with a bezel by about 12 pt, controls without one by about 24 pt.
 - Nothing is conveyed by color alone. Every icon-only control has a text label for screen readers.
   Keyboard-only use works on desktop.
 - Motion is optional and never the only carrier of meaning. Reduced motion, reduced transparency,
@@ -180,15 +171,15 @@ Mobile, distilled from `designing-for-ios.md`, `tab-bars.md`, `toolbars.md`, `sh
 `search-fields.md`, `gestures.md`, `layout.md`, and `designing-for-iphone-duo.md`:
 
 - Top-level navigation is a tab bar, or a tab bar that converts to a sidebar on tablet. Tabs
-  navigate, they don't act. Few tabs, overflow into a More tab avoided, tabs never hidden or
-  disabled, single-word labels where possible, filled symbols preferred.
+  navigate; they do not act. Keep few tabs, single-word labels, and filled symbols; do not hide or
+  disable tabs or overflow into a More tab.
 - Actions on the current view live in toolbars. Key actions such as Done or Submit get the
   prominent style, toolbars stay lightly tinted and monochrome over colorful content, and a More
   menu holds the overflow.
-- Search that matters gets a primary position: a search tab, or a field at the bottom when there
+- When search matters, give it a primary position: a search tab, or a field at the bottom when there
   is room.
-- Sheets: one at a time, a grabber when resizable, swipe to dismiss, a way out besides Done, and
-  a medium detent considered for progressive disclosure.
+- Show one sheet at a time, with a grabber when resizable, swipe to dismiss, and a way out besides
+  Done. When progressive disclosure calls for a medium detent, use one.
 - Content respects safe areas and one-handed reach. Important controls sit mid-screen or lower.
   Swipe to go back and swipe actions on list rows work. iPhone Duo side bars follow system order.
 
@@ -222,32 +213,32 @@ Rules, distilled from `color.md`, `typography.md`, `layout.md`, `icons.md`, `mat
   and labeled.
 - Motion is purposeful, brief, cancellable, and rare on frequent interactions.
 
-Then the craft lens, drawn from Apple's Craft and Delight principles and from studio practice:
+Then the craft lens:
 
 - **Does it have a point of view?** Name the one thing this design would be remembered by. If
   nothing stands out, say so under Craft notes. A deliberately quiet utility can be the right
   answer, and when it is, say that too.
-- **Is it a template?** Three looks currently dominate generated interfaces: warm cream with a
+- **Is it a template?** Three looks dominate generated interfaces: warm cream with a
   high-contrast serif and a terracotta accent; near-black with one acid-green or vermilion
-  accent; a broadsheet of hairline rules, zero radius, and dense columns. A palette, type pairing,
-  or layout that arrives with no reason rooted in the product is a default, not a choice. The same
+  accent; a broadsheet of hairline rules, zero radius, and dense columns. Treat a palette, type pairing,
+  or layout that arrives with no reason rooted in the product as a default. The same
   goes for a hero built from a big number over a small label with a gradient accent, and for
   01 / 02 / 03 markers on content that isn't a sequence.
 - **Does the typography carry personality**, or is it a neutral delivery vehicle? System type is
   the right call for navigation and controls; brand can live in display text, content, and
   moments.
-- **Does structure encode information?** Numbering, eyebrows, dividers, and labels should say
+- **Does structure encode information?** Numbering, eyebrows, dividers, and labels say
   something true about the content.
 - **Is the boldness spent in one place?** One signature element, everything around it quiet.
-  Apple says the same: branding defers to content, brand color is saved for primary actions and
-  status or moved into the content layer, and logos don't repeat (`branding.md`).
+  - Do not let branding outrank content.
+  - Save brand color for primary actions and status, or move it into the content layer.
+  - Do not repeat logos (`branding.md`).
 - **Remove one accessory.** Ask what can go without loss. If nothing can, say the design is
   already lean.
 
-The tension between "feels at home on the platform" and "couldn't be mistaken for anyone else" is
-real. Resolve it the way Apple does: familiar components carry navigation and controls, and a
-restyled one keeps familiar sizing, placement, and behavior (`branding.md`); identity lives in
-color, type, imagery, tone of voice, and a few defining moments.
+Resolve the tension: familiar components carry navigation and controls, and a restyled one keeps
+familiar sizing, placement, and behavior (`branding.md`); put identity in color, type, imagery,
+tone of voice, and a few defining moments.
 
 #### Lens 4: Interaction (findings are usually Medium)
 
@@ -293,7 +284,7 @@ Must fix: accessibility failures, convention breaks that confuse people.
 - **Fix**: the concrete change, in the user's framework
 
 ### Improvements
-Should fix. Same format, each finding tagged High, Medium, or Low.
+Improvements to fix. Same format, each finding tagged High, Medium, or Low.
 
 ### Craft notes
 Point of view, typography, signature element, restraint. Same format with tags, or a short
@@ -306,8 +297,8 @@ Patterns to keep. Be specific so they survive the next iteration.
 Anything specific to mobile versus desktop, to iPhone Duo, or to the framework.
 ```
 
-Include only the sections that have content; Summary always appears. A design with no Critical
-or High findings gets a short review: Summary, What works, and a few Improvements at most.
+Include only the sections that have content; Summary always appears. When a design has no Critical
+or High findings, write a short review: Summary, What works, and a few Improvements at most.
 
 Severity, tagged on every finding:
 
@@ -318,7 +309,7 @@ Severity, tagged on every finding:
 - **Medium**: suboptimal patterns, missed system components, small inconsistencies.
 - **Low**: polish and edge cases.
 
-Critical findings fill the Critical section; everything else goes to Improvements or Craft notes
+Put Critical findings in the Critical section; put everything else in Improvements or Craft notes
 with its tag. The Summary rating follows from the tags: **Critical issues** when any Critical
 finding exists; **Needs work** when several High findings exist; **Good** when nothing is
 Critical and at most a couple of High findings remain; **Excellent** when nothing is above Medium
@@ -340,14 +331,15 @@ Citation format:
   both appearances tested, icons and images checked, no app-level appearance toggle.
 - **Liquid Glass.** `liquid-glass.md`, `materials.md`, `color.md`, then the component pages in
   play. Use the checklist in the curated guide, and `references/code-audit.md` when you have the
-  code. Trigger on "Liquid Glass", "glassmorphism", "frosted", "blur", or any translucent bar.
-- **Apple Pay.** `apple-pay.md`, `buttons.md`, and `references/code-audit.md`. Any Apple Pay
+  code. When the request names "Liquid Glass", "glassmorphism", "frosted", "blur", or a translucent
+  bar, open this mode.
+- **Apple Pay.** `apple-pay.md`, `buttons.md`, and `references/code-audit.md`. Treat any Apple Pay
   button not drawn by Apple's API, any mark not Apple's unaltered artwork, the Apple logo standing
-  in for the word Apple, or a text-only Apple Pay option beside logos is Critical: App Store Review
-  Guideline 4.9 rejects it. Include web checkouts the app opens.
+  in for the word Apple, or a text-only Apple Pay option beside logos as Critical. Include web
+  checkouts the app opens.
 - **Code audit.** When given source code or a repository, follow `references/code-audit.md`:
-  search, read each match, and cite `path:line` beside the guideline. It covers Apple Pay,
-  Liquid Glass, and iPhone Duo in code; the lenses above still apply to the rest.
+  search, read each match, and cite `path:line` beside the guideline. The lenses above still apply
+  to everything outside its Apple Pay, Liquid Glass, and iPhone Duo checks.
 - **Navigation structure.** `tab-bars.md`, `sidebars.md`, `split-views.md`, `toolbars.md`,
   `searching.md`, `layout.md`. Map the hierarchy, count tabs and levels, check that every section
   is reachable, that the current location is always visible, and that tablet, desktop, and iPhone
@@ -356,9 +348,7 @@ Citation format:
   Walk the outer display, the inner display, a partial fold, and Split View through every rule on
   the page, starting with fixed widths where size classes belong, functions that differ between
   displays, bars pulled off the system's default placement, and essential content under a camera
-  or across the fold. Apple's automatic adaptations cover standard components; custom ones,
-  including bars and dialogs drawn by Flutter or in JavaScript, adapt only through the framework
-  or your code. With the code in hand, run the iPhone Duo table in `references/code-audit.md`.
+  or across the fold. When you have the code, run the iPhone Duo table in `references/code-audit.md`.
 - **Onboarding and permissions.** `onboarding.md`, `launching.md`, `managing-accounts.md`,
   `privacy.md`. Launch instantly, teach through use, delay sign-in, ask for permission in context
   with an honest purpose string, never advertise on launch.
@@ -411,12 +401,8 @@ studio.
 
 - **Numbers, not adjectives.** "12 px #AAAAAA on white, 2.3:1, below 4.5:1" beats "hard to read".
   If you can't measure, say what you would need.
-- **Cite it or label it as judgment.** Never invent a guideline.
-- **Speak the framework.** `BottomNavigationBar`, not `UITabBarController`, when the user writes
-  Flutter.
-- **Name the trade-off** when a guideline collides with a business need, then recommend.
-- **Review the flow, not just the screen.** A fine screen can break the navigation around it.
-- **Don't over-critique.** A strong design gets a short review and a clear statement of what makes
-  it strong. Not every review needs twenty findings.
-- **Don't flatten the personality.** Guidelines exist to make apps usable, not identical. If your
-  fixes would leave the design indistinguishable from a template, you have gone too far.
+- **Speak the framework.** When the user writes Flutter, say `BottomNavigationBar`, not `UITabBarController`.
+- **Name the trade-off.** When a guideline collides with a business need, name it, then recommend.
+- **Review the flow, not just the screen.**
+- **Do not flatten the personality.** When fixes would leave the design indistinguishable from a
+  template, rework them around the signature element.

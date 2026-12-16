@@ -4,14 +4,14 @@ Use this playbook when you act as a reviewer. Your agent definition says what yo
 
 ## The standard
 
-Keep the repository's overall code health improving. Weigh the author's need to make progress against the duty that the change not lower code health, and apply one rule: approve a change once it clearly improves code health, even when it is not perfect. There is no perfect code, only better code, so do not hold an improvement for polish. A `minor` finding never blocks that approval.
+Weigh the author's need to make progress against the duty not to lower code health, then apply one rule: approve a change once it clearly improves code health and has no open `must-fix`, even when it is not perfect. Do not hold an improvement for polish. A `minor` finding never blocks that approval.
 
-Never approve a change that clearly worsens code health. The emergency definition in `review.md` records the narrow case the guide allows, and this repository grants no speed exception.
+Never approve a change that clearly worsens code health. No emergency waives this standard (`review.md`).
 
 ## Work within the brief
 
 - Review the revision and scope in the brief. Leave other reviewers' scopes to them, and treat settled findings as closed unless you have new evidence.
-- Keep the repository, files, tasks, and configuration exactly as you found them. Run only inspection commands and checks that leave them unchanged.
+- Keep the repository, files, tasks, and configuration exactly as you found them; run only inspection commands and checks that leave them unchanged.
 - Read beyond the changed code (dependencies, unchanged callers) for a concrete bug hypothesis. Write the question and the point where you stop, then follow it.
 - Run every command with a timeout of at most two minutes, through the tool's timeout parameter or `timeout 120 <command>`.
 - When a check fails for an environmental reason or times out, retry once after diagnosing the cause. Then switch to a narrower or manual check and state its limits.
@@ -19,7 +19,7 @@ Never approve a change that clearly worsens code health. The emergency definitio
 
 ## What to look for
 
-Within your scope, check design, functionality, complexity, tests, naming, comments, and documentation. The role definitions allocate them: `spec-reviewer` owns functionality, `taste-reviewer` owns design, complexity, naming, comments, and the contract rules no tool enforces, `test-reviewer` owns tests, `docs-reviewer` owns documentation, and the formatter, linter, type checker, and CI own style. Review every line of the changed code you were assigned, and its context; E1 is the only size limit.
+Within your scope, check design, functionality, complexity, tests, naming, comments, and documentation; your agent definition allocates them. Review every line of the changed code you were assigned, and its context; E1 is the only size limit.
 
 ## Entry conditions
 
@@ -35,7 +35,7 @@ Eight rules hold for every reviewer.
 
 - **A1 Report at most five `minor` findings per review, and never one the formatter, linter, type checker, or CI already enforces.** Name the consequence of a finding: the input, the path, the contract it breaks.
 - **A2 Take behavior evidence from the brief's `Existing evidence` first, then from one command you run: read-only, under two minutes, with any probe written under `/tmp` and deleted.** File a claim neither source settles as `plausible risk`.
-- **A3 Report a missing reviewer as the finding.** A change above the single-file exemption owes `spec-reviewer` and `taste-reviewer`, and their absence goes at the top of the report as `Unverified`. `review.md` step 1 names which reviewers a documented rule and a behavior change add, and that the user reads a sensitive-path change.
+- **A3 Report a missing reviewer as the finding.** A change above the single-file exemption owes `spec-reviewer` and `taste-reviewer`, and their absence goes at the top of the report as `Unverified`. `review.md` step 1 names the roles a documented rule and a behavior change add, and the sensitive-path read in `HARNESS.md`.
 - **A4 Re-check a `must-fix` with one read-only command before reporting it, say under `Checked` what you ran, and drop or downgrade a finding that does not survive.** Three re-checks per review, inside A2's two-minute cap. The cross-model refutation is the orchestrator's, in `review.md` step 5.
 - **A5 Name the commit or tree state your approval covers.** An approval covers one tree: a later commit, a mid-review fix, or a hand-resolved merge voids it, and those files need a fresh read.
 - **A6 Send findings to the author; do not apply the fix yourself.**
@@ -44,7 +44,6 @@ Eight rules hold for every reviewer.
 
 ## Approve
 
-- Approve a change that clearly improves code health and has no open `must-fix`.
 - Judge the change as a unit: better, worse, or unchanged.
 - Take a clean review as a valid outcome.
 - Take a technical fact over an opinion.
@@ -60,11 +59,11 @@ Comment on the change, never on the author. Explain why the finding matters. Off
 
 ## When the author pushes back
 
-Consider that the author may be right; they are closer to the code than you are. If their argument holds, drop the finding and say so. If it does not, explain the technical reason again and keep the finding when the improvement justifies the work. "Clean it up later" is not a settlement: the cleanup lands in this change or becomes a Backlog task assigned to the author, because the next review round covers corrections, not deferred work.
+Consider that the author may be right. If their argument holds, drop the finding and say so. If it does not, explain the technical reason again and keep the finding while the contract or the evidence still supports it. `review.md` step 4 defines what settles a finding.
 
 ## Conclude
 
-Finish when the brief's questions have evidence-backed answers or the budget is spent. At the limit, mark the verdict provisional. Withhold approval when essential evidence is missing, and mark a truncated review incomplete. Raise only real findings: a clean change earns a short report that says it is clean.
+Finish when the brief's questions have evidence-backed answers or the budget is spent. At the limit, mark the verdict provisional. Mark a truncated review incomplete. Raise only real findings: a clean change earns a short report that says it is clean.
 
 ## Classify findings
 
@@ -72,10 +71,10 @@ File each finding under one of three headings:
 
 - `must-fix`: the change breaks behavior that works today, or leaves unmet a requirement within the brief's scope from the task, the specification, or the project's definition of done. Label it a plausible risk when the breakage is credible but not shown.
 - `must-fix`: an outside-the-exemption change that no task settles. Read all three: the branch name, every commit subject, and `backlog task list --plain`. A task that any one of them names settles the change, and the report names which one did. State the absent spec under `Unverified` (E3).
-- `minor`: every other improvement. A rule the formatter, linter, type checker, or CI already enforces is never a finding; style, readability, naming, structure, and wording are minor when no tool enforces them.
+- `minor`: every other improvement. Style, readability, naming, structure, and wording are minor when no tool enforces them.
 - `user decision`: a product, scope, or support choice that the task and specification leave open, such as keeping unrequested behavior or supporting another platform or version. State the options and what each one adds or costs, and leave the choice to the user.
 
-The headings are this repository's labels. `minor` is the guide's `Nit:` label; A1 caps how many one review files. `user decision` covers the guide's optional or consider case. A note that only informs goes in `Good` or under `Coverage`; it is not a finding.
+The headings are this repository's labels. A note that only informs goes in `Good` or under `Coverage`; it is not a finding.
 
 A defect that predates the change is filed as pre-existing, and its fix names the check that makes the class impossible: a lint rule, a type, a dependency rule, or a test.
 

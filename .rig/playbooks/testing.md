@@ -4,20 +4,20 @@ Use this playbook to write, change, or review tests, and to choose how to verify
 
 ## Choose the evidence by purpose
 
-Choose verification depth by the decision the artifact must support. Shipping code gets meaningful tests, applicable lint and type checks, and regression-first bug fixes. Explorations are done when they answer their question. Behavior under exploration gets the narrowest test or probe that answers it, and delivery standards apply once the artifact is promoted into shipping code.
+Choose verification depth by the decision the artifact must support. Shipping code gets meaningful tests, applicable lint and type checks, and a regression test before the bug fix. Exploration is done when it answers its question; give its behavior the narrowest test or probe that answers it, and apply delivery standards once it is promoted to shipping code.
 
-For shipping code, tests are maintained evidence for observable product promises. Prefer integration tests at stable boundaries, keep end-to-end coverage to critical user paths, and unit-test pure logic, tricky edge cases, and decisions hard to reach through a boundary.
+For shipping code, test observable product promises. Prefer integration tests at stable boundaries, keep end-to-end coverage to critical user paths, and unit-test pure logic, tricky edge cases, and decisions hard to reach through a boundary.
 
 ## Start from the invariants
 
-For shipping work, the planner turns the requirement into "when X, then Y" invariants and writes each as a test against the sketched interface, before the implementation exists. Run them and check they fail for the missing behavior, rather than an import error or a typo. The implementer makes them pass and adds tests for promises the implementation reveals. A failure-path test takes its expected value from the requirement, never the value the code happens to produce. Test the boundary cases explicitly: empty, zero, one, exactly at the limit, too large, duplicate, malformed, and wrong type.
+For shipping work, the planner turns the requirement into "when X, then Y" invariants and writes each as a test against the sketched interface before the implementation exists. Run them and check they fail for the missing behavior, not for an import error or a typo. The implementer makes them pass and adds tests for promises the implementation reveals. Take a failure-path test's expected value from the requirement, never from the value the code happens to produce. Test the boundary cases explicitly: empty, zero, one, exactly at the limit, too large, duplicate, malformed, and wrong type.
 
 ## Judge each test with two imagined edits
 
-1. **Break the behavior**: the code returns a wrong value, skips an effect, or performs it twice. A test that still passes proves nothing. Usual causes are an assertion looser than the contract, an expected value computed by the code under test, an assertion on data the test built itself, and a failure swallowed by the shell or test framework.
-2. **Change the internals**: every observable result stays the same and the code underneath is restructured. A test that now fails is pinned to the implementation. Usual causes are assertions on internal calls or their order, on private state, and on wording no caller reads.
+1. **Break the behavior**: the code returns a wrong value, skips an effect, or performs it twice. A test that still passes proves nothing. The usual causes are an assertion looser than the contract, an expected value computed by the code under test, an assertion on data the test built itself, and a failure swallowed by the shell or test framework.
+2. **Change the internals**: every observable result stays the same and the code underneath is restructured. A test that now fails is pinned to the implementation. The usual causes are assertions on internal calls or their order, on private state, and on wording no caller reads.
 
-Keep a test that fails under the first edit and survives the second. The second edit changes nothing a user can observe, so a test that fails there is a false alarm: it blocks refactoring and teaches people to rewrite tests until they protect nothing. Rewrite or delete the rest.
+Keep a test that fails under the first edit and survives the second. Rewrite or delete the rest.
 
 ## Write tests that pass both edits
 
@@ -28,7 +28,3 @@ Keep a test that fails under the first edit and survives the second. The second 
 - Use coarse fakes at real boundaries (network, storage, clock, providers) shaped by the provider's documented contract, and real code inside them.
 - Use the real database or a clean test database for anything involving SQL.
 - Add a test only when it protects a promise whose breakage is a bug, beyond what types, static analysis, compilation, linting, existence checks, or a stronger test already guarantee. Use a few representative fixtures.
-
-## A green suite is evidence, not proof
-
-A passing suite proves the tests ran, not that the code is right. An assertion that runs lines without testing behavior is decoration.

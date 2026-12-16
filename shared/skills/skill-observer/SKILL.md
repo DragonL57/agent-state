@@ -1,11 +1,9 @@
 ---
 name: skill-observer
-description: Log a correction, a repeated workflow, or a failed rule as one evidence-backed observation in the agent-state repository. Use when the user corrects how you work, the same workflow runs a second time, a rule fails and the fix is outside this task, or the user asks to log an observation.
+description: Logs a correction, a repeated workflow, or a failed rule as one evidence-backed observation in the agent-state repository. Use when the user corrects how you work, the same workflow runs a second time, a rule fails and the fix is outside this task, or the user asks to log an observation.
 ---
 
 # Skill observer
-
-A correction is a free lesson. One file keeps it past the session.
 
 ## When to log
 
@@ -15,27 +13,27 @@ Log when one of these happens and the fix is not this task's deliverable:
 - The same workflow runs a second time: a candidate skill, or a rule for an existing one.
 - A rule fails and the cause is outside this change: a stale skill, a missing check, a prompt that misleads.
 
-Fix what you can fix now. The contract's metaprompting ladder comes first: the check, the skill rule, the line. That fix is its own record, and no observation is needed.
+Fix what you can fix now. The contract's metaprompting ladder comes first, and that fix is its own record, so no observation is needed.
 
 Log the residual: the part that would otherwise be remembered and lost, or that changes a shared file outside this task's scope.
 
-Test before writing: **would the rule help the next session on a different task?** Mostly no means it belongs in this task's context, not the library.
+Before writing, test whether the rule would help the next session on a different task. If mainly no, keep it in this task's context, not the library.
 
 Do not log a one-off preference, a tool bug unrelated to how we work, or a rule a skill already states.
 
 ## One finding per file
 
-The store is `observations/`, one Markdown file per finding. The file name is the id. The full format is in `observations/README.md`.
+The store is `observations/`: one Markdown file per finding, named by its id. The full format is in `observations/README.md`.
 
-Check the open queue before writing:
+Before writing, check the open queue:
 
 ```bash
 python3 -I "$AGENT_STATE_DIR/tools/observe.py" list --open --target skill:instruction-craft
 ```
 
-Read the bodies that match. The same rule with a second example is one observation: add an `## Instance` subsection under Evidence and widen the title if the rule is broader. A different rule gets a new file.
+Read the bodies that match. The same rule with a second example stays one observation: widen its title when the rule is broader. A different rule gets a new file.
 
-Both commands assume `AGENT_STATE_DIR` is exported. With it unset, call `<clone>/tools/observe.py`, using the clone path the contract names.
+Commands and paths assume `AGENT_STATE_DIR` is exported. With it unset, use the clone path the contract names in its place.
 
 ## Create it
 
@@ -47,19 +45,19 @@ python3 -I "$AGENT_STATE_DIR/tools/observe.py" new \
   --task TASK-20 <<'EOF'
 ## What happened
 
-...
+A docs-only change report ended without the reviewer line.
 
 ## The generalizable rule
 
-...
+End every change report with the reviewer line, even for a docs-only change.
 
 ## Proposed change
 
-...
+Add the docs-only case to the report rule in shared/AGENTS.md.
 
 ## Evidence
 
-User: "<exact words>", 2026-12-14, TASK-20.
+User: "the report is missing the reviewer line", 2026-12-14, TASK-20.
 EOF
 ```
 
@@ -74,16 +72,14 @@ Add `--session` when the host exposes an id, and `--commit` for what the session
 - Quote one command and what it returned when the failure is mechanical.
 - Say why the finding generalizes beyond this task.
 
-A claim a reader cannot check is an opinion, and opinions do not become rules.
-
 ## Privacy
 
-Every tracked file is public. Write the rule, not the client or the repository. A raw quote or a project-specific detail goes to `--local`, which writes `observations/local/` and is untracked.
+Every tracked file is public. Put a raw quote or a project-specific detail in `--local` (`observations/local/`, untracked); the `observations/README.md` Privacy section has the rest.
 
 ## After
 
 Print the created path. Leave `status = "open"`.
 
-Do not edit the target skill in the same turn just to close the entry. The fix belongs with the other observations against that target. If the fix is this task's deliverable, make it and skip the file.
+Do not edit the target skill in the same turn just to close the observation; the fix belongs with the other observations against that target. When the fix is this task's deliverable, make it and skip the observation.
 
-The review procedure is `$AGENT_STATE_DIR/.rig/playbooks/observations.md`; when it is unset, use the clone path the contract names. `observe.py brief` says when the review is due.
+The review procedure is `$AGENT_STATE_DIR/.rig/playbooks/observations.md`; `observe.py brief` says when the review is due.
