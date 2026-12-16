@@ -1,60 +1,87 @@
 # Design
 
-## One tree, four hosts
+## One tree, one host
 
-Pi, Claude Code, Vibe and omp read the same ideas in different files. Pi wants `~/.pi/agent/AGENTS.md`, lowercase tool names and `thinking`; Claude Code wants `~/.claude/CLAUDE.md`, capitalised tool names, `name:` in agent frontmatter, and commands under `commands/`; Vibe wants `~/.vibe/AGENTS.md`, TOML agent profiles with `agent_type = "subagent"`, and skills under `~/.vibe/skills/`; omp wants `~/.omp/agent/AGENTS.md`, its own tool names (`find` is semantic search, so the pi `find` becomes `glob`), `thinking-level:`, agents in `agents/`, and prompt templates in `prompts/`.
+The repository is the source for one pi setup. `shared/` holds the portable pieces: the contract (`shared/AGENTS.md`), rig agents (`shared/agents/`), prompts (`shared/prompts/`), and skills (`shared/skills/`). `HARNESS.md` at the clone root records pending harness work. `hosts/pi/` holds the pi-only additions: `AGENTS.append.md` and the tracked portable `settings.json` subset. `.rig/playbooks/` and `tools/state.py` stay in the clone.
 
-agent-state does not keep a copy per host. It keeps one source (`shared/`) and renders each host's home from it, with the translation rules in `extensions/pi-state/translate.ts` (tested) mirrored in `tools/state.py` (the implementation every host calls). Vibe's and omp's rules live in `tools/state.py` alone: `translate.ts` covers pi and Claude, and `tests/state.test.mjs` covers Vibe and omp.
+`tools/state.py` renders one pi home from that tree. The pi extension in `extensions/pi-state/` is a thin command router: `/agent-state <verb>` runs `python3 -I <clone>/tools/state.py <verb> ...` and shows the result. All manager behavior lives in `tools/state.py`.
 
 ## The clone is not a home
 
-The repository is larger than any host home: it carries the tooling, tests, two source halves, and the rig kit. It therefore lives beside the homes, not inside one:
+The repository is larger than the pi home: it carries tooling, tests, playbooks, and the source tree. It lives beside the home, never inside it.
 
-1. `AGENT_STATE_DIR`, when set (every host, first);
-2. `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, for the pi extension;
-3. `~/agent-state`, the shared fallback: the pi extension's last resort and the Claude plugin's commands and hook.
+- **Clone for the manager.** `AGENT_STATE_DIR` when set; otherwise the parent of the `tools/` directory that holds `state.py`. The root must be a Git worktree with `tools/state.py` or `shared/`, or the manager asks for `AGENT_STATE_DIR` or a clone from the default remote.
+- **Clone for the pi extension.** `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`. `/agent-state configure <clone-url>` requires an existing Git checkout at that root, adds `origin` when it is missing, and then runs `sync`; a clone that already has `origin` reports it and stops without rendering.
+- **Pi home.** `AGENT_PI_HOME` when set; otherwise `~/.pi/agent`. With `AGENT_STATE_TEST=1` and no `AGENT_PI_HOME`, `pi_home()` refuses with `AGENT_PI_HOME must be set when AGENT_STATE_TEST=1`, so a test cannot write the real home.
+- **Resolved paths.** Both the clone path and the pi home are resolved, so a symlinked home or a `..` in an override is seen for what it is.
+- **Clone inside the home.** `check_homes()` refuses when the clone root equals the resolved pi home or sits under it: `The clone at <root> sits inside the home it renders (<home>). Clone beside the home (for example ~/agent-state) and point AGENT_STATE_DIR there.` `sync` and `pull` exit 1 with that error (`pull` runs its Git fast-forward before rendering); `status` prints `cannot render: <error>` beside the Git summary; `check` prints `agent-state: <error>` and exits 1. Rendering would otherwise overwrite the clone's own sources.
 
-Rendering writes *into* the host homes and never reads them back. A rendered file is derived: hand edits to `~/.claude/CLAUDE.md` or the pi `AGENTS.md` are lost on the next `sync`, and `check` reports exactly that drift so the hook can name it. Rendered text may name the clone, because the clone is the one place every machine has the content, and it is the same path on a machine that runs any one of them.
-
-## Which hosts a machine renders
-
-A machine may run any of the four hosts. `sync` and `pull` render the hosts named in `config.json`'s `hosts` key, or in `AGENT_STATE_HOSTS` (comma-separated), which wins over the file. With neither, they render all four. A host outside that list is skipped, and `check` stays silent about it, so a Claude-only machine never grows a `~/.pi/agent` or a `~/.vibe`, and the reverse.
+Rendering writes into the home and never reads it back. A rendered file is derived: hand edits are lost on the next `sync`, and `check` reports them as drift before that. Rendered text may name the clone, because the clone holds the playbooks, prompts, skills, and manager, and the token resolves to its actual path.
 
 ## `{{AGENT_STATE}}`
 
-One token, one resolution. Shared files may not name a host path: `{{AGENT_STATE}}` becomes the clone root on every host, so `{{AGENT_STATE}}/.rig/playbooks/workflow.md` is a file the clone holds. The clone is the right target because it is where playbooks, prompts, skills and `tools/state.py` live, and it is the same path on every machine. A host home holds only rendered output, and only the files this machine's `hosts` config asks for. Both renderers resolve the token the same way: `tools/state.py`'s `rewrite_paths` (the renderer's, and the one `host_settings_sync` applies to each tracked settings subset) and `extensions/pi-state/translate.ts`'s `claudePaths`. The Claude renderer passes shared agent bodies through that substitution, so an agent's "read the playbook" line points at a file that exists on every host.
+Shared files use `{{AGENT_STATE}}` in place of a hardcoded home path. It resolves to the clone root wherever the renderer writes text: the contract, `hosts/pi/AGENTS.append.md`, `HARNESS.md`, agents, prompts, `.md`, `.sh`, and `.py` files inside copied skills, and the tracked settings subset before it is parsed. Relative paths resolve in the home for files rendered there (`HARNESS.md`, `skills/<name>/`). `decisions/` lives in the clone at `{{AGENT_STATE}}/decisions/`.
 
 ## The tracked settings subset
 
-A host's own `settings.json` holds credentials and runtime state, so it stays out of Git and `snapshot` refuses it at the root of a render. The tracked `hosts/<host>/settings.json` is the portable subset, and each host merges it into its home's file: Pi and Claude both merge the keys the subset names. Vibe has no tracked subset: its `config.toml` holds the owner's models, MCP servers and permissions, and the renderer never writes it.
+A machine's own `settings.json` holds credentials and runtime state, so a root `settings.json` stays host-only and `snapshot` refuses it. The tracked `hosts/pi/settings.json` is the portable subset, and `sync` merges it into `~/.pi/agent/settings.json`.
 
-Claude merges only the keys the tracked subset names. `hosts/claude/settings.json` carries the `statusLine` key and nothing else, so a render puts that key into `~/.claude/settings.json` and leaves every other key where the owner put it. The render owns that key whole: a hand-set `statusLine` in the home is replaced on the next `sync`, and `check` names the difference before that.
+`packages` and `extensions` are additive. The home's existing entries stay, and tracked entries the home lacks are appended. Every other key the subset names replaces its value in the home file. Keys the subset omits stay host-local, including pi's provider and model selection (`defaultProvider`, `defaultModel`, `defaultThinkingLevel`) and pi's changelog state.
 
-Pi merges the keys the subset names too. `packages` and `extensions` are additive: the home's existing entries stay, and tracked entries the home lacks are appended. Everything else in the subset replaces its key in the home file. Keys the subset omits stay host-local, including the provider and model selection Pi writes (`defaultProvider`, `defaultModel`, `defaultThinkingLevel`) and Pi's changelog state, so `sync` does not reset the owner's choices or a `pi install` addition.
-
-Pi and Claude both refuse a home file that is not a JSON object. Replacing it would lose the owner's configuration.
-
-The status line lives in the clone and renders to the home. `shared/statusline/claude.sh` copies to `~/.claude/statusline.sh` with the exec bit set. The render sets the home's command to `{clone}/shared/statusline/claude.sh`, so the source is what runs, and a clone that moved shows up as drift.
+A missing home file starts from `{}`. A missing tracked subset is skipped without writing. `sync` refuses a home file or tracked subset that cannot be read, is not valid JSON, or is not a JSON object, and refuses an additive key that is not a JSON array on either side. A refusal is one error line and leaves the home file unchanged.
 
 ## Command boundaries
 
-- `status` is read-only.
-- `snapshot` validates, stages, and commits locally. It refuses root host-only names and literal secrets in any tracked JSON file.
-- `pull` requires a clean tree and accepts fast-forward updates only, then renders.
-- `push` uploads existing commits without creating or changing one.
-- `sync` renders the configured hosts without touching Git.
-- `check` prints findings and exits 1, but exits 0 outside a checkout so a session hook can never block. It reports the configured hosts only, including a Pi or Claude `settings.json` that lost or changed a key the subset names, a missing or non-executable `statusline.sh`, and a Vibe contract or agent TOML that differs from its render.
+- `status` is read-only. It prints the tree summary (`clean` or `git status --short`), the upstream count when a tracking branch exists, and one `drifted (pi): <path>` line per drifted rendered file.
+- `pull` requires a clean tree, runs `git pull --ff-only`, and renders the pi home.
+- `sync` renders the pi home without touching Git.
+- `check` prints findings and exits 1. It exits 0 and prints nothing when clean and outside a checkout, so a session hook can never block. Findings cover a checkout behind origin, stale rendered files, and render errors such as a clone inside the home or malformed JSON.
+- `snapshot` validates, stages, and commits locally. It refuses tracked host-only files, invalid JSON or literal secrets in tracked JSON, and a code change with no Backlog task code in the commit message. Details are in `docs/security.md`.
+- `push` checks tracked host-only files against the index and `HEAD`, then uploads existing commits. It never creates or changes a commit.
+- `hosts` prints the clone path, `hosts:  pi`, the pi home, and the clone's `origin` URL (or `not set`).
 
-No command performs both commit and push. No lifecycle hook writes to Git or fetches into the user's checkout.
+No command both commits and pushes. No lifecycle hook writes to Git or fetches into the user's checkout.
 
-## Why the plugin is separate from the extension
+## Rendering guarantees
 
-Claude Code loads plugins (`.claude-plugin/plugin.json` with commands and hooks); pi loads TypeScript extensions (`pi.extensions` in `package.json`). Both are thin: they resolve their verb and call `tools/state.py`. Vibe has neither surface: its `agent-state` skill is the command, and it calls the same manager. Keeping the work in the manager is what makes "the same command on every host" true rather than aspirational.
+`sync` renders the resolved pi home from the clone:
+
+- `AGENTS.md`: `shared/AGENTS.md` with the token resolved, followed by `hosts/pi/AGENTS.append.md` with the token resolved when that file exists.
+- `HARNESS.md`: the clone's `HARNESS.md` with the token resolved. When the clone has none, an existing home copy is deleted as an orphan.
+- `agents/<name>.md`: each `shared/agents/*.md` file with the token resolved.
+- `prompts/<name>.md`: each `shared/prompts/*.md` file with the token resolved.
+- `skills/<name>/`: each directory under `shared/skills/` copied recursively into `skills/<name>/`. Every `.md`, `.sh`, and `.py` file under the rendered `skills/` tree then has the token resolved.
+- `settings.json`: the tracked subset merged as described above.
+
+A missing source is skipped and not counted. `sync` prints `Rendered N files into: pi.`
+
+## Drift and check behavior
+
+`drift()` is read-only and Git-free. It yields a path for each rendered file that differs from its render:
+
+- `AGENTS.md` when it is missing, unreadable, or different from the contract render.
+- `HARNESS.md` when it is missing, unreadable, or different, and also an orphan copy in the home when the clone has no `HARNESS.md`.
+- `settings.json` when the tracked subset would change the home file, probed with the same merge and no write.
+
+The rendered `agents/`, `prompts/`, and `skills/` trees are outside drift coverage: a hand edit or removed source there passes `check` and `status`. `HARNESS.md` under Open records that gap. Rendering copies and overwrites those trees, so a stale file whose source was removed stays in the home; `HARNESS.md` is the one rendered file `sync` deletes when its source is gone.
+
+`status` appends `drifted (pi): <path>` lines below its Git summary. If drift cannot run because the clone is inside the home or a file is malformed, it appends `cannot render: <error>` and still prints the Git summary. `check` prefixes each finding with `agent-state:` and exits 1 when it prints any line: it reports `the pi copy at <path> is stale` with a `sync` hint, a behind-origin line with a `pull` hint, or the error itself.
+
+## Snapshot and push rules
+
+`snapshot` validates before it stages:
+
+- Every tracked path in the index or `HEAD` is checked against the root host-only list. A match refuses with `Tracked host-only files: ...`. Matching is case-insensitive; a directory entry matches its bare path and its prefix; a file entry matches its name and backups such as `settings.json.bak`, while template suffixes `.example`, `.sample`, and `.template` stay trackable.
+- Every tracked `*.json` file is parsed. Invalid JSON and literal secret values refuse the snapshot.
+- When the repo has a `backlog/` directory and a `HEAD`, paths outside `backlog/` among the modified and untracked files need a task code unless every such path is prose (`.md`, `.mdx`, `.txt`, `.rst`). The first word of the commit message must match a Backlog task id, any case. The id is the task file name up to ` - `.
+- After staging, any host-only path that entered the staged set is unstaged and refused. A refusal before staging leaves the index as it found it.
+
+`snapshot` commits locally with the message or `chore: update agent state` when the message is empty, and prints `Nothing to commit.` when the staged diff is empty. `push` repeats the tracked host-only check against the index and `HEAD`, then runs `git push`.
 
 ## Why agent and playbook bodies stay together
 
-Each rig agent's body is shared verbatim and only its wrapper differs. agent-state translates the bodies for its four hosts in `translate.ts` and `state.py`. The bodies here no longer repeat the project-scoped "read `.rig/playbooks/...`" preamble, because the contract they read is rendered globally into each home.
+Each rig agent body is shared verbatim in `shared/agents/` and rendered to pi with the token resolved. The bodies here do not repeat the project-scoped "read `.rig/playbooks/...`" preamble, because the contract rendered globally into the home names it.
 
 ## Why sessions are excluded
 
-Pi and Claude session transcripts routinely embed source snippets, shell output, model responses, tool metadata, and images. Configuration sync and transcript archival have different privacy and retention requirements, so this repository handles configuration only.
+Pi session transcripts routinely embed source snippets, shell output, model responses, tool metadata, and images. Configuration sync and transcript archival have different privacy and retention requirements, so this repository handles configuration only.

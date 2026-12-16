@@ -2,28 +2,26 @@
 
 The general interface rules. They apply to every product and every style; the project's token file, component library, and style guide hold its actual colours, fonts, spacing, and components. Read this before writing or editing a screen, component, page, or interface copy.
 
-Slop is an interface nobody chose. A gradient, a card grid, or a default sans is fine when a decision chose it; it is slop when it is a default that arrived on its own and repeats across unrelated screens. The fix is subtraction plus one deliberate decision.
-
 ## Where a rule comes from
 
 1. The project's recorded decisions: a token, a component, a style guide entry, or a choice its owner recorded. Report against them first. A raw value belongs in the token file that defines it; in a component it is still a finding.
 2. The HIG, on an Apple-platform surface, cited by page and heading.
 3. These rules as the floor everywhere, including an Apple-platform surface.
 
-An unchosen default that breaks a rule here is a `must-fix`. A deliberate recorded project choice that differs is a `user decision` with its options and costs: the owner chose it, and only the owner can waive it.
+An unchosen default that breaks a rule here is a `must-fix`. A deliberate recorded project choice that differs is a `user decision` with its options and costs; only the owner can waive it.
 
 ## The gates
 
 - Purpose test: before keeping a technique, say in one sentence what it does for this product and this user. A technique with no sentence goes.
 - Convergence test: when the same technique appears on unrelated screens for no reason, it is a default, not a decision.
-- Any-product test on copy: a headline or button that could sit in another product unchanged is rewritten.
-- Polish is not a decision. A polished screen can still be the average.
+- Any-product test on copy: when a headline or button could sit in another product unchanged, rewrite it.
+- Do not waive a rule here because the screen looks polished.
 
 ## Colour and surfaces
 
 - A neutral base, one brand accent, and fixed status colours: success, warning, danger.
-- A token is named by its job, not its hue: action-primary, surface, surface-muted, text, text-muted, border, danger, success.
-- Colour carries meaning. The accent appears once or twice per screen.
+- Name a token by its job, not its hue: action-primary, surface, surface-muted, text, text-muted, border, danger, success.
+- Colour carries meaning: the accent appears once or twice per screen.
 - Depth comes from surface steps and hairlines.
 - No purple-to-blue or violet-to-pink gradient on a background, card, button, or active nav item.
 - No gradient text in a heading, number, or logo.
@@ -31,7 +29,7 @@ An unchosen default that breaks a rule here is a `must-fix`. A deliberate record
 - No glass card with a white inner highlight and a coloured shadow.
 - Three text roles from one neutral ramp, not five near-identical grey tints.
 - No raw hex value in a component; use a token.
-- Nothing highlighted everywhere. If everything is accented, nothing is.
+- Nothing highlighted everywhere.
 
 ## Typography
 
@@ -42,7 +40,7 @@ An unchosen default that breaks a rule here is a `must-fix`. A deliberate record
 - Body text at 16px or larger, contrast at 4.5:1 or better, line length under about 75 characters.
 - Muted or grey text stays at 4.5:1 or better, on a phone in daylight too.
 - No default sans on both headings and body, with headings that are only bigger and bolder body text.
-- No weight 800 or 900 headings. Hierarchy comes from size and colour.
+- No weight 800 or 900 headings; build hierarchy from size and colour.
 - No uppercase with wide letter spacing on labels.
 - No negative letter spacing on small text.
 - No italic for emphasis; use weight or colour.
@@ -50,7 +48,7 @@ An unchosen default that breaks a rule here is a `must-fix`. A deliberate record
 ## Spacing and layout
 
 - One spacing scale (4, 8, 12, 16, 24, 32, 48, 64). Every gap comes from it.
-- Smaller gaps inside a group, larger gaps between groups, so grouping reads from space alone.
+- Smaller gaps inside a group, larger gaps between groups.
 - Density matches the surface: tight for a tool or dashboard, generous for a landing page.
 - One primary action per screen, obvious, with a clear first thing to read.
 - No arbitrary values such as `mt-[13px]` or `h-[31px]`.
@@ -62,7 +60,7 @@ An unchosen default that breaks a rule here is a `must-fix`. A deliberate record
 
 ## Components, radius, elevation
 
-- Every screen comes from one component library. Reuse before creating anything.
+- Every screen comes from one component library; reuse an existing component before creating one.
 - Radius follows component size, from one radius system.
 - A button reads as a button, distinct from a card.
 - One filled primary button per task.
@@ -115,7 +113,7 @@ Design and ship every state of every list, form, and data view: empty, loading, 
 
 - Transitions at 150-400ms with an ease-out curve.
 - Animate transform and opacity only.
-- Motion explains a change; it does not perform.
+- Do not animate for decoration; animate only to explain a change.
 - No `transition-all`, no hover scale jump on a card, no bouncy spring on simple UI, nothing flying in on load.
 - No animation of width, height, top, or left.
 - No pulse, ping, or breathe on something that is not live.
@@ -132,7 +130,6 @@ Design and ship every state of every list, form, and data view: empty, loading, 
 - No focus ring removed without a replacement.
 - No status by colour alone; add a word or an icon.
 - No icon button without a label.
-- Accessibility is part of the build, not a final pass.
 
 ## Design-system discipline
 

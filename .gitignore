@@ -6,13 +6,14 @@
 auth.json
 trust.json
 models-store.json
-# `settings.json` is host-only too, but a bare pattern would hide the tracked
-# `hosts/pi/settings.json` and `hosts/claude/settings.json`.
+# Root settings.json is host-only; the tracked portable subset lives at hosts/pi/settings.json.
+/settings.json
 sessions/
 npm/
 git/
 bin/
 node_modules/
+/cache/
 mcp-cache.json
 mcp-npx-cache.json
 install/
@@ -20,55 +21,10 @@ downloads/
 .last-cleanup
 *.bak.*
 
-# omp host state, if a checkout ever sits in ~/.omp/agent
-/config.yml
-config.yml.bak*
-/mcp.json
-/profiles/
-
-# Vibe host state, if a checkout ever sits in ~/.vibe
-/config.toml
-/config.toml.bak
-/hooks.toml
-/trusted_folders.toml
-/vibehistory
-/cache.toml
-/cache/
-/logs/
-/locks/
-/shell-tool/
-/worktrees/
-/skills-registry-cache/
-/*.lock
-/connector_bootstrap_cache.json
-/whoami_cache.json
-/model_catalog_cache.json
-/managed_config_cache.json
-/ui_startup_config.json
-/utility_model_cache.json
-/experiment_eval_cache.json
-/experiment_held_eval_cache.json
-/scheduled-loops.json
-/goal.json
-
-# modern-web-guidance corpus: fetched per host by its own sync.sh
+# modern-web-guidance corpus: fetched by its own sync.sh
 shared/skills/modern-web-guidance/guides/
 shared/skills/modern-web-guidance/INDEX.md
 
-# Claude Code host state, if a checkout ever sits in ~/.claude
-projects/
-plugins/
-todos/
-shell-snapshots/
-file-history/
-history.jsonl
-paste-cache/
-session-env/
-backups/
-statsig/
-debug/
-ide/
-node_modules/
 /decisions/
 # Observation bodies that must not be published; the tracked store is public.
 /observations/local/

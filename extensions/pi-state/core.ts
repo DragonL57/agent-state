@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-/** The verbs every host shares. The manager in tools/state.py implements them. */
+/** The pi verbs. The manager in tools/state.py implements them. */
 export const COMMANDS = ["status", "snapshot", "pull", "push", "sync", "check", "hosts"] as const;
 
 const SECRET_KEY_PATTERN = /(?:api[-_]?key|token|secret|password|authorization)/i;

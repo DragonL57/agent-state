@@ -3,10 +3,10 @@ id: TASK-6
 title: >-
   Revise instruction-craft against the agents.md format and Anthropic's skill
   guide
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-20T07:04:00Z'
-updated_date: '2026-12-13T06:25:37Z'
+updated_date: '2026-12-16T06:54:03Z'
 labels: []
 dependencies: []
 ordinal: 6000
@@ -14,19 +14,19 @@ ordinal: 6000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The skill routes AGENTS.md and skill rules through the sources at the top: agents.md format, Anthropic skill best practices, Anthropic context engineering.
+- [x] #1 The skill states its rules with no vendor, model, author, arXiv id, or URL in SKILL.md or references/skills.md; the evidence and source lists are gone.
 The body stays under 500 lines.
 Every claim carries its source.
 The citation list holds no claim the body does not use.
 
-- [ ] #2 The skill routes AGENTS.md and skill rules through the open AGENTS.md format and the skill-authoring guide at platform.claude.com, with no source named in the files.
+- [x] #2 references/skills.md holds the skill-authoring rules (layout, the description as routing key, the 500-line cap, one-level references, scripts, words, testing with a second session) and the skill links to it.
 Section 1 is gone; its rules stand in section 2.
 references/skills.md holds the skill-authoring rules that section 5 links to.
 Section 6 carries the nearest-file rule.
 The body stays under 500 lines.
 No vendor, company, product, or model name appears in either file.
 
-- [ ] #3 references/skills.md holds the skill-authoring rules that section 4 links to from "Writing the skill".
+- [x] #3 The AGENTS.md format and the nearest-file rule are stated in the trimming section, with no CLAUDE.md-only line.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -38,7 +38,5 @@ Delete the evidence section and the source list. Move the skill rules into refer
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-User rulings: no citations of any kind; the nearest-file rule goes in the trimming section; format shape only; no CLAUDE.md line; a reference file; TASK-6 owns the commit and the changelog. Reviews: spec-reviewer changes needed (3 must-fix, all fixed). taste-reviewer changes needed (1 must-fix, fixed; 5 minor fixed; 2 rejected).
-
-Board note at 0.1.0: AC1 requires sources and citations; AC2 forbids any source name. The user's later ruling ('no citations of any kind', above) supersedes AC1. AC2's 'section 1 / section 2' and 'section 6 carries the nearest-file rule' no longer match the file: the sentence section is 1, and the nearest-file rule is in section 5. Rewrite the criteria before resuming; the commit (8b0cea7) is landed but the task stays open.
+Closed against the landed skill in commit 8b0cea7. User rulings applied there: no citations of any kind; nearest-file rule in the trimming section (section 5); format shape only; no CLAUDE.md line; skill rules live in references/skills.md. The earlier ACs required both sources and no source names; they were replaced with criteria matching the landed skill.
 <!-- SECTION:NOTES:END -->

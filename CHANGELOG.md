@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### TASK-32 Remove Claude Code, Vibe and omp host support
+
+- `tools/state.py` and `tests/state.test.mjs` now render, sync, check, and report the pi home only. Deleted the multi-host renderer, host loops, `config.json`, and `AGENT_STATE_HOSTS` selection; `hosts` prints state, `hosts: pi`, the pi home, and origin.
+- Deleted the Claude Code, Vibe, and omp host assets: `hosts/claude/`, `hosts/vibe/`, `hosts/omp/`, `.claude-plugin/`, `plugin/`, `shared/statusline/`, `extensions/promptimize/`, `extensions/pi-state/translate.ts`, and their tests.
+- `package.json`, `.gitignore`, `docs/`, the README, `HARNESS.md`, the contract, playbooks, skills, and agent files now describe and ship the pi-only rig. `docs/subagents.md` is deleted.
+- Kept every pi feature: the contract with `hosts/pi/AGENTS.append.md`, the settings merge, `HARNESS.md`, agents, prompts, skills, snapshot/secret/task-code rules, and the pull/status/snapshot/push/sync/check/hosts verbs.
+
+### TASK-31 Trim the rig instruction files against instruction-craft
+
+- Trimmed `shared/AGENTS.md`, the `.rig/playbooks/`, agent files, prompts, host appends, plugin commands, and skills to the `instruction-craft` altitude tests: rules say what to do, condition first, with no citations or second homes.
+- Corrected stale facts found during the pass: `apple-design` page counts and missing `.github/` row, `agent-state` renderer list, `rig-update` model pins, `verify-app` seed hook, and `browser-sessions` root copy layout. Closed TASK-6 against the landed skill.
+
 ### TASK-30 Cap parallel subagents at five and alternate code and review waves
 
 - `shared/AGENTS.md` limits subagents to five at the same time, runs work in code then review waves, makes the orchestrator choose reviewer roles from the diff instead of launching every role or a reviewer per slice or finding, and requires every review brief to state the turn budget `review.md` step 3 sets with the efficiency instruction from `reviewing.md`.

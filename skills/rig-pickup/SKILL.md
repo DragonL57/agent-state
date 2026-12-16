@@ -1,11 +1,9 @@
 ---
 name: rig-pickup
-description: Resume project work from the operator's Backlog session pickup snapshot. Use at the start or resumption of work in a Rig repository, or when the user asks where things stand.
+description: Resumes project work from the operator's Backlog session pickup snapshot. Use at the start or resumption of work in a Rig repository, or when the user asks where things stand.
 ---
 
 # Session pickup
-
-Context resets between agent sessions. Preserve it with one personal Backlog task per operator named `Session pickup — <name>`: a replaceable current snapshot rather than a diary; Git history and normal Backlog tasks preserve history.
 
 At the start or resumption of project work:
 
@@ -17,4 +15,4 @@ At the start or resumption of project work:
 
 To read another branch's snapshot without switching, use `git show <branch>:"backlog/tasks/task-1 - Session-pickup-—-<name>.md"`; Backlog's browser resolves same-ID variants to one task and cannot select another branch's version while a working-copy version exists.
 
-When the session ends or work is handed over, replace the snapshot with the skill `rig-handoff`.
+When the session ends or work is handed over, use the `rig-handoff` skill to replace the snapshot.

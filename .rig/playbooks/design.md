@@ -5,10 +5,10 @@ Use this playbook to design new modules, public interfaces, or types that cross 
 ## Sketch new structure before code
 
 1. Write two or three real call sites first, as they will read in the codebase. Derive the types from that usage.
-2. Sketch the domain types, signatures, and module map with bodies that raise "not implemented". A reader should trace data from input to output through the signatures alone.
-3. Trace the main access patterns through the types. A pattern that needs an index or cache "added later" means the structure is wrong now.
+2. Sketch the domain types, signatures, and module map with bodies that raise "not implemented". Make data traceable from input to output through the signatures alone.
+3. Trace the main access patterns through the types. When a main access pattern needs an index or cache "added later", revise the structure now.
 4. Screen the sketch against the red flags below and revise it.
-5. Put the sketch in the plan, so the user sees the shape before implementation starts.
+5. Put the sketch in the plan before implementation starts, so the user sees the shape.
 
 ## Red flags in any code
 
@@ -23,4 +23,3 @@ Use this playbook to design new modules, public interfaces, or types that cross 
 - **Leaking boundaries**: wire formats, storage schemas, or framework objects past the edge. Parse them into domain types there.
 - **Hidden side effects**: I/O, clock, randomness, or mutation inside business logic. Move them to the boundary.
 - **Deep nesting**: three levels, or a happy path hidden in branches. Use guard clauses.
-- **Comment as excuse**: a comment explaining a workaround, or a suppression in our own code. Fix the cause.

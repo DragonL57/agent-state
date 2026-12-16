@@ -2,11 +2,11 @@
 
 Read this after `.rig/playbooks/workflow.md` steps 1 and 5, when the plan splits into slices that touch no shared file.
 
-Give small or short-lived projects one implementer at a time. Run agents in parallel only when the time they save is longer than the time they cost to set up and merge.
+For a small or short-lived project, give it one implementer at a time. Run agents in parallel only when the time they save is longer than the time they cost to set up and merge.
 
 ## The plan that makes parallel work
 
-A plan written as numbered steps runs serially, whatever the orchestrator intends. Write the file map first, then the slices, then the steps.
+Example shape for the three passes in `workflow.md` step 1:
 
 ```text
 Files
@@ -26,55 +26,55 @@ Slices
 Slices: F, C; A, B after F.
 ```
 
-A and B pair because `r.ts` and `w.ts` are separate files. C edits a document, so it waits for no code and can run beside F.
-
 ## Five at a time, then review
 
-No more than five subagents run at the same time. A wave is one group of up
-to five ready slices: put their `Agent` calls in one message, wait for the
-wave to land, review it under `.rig/playbooks/review.md`, fix what the review
-finds, then spawn the next wave. Code, review, code, review is the rhythm.
+A wave is one group of up to five ready slices: put their `Agent` calls in one
+message, wait for the wave to land, review it under `.rig/playbooks/review.md`,
+fix what the review finds, then spawn the next wave. The five-subagent ceiling
+and the code/review rhythm are in `AGENTS.md`.
 
 When more than five slices are ready, the first wave takes up to five ready
 slices in the plan's order. The slices left behind wait for the review of the
-wave ahead of them, because a finding there can change what the next wave
-builds. A wave is closed once its `Agent` calls go out: a slice that a landing
-unblocks waits for the next wave, and the review of a wave covers every slice
-in it.
+wave ahead of them. A wave is closed once its `Agent` calls go out: a slice
+that a landing unblocks waits for the next wave, and the review of a wave
+covers every slice in it.
 
 While a wave runs, the orchestrator reads the plan and prepares the checks
 and the briefs for the review it will run next.
 
 ## The brief is the whole context
 
-A fresh agent knows only what its brief contains. Give each one the goal, the files it owns, and its check command; step 5's brief covers the rest. A brief you cannot write means the task is not understood well enough to split.
+Give each agent the goal, the files it owns, and its check command in the brief;
+step 5's brief covers the rest. Do not rely on context outside the brief: a
+fresh agent knows only what its brief contains. Do not split a task into a
+brief you cannot write.
 
 ## Foundations first, then parallel
 
-The foundations are in the working tree before the parallel slices start: one agent owns the enum every slice touches, the state machine, and the shared constants. Then assign the remaining agents files that no other slice touches, including any shared test helper or fixture. When two agents would write the same file, branch, or key, split the target so each owns its part. Add coordination only when one shared writer is a real invariant.
+Put the foundations in the working tree before the parallel slices start: one agent owns the enum every slice touches, the state machine, and the shared constants. Then assign each remaining agent files no other slice touches, including any shared test helper or fixture. When two agents would write the same file, branch, or key, split the target so each owns its part. Add coordination only when one shared writer is a real invariant.
 
-Keep callers working when you change an API, so each slice starts from a tree that builds.
+When you change an API, keep its callers working.
 
 ## One checkout, disjoint files
 
-Every slice in the planning tree works in the same checkout. Nothing is committed until the work is done and reviewed, so a slice here sees another slice's half-finished edits.
+Every slice in the planning tree works in the same checkout. A slice in the shared checkout runs no git command. Nothing is committed until the work is done and reviewed.
 
-Three rules keep that safe:
+Rules for the shared checkout:
 
 - A slice never regenerates a shared artifact: a lockfile, codegen output, formatter output, or a snapshot. Hand install, codegen, format, and snapshot updates to one `implementer` after every slice lands.
-- A slice's check covers its own files. A slice reports a failure outside its file set and leaves that file alone. The orchestrator re-runs that check after the neighbour lands.
-- The orchestrator reads each slice with `git diff -- <its files>` and `git status --porcelain -- <its files>` before integrating, so a new file shows up too.
+- A slice's check covers its own files. When a check fails outside its file set, the slice reports that failure and leaves the file alone. The orchestrator re-runs that check after the neighbour lands.
+- Before integrating, the orchestrator reads each slice with `git diff -- <its files>` and `git status --porcelain -- <its files>`.
 
 ## A slice on its own branch
 
-A slice that must merge as its own branch, or must start without the tree's uncommitted work, runs in a worktree. `Agent` takes `isolation: "worktree"` per call, so the orchestrator asks for it on that slice and leaves the others in the planning tree. Creating a worktree and merging its branch are git commands the user approves first.
+When a slice must merge as its own branch, or must start without the tree's uncommitted work, run it in a worktree. `Agent` takes `isolation: "worktree"` per call: ask for it on that slice and leave the others in the planning tree. Creating a worktree and merging its branch are git commands the user approves first.
 
-The worktree starts from the default branch, with none of the planning tree's uncommitted work. `worktree.baseRef` set to `"head"` in Claude Code's settings file starts it from the session's HEAD instead; otherwise the orchestrator commits workflow step 4's failing tests before spawning, which needs the user's approval.
+The worktree starts from the default branch, with none of the planning tree's uncommitted work. Before spawning, the orchestrator commits workflow step 4's failing tests, which needs the user's approval.
 
-Integrate a worktree slice by its branch, never by `git status`: its edits exist only there. Read `git diff <its base> <its branch> -- <its files>`, and merge it after the slice's check passes and the user approves the merge.
+Integrate a worktree slice by its branch, never by `git status`. Read `git diff <its base> <its branch> -- <its files>`, and merge it after the slice's check passes and the user approves the merge.
 
 ## Work no slice covers
 
-Each agent can finish its slice and still leave a bug in work no slice covered: a constant that disagrees across two slices, documentation describing deleted behavior, or a stub that stops the feature working end to end. The orchestrator finds those gaps.
+Before integrating, check work no slice covers for a constant that disagrees across two slices, documentation describing deleted behavior, or a stub that stops the feature working end to end.
 
-Name each agent's files in its slice, hand the leftovers to an `implementer`, and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. One integration pass covers the cross-slice contradictions one review round cannot see, under `.rig/playbooks/review.md`.
+Hand any leftover work to an `implementer` and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. Run one integration pass under `.rig/playbooks/review.md`.
