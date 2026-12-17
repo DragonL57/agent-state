@@ -1,6 +1,6 @@
 ---
 name: agent-state
-description: Manages the Git-backed pi state: pull, status, snapshot, push, sync, check, hosts, the tracked/host-only split, and what the manager renders into the pi home. Use when a task touches AGENTS.md, skills, agents, prompts, playbooks, or the agent-state repository on pi.
+description: "Manages the Git-backed pi state: pull, status, snapshot, push, sync, check, hosts, the tracked/host-only split, and what the manager renders into the pi home. Use when a task touches AGENTS.md, skills, agents, prompts, playbooks, or the agent-state repository on pi."
 ---
 
 # Agent state

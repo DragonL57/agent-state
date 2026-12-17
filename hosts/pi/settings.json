@@ -10,16 +10,14 @@
     "npm:@juicesharp/rpiv-todo",
     "npm:pi-hashline-edit-pro",
     "npm:pi-commandcode-provider",
-    "npm:pi-ollama-cloud",
+    "npm:pi-background-tasks",
     "npm:pi-permission-system@0.8.0",
-    "npm:@estebanforge/pi-codegraph-enhanced",
     "npm:@moejay/pi-state-sync",
     "npm:@lll9p/pi-better-compaction",
     "https://github.com/5omeOtherGuy/pi-mistral-subscription",
     "npm:@scriptdude/pi-promptimize",
     "npm:@tintinweb/pi-subagents",
-    "npm:speak-like-you-eat",
-    "{{AGENT_STATE}}/../pi-arnab-extensions"
+    "npm:speak-like-you-eat"
   ],
   "quietStartup": true,
   "tuiMode": "fullscreen",
@@ -30,6 +28,7 @@
   "hideThinkingBlock": false,
   "extensions": [
     "{{AGENT_STATE}}/extensions/pi-state/index.ts",
+    "{{AGENT_STATE}}/extensions/pi-compact-at/index.ts",
     "-builtin:mcp"
   ]
 }

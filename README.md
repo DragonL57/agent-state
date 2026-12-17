@@ -121,6 +121,17 @@ Restart pi, then connect the clone from the quick start:
 
 The extension lives in `extensions/pi-state/`. `package.json` declares it under the `pi` key as `./extensions/pi-state/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-state/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. The extension finds the clone through `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`.
 
+### Early compaction
+
+The `pi-compact-at` extension lives in `extensions/pi-compact-at/`. `package.json` declares it as `./extensions/pi-compact-at/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-compact-at/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. It decides when to compact; `@lll9p/pi-better-compaction` stays the summarizer and is unchanged.
+
+- **Threshold.** The default is 20% of the active model's context window used, so a 1M model compacts at 200,000 tokens. A fixed count accepts `k` or `m` suffixes, such as `250k` or `1.5m`, or a plain integer such as `250000`, and `off` disables it. Percentages run from 1 to 99, decimals allowed, and fixed counts from 50,000 to 10,000,000. The resolved threshold has a 50,000-token floor because pi keeps 20,000 recent tokens and compactions below the kept tail fail with "Nothing to compact".
+- **When it runs.** The extension sets pi's native compaction threshold for the active model, so pi compacts mid-run when context usage reaches the resolved threshold, between tool batches or before the next assistant response, and continues the run. The reserve is `window - limit + 1`, so pi's `contextTokens > window - reserve` check fires at or above the limit; a limit above the window sets reserve `0` and leaves only pi's overflow path. When no active model exists or the native write is unavailable, the settled fallback triggers `ctx.compact` only on `agent_settled`, when pi is idle, the run was not aborted, and no messages are queued. The extension never aborts an active turn.
+- **Futility.** Two consecutive threshold compactions that leave usage at or above the threshold stop further attempts, warn once, and cancel later native threshold compactions until usage drops below the threshold or the threshold changes. Aborted threshold compactions clear the awaiting state without a warning or futile count; a failed one warns once without counting.
+- **Native settings.** The override lives in the host-local `~/.pi/agent/settings.json` under `compaction.modelOverrides["<provider>/<id>"].reserveTokens`, with previous and applied values recorded in `~/.pi/agent/pi-compact-at-native.json`. `off` restores every recorded model only when its current value still equals the applied value, leaves external edits and unowned overrides carrying `reserveTokens` untouched with a warning, and removes empty override and compaction containers after a restore. Writes take a lock on `<settings.json>.lock`, refuse malformed files without overwriting them, and run only on session start, model change, or `/compact-at`. Per-session values stay host-local and are not tracked; compaction settings in a project's `.pi/settings.json` win. Pi reloads settings on startup or `/reload`: `/compact-at` changes reload immediately when the session is idle, and while busy they write the file and tell you to run `/reload` after the current run or compaction finishes. Session-start and model-change writes notify you to run `/reload`; until then, the previously loaded native threshold stays active and the settled fallback also applies.
+- **Config.** `~/.pi/agent/pi-compact-at.json` has one schema: `{"default":"20%"}` where the value is a percent threshold, a `k`/`m` token count, a plain integer token count, or `"off"`. A missing file or `{}` means the built-in 20% default. The old `{"defaultLimit":250000}` file is invalid: delete it or replace it. An invalid file warns once per distinct problem and keeps the last valid default; `/compact-at global` reports the problem on each request, and status names the broken config and tells you to edit or delete it.
+- **Command.** `/compact-at` and `/compact-at status` print the effective threshold, its source (`session`, `config`, or `default`), the resolved token count for the active model, current usage, state, and a `native:` line showing applied, pending reload, off, unavailable, or unknown (read error). `/compact-at 20%` and `/compact-at 250k` set a session threshold; `off` disables the session and restores earlier native reserves; `default` clears the session choice and follows the config. `global <value|off>` writes the file default, `global default` writes 20%, and `global` alone shows the file default. Session choices persist on the current branch and resume with it.
+
 ### Moving off the old `pi-state` layout
 
 Earlier versions kept the checkout inside the pi home, so `~/.pi/agent` was the repository itself. That no longer works. The clone renders the pi home, and the manager refuses a clone nested inside a home it writes because rendering would overwrite the clone's own sources.
@@ -167,14 +178,15 @@ backlog/             Backlog tasks and their plans, notes, and summaries
 agents/              legacy installer-era agent copies (live source: shared/agents/)
 skills/              legacy installer-era skill copies (live source: shared/skills/)
 observations/        one file per correction or repeated workflow; local/ is untracked
-extensions/pi-state/ the pi extension: core.ts and index.ts, an /agent-state command over the manager
+extensions/pi-state/ the /agent-state command extension: core.ts and index.ts
+extensions/pi-compact-at/ early compaction: core.ts, config.ts, native.ts, and index.ts
 tools/state.py       the manager
 tools/observe.py     the observation store: new, list, check, brief, resolve
 tests/               tests for the manager, observation store, rig rules, and extension
 docs/                design, rendering, and security notes
 ```
 
-The npm package is `agent-state` (MIT), and its `pi` manifest points at `./extensions/pi-state/index.ts`.
+The npm package is `agent-state` (MIT), and its `pi` manifest points at `./extensions/pi-state/index.ts` and `./extensions/pi-compact-at/index.ts`.
 
 `{{AGENT_STATE}}` is the only path a shared file may use. The renderer resolves it to the clone, where playbooks, prompts, and `tools/state.py` live. A shared file that hard-codes a home path is a bug.
 
