@@ -481,8 +481,9 @@ test("the tracked Pi subset leaves host-written keys to the host", () => {
 		assert.ok(!(key in tracked), `${key} belongs to the Pi host, not the tracked subset`);
 	}
 	assert.ok(tracked.packages.includes("npm:pi-commandcode-provider"));
-	assert.ok(tracked.packages.includes("{{AGENT_STATE}}/../pi-arnab-extensions"));
+	assert.ok(tracked.packages.includes("npm:pi-background-tasks"));
 	assert.ok(tracked.extensions.includes("{{AGENT_STATE}}/extensions/pi-state/index.ts"));
+	assert.ok(tracked.extensions.includes("{{AGENT_STATE}}/extensions/pi-compact-at/index.ts"));
 });
 
 test("pi settings refuses malformed or mis-shaped JSON", () => {

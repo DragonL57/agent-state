@@ -23,6 +23,7 @@
   },
   "files": [
     "extensions/pi-state/",
+    "extensions/pi-compact-at/",
     "tools/state.py",
     "hosts/",
     "agents/",
@@ -33,7 +34,8 @@
   ],
   "pi": {
     "extensions": [
-      "./extensions/pi-state/index.ts"
+      "./extensions/pi-state/index.ts",
+      "./extensions/pi-compact-at/index.ts"
     ]
   },
   "scripts": {

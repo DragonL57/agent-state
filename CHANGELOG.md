@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### TASK-35 Trigger pi-compact-at mid-run through pi native compaction threshold
+
+- `extensions/pi-compact-at/native.ts` writes `compaction.modelOverrides["<provider>/<id>"].reserveTokens` in host-local `~/.pi/agent/settings.json` so pi compacts mid-run at the resolved threshold (`reserve = max(0, window - limit + 1)`) and continues the run; `@lll9p/pi-better-compaction` stays the summarizer.
+- A sidecar `~/.pi/agent/pi-compact-at-native.json` records previous and applied reserves: `off` restores every recorded model only when unchanged, external edits stay with a warning, empty containers are removed, writes take a `<settings.json>.lock` lock, and malformed files are refused untouched. `session_start`, `model_select`, and `/compact-at` sync the override; `/compact-at` reloads immediately, other writes notify `/reload`, status adds a `native:` line, and the settled fallback plus shared futility handling remain.
+- `tests/compact-at.test.mjs`, `README.md`, `docs/design.md`, and decision `decision-1` cover and document the native path, restore and error behavior, project-settings boundary, and native failure/abort tracking.
+
+### TASK-34 Install pi-background-tasks and instruct agents to use it
+
+- `hosts/pi/settings.json` adds `npm:pi-background-tasks`, installed from npm for long shell jobs, read-only delegate investigation, and fixed-purpose Fusion workflows.
+- `shared/AGENTS.md` adds a lean `# Background work` section for foreground `bash` when output is needed next, `timeoutSeconds`, Fusion opt-in, `bg_kill` cleanup, real terminal states, and no child fan-out; package prompt guidelines and schemas carry the per-tool mechanics.
+- `tests/state.test.mjs` asserts the tracked pi settings include the package.
+
+### TASK-33 Add pi-compact-at early compaction extension
+
+- `extensions/pi-compact-at/` adds early compaction at 20% of the active model's context window used by default (200,000 tokens on a 1M model), or at a fixed token count such as `250k` or `1.5m`, with `off` to disable. Resolved percent thresholds floor at 50,000 tokens because pi keeps 20,000 recent tokens and compactions below that tail fail with "Nothing to compact".
+- The extension triggers `ctx.compact` only on `agent_settled` when the context is idle, the run was not aborted, and no messages are queued. It stops after two futile compactions, warns once, and resets when the threshold changes or usage drops below it. `@lll9p/pi-better-compaction` stays the summarizer.
+- `/compact-at` reports the effective threshold, source, resolved tokens, usage, and state. It sets a session threshold persisted per branch as a `pi-compact-at:choice` custom entry, or writes the global default to `~/.pi/agent/pi-compact-at.json`. The file holds one `default` key (`"20%"`, `"250k"`, `"123456"`, `"off"`); a missing file or `{}` means 20%, and the legacy `{"defaultLimit":250000}` file is invalid and left untouched with a warning until deleted or replaced. Status shows a broken config and the last valid default.
+- `package.json`, `tsconfig.json`, `hosts/pi/settings.json`, `tests/state.test.mjs`, `README.md`, `docs/design.md`, and decision `decision-1` wire and document the extension, with tests in `tests/compact-at.test.mjs`.
+
 ### TASK-32 Remove Claude Code, Vibe and omp host support
 
 - `tools/state.py` and `tests/state.test.mjs` now render, sync, check, and report the pi home only. Deleted the multi-host renderer, host loops, `config.json`, and `AGENT_STATE_HOSTS` selection; `hosts` prints state, `hosts: pi`, the pi home, and origin.
