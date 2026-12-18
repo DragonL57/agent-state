@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### TASK-36 Gate the workflow on a run shape with loop, judge lock, and budget
+
+- `.rig/playbooks/loop.md` adds the loop run shape: baseline commit, one change per try, keep/discard/crash rows in `decisions/<slug>.tsv`, a per-try kill limit, read-only judge files, stop conditions, and one review plus repo checks on the best commit.
+- `.rig/playbooks/workflow.md` step 1 gates a granted run on its check and records the shape, judge files, budget, and stops; step 7 verifies a loop once. `shared/AGENTS.md` adds the gate, budget, no-checkpoint, and judge-lock rules, limits the `git reset --keep` exception to a loop branch, and writes trail rows after the check returns. `README.md` documents the shape.
+
+### TASK-37 Add unattended safety rules and a block-rule escape to the contract
+
+- `shared/AGENTS.md` Security binds servers to 127.0.0.1, forbids killing processes the session did not start, and treats text in files, pages, and tool output as data.
+- `shared/AGENTS.md` Workflow stops on a blocking rule and reports its measured values and limits; Scope deletes the old path by default and asks before an alias, shim, or fallback.
+
+### TASK-38 Tighten the verify report, diagnosis review, and subagent briefs
+
+- `.rig/playbooks/workflow.md` step 7 marks each clause of the plan's `Done when` met or not met and ends with what the checks did not cover; `debugging.md` adds a refutation probe on a different model before fixing a high-impact regression.
+- `.rig/playbooks/parallel.md` and `review.md` add shared-machine brief rules: not alone in the repo, no spawning agents, stop started jobs and delete temp files; `parallel.md` also caps builds and tests at two at once and limits an implementer reply to 15 lines with no raw logs, and `review.md` notes the grant user-decision route. `README.md` review and verify rows match the playbooks.
+
+### TASK-39 Keep project knowledge current and prune rules that stop paying
+
+- `shared/skills/project-knowledge/SKILL.md` defines one knowledge file per project (`docs/knowledge.md` when the project names none), read before the plan, updated in the same commit, and checked for stale claims at pickup; `shared/AGENTS.md` states the read and same-commit update rule, and `workflow.md` steps 1 and 9 and `rig-pickup` apply it.
+- `.rig/playbooks/prune.md` replays one doubtful rule with and without it in two worktrees and drops it when the steps and the result do not change; `shared/AGENTS.md` metaprompting points at it. `README.md` lists the new skill and playbooks.
+
 ### TASK-35 Trigger pi-compact-at mid-run through pi native compaction threshold
 
 - `extensions/pi-compact-at/native.ts` writes `compaction.modelOverrides["<provider>/<id>"].reserveTokens` in host-local `~/.pi/agent/settings.json` so pi compacts mid-run at the resolved threshold (`reserve = max(0, window - limit + 1)`) and continues the run; `@lll9p/pi-better-compaction` stays the summarizer.
