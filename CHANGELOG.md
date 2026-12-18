@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### TASK-43 Remove skills not used by the workflow and legacy copies
+
+- Deleted `shared/skills/rig-handoff/`, `shared/skills/rig-pickup/`, `shared/skills/rig-update/`, and `shared/skills/skill-observer/`, plus the root legacy `agents/` and `skills/` copies.
+- Deleted the dead `tests/test_review_bench.sh` and `tests/test_bench_timeout.py` scripts whose `bench/` inputs no longer exist.
+- Updated `README.md`, `HARNESS.md`, `package.json`, `tests/rig-ui-rules.test.mjs`, `.rig/playbooks/workflow.md` step 8, and `shared/skills/project-knowledge/SKILL.md` to drop the removed names and legacy-copy entries.
+- Removed the four rendered skill directories from `~/.pi/agent/skills/` and their stale `~/.vibe/skills/` links.
+
+### TASK-42 Remove modern-web-guidance and task-observer skills
+
+- Deleted `shared/skills/modern-web-guidance/` (its `SKILL.md`, `sync.sh`, and the gitignored `INDEX.md` and `guides/` corpus), its routing row in `shared/AGENTS.md`, the fresh-clone `sync.sh` step in `shared/skills/agent-state/SKILL.md`, its corpus block in `.gitignore`, and its rendered copy in `~/.pi/agent/skills/`.
+- Removed the `task-observer` copies in `~/.pi/agent/skills/` and `~/.vibe/skills/` and the stale Vibe traces: the `modern-web-guidance` symlink and routing row, and `task-observer`'s hook and `hooks.toml` entry in `~/.vibe/`. The `task-observer` observation data in `~/.vibe/` and `~/.pi/` stays.
+
 ### TASK-36 Gate the workflow on a run shape with loop, judge lock, and budget
 
 - `.rig/playbooks/loop.md` adds the loop run shape: baseline commit, one change per try, keep/discard/crash rows in `decisions/<slug>.tsv`, a per-try kill limit, read-only judge files, stop conditions, and one review plus repo checks on the best commit.
