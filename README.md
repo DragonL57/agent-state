@@ -4,14 +4,14 @@ The rig is my personal coding setup for AI agents on [pi](https://pi.dev). `agen
 
 ## How the rig is put together
 
-The rig is a set of small parts that one agent session reads in order. The contract sets the rules, playbooks carry the procedures, agents give each role its scope, skills load for a matching task, and Backlog plus the observation store keep work and lessons between sessions.
+The rig is a set of small parts that one agent session reads in order. The contract sets the rules, playbooks carry the procedures, agents give each role its scope, skills load for a matching task, and Backlog, the observation store, and each project's knowledge file keep work, lessons, and compiled facts between sessions.
 
 | Part | Where | What it does |
 | --- | --- | --- |
 | Contract | `shared/AGENTS.md`, plus `hosts/pi/AGENTS.append.md` | Rules every session reads: workflow, delegation, code quality, writing style, Git safety, and the pi host facts. |
-| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, testing, writing, design, docs, UI, debugging, and observation review. |
+| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, testing, writing, design, docs, UI, debugging, loop, prune, and observation review. |
 | Agents | `shared/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
-| Skills | `shared/skills/` | Instructions an agent loads when a task matches, including `rig-pickup`, `rig-handoff`, `rig-update`, `skill-observer`, and `agent-state`. |
+| Skills | `shared/skills/` | Instructions an agent loads when a task matches, including `rig-pickup`, `rig-handoff`, `rig-update`, `skill-observer`, `project-knowledge`, and `agent-state`. |
 | Prompts | `shared/prompts/` | Explicit slash commands, such as `/duo`. |
 | Harness notes | `HARNESS.md` | Pending harness work and settled decisions, rendered beside the contract. |
 | Work tracking | `backlog/` | Backlog tasks that hold the plan, acceptance criteria, notes, and final summary for a change. |
@@ -40,16 +40,16 @@ Playbooks stay in the clone. Rendered contracts, agents, prompts, and skills rea
 
 ## The rig workflow
 
-The full procedure lives in `.rig/playbooks/workflow.md`. The pickup and handoff skills wrap it at session boundaries.
+The full procedure lives in `.rig/playbooks/workflow.md`. The pickup and handoff skills wrap it at session boundaries. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run.
 
 | Step | What you do | What it produces |
 | --- | --- | --- |
 | 1. Resume | Run `backlog instructions overview`, load `rig-pickup`, read the operator's `Session pickup — <name>` task, and run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief`. Verify the snapshot with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks it names. | Current state, gates to watch, a review-due flag, and the first action under `WHAT'S NEXT`. |
-| 2. Plan | Reuse or create a Backlog task. Write the plan before editing: files, slices, checks, exit condition, defaults, and out of scope; add acceptance criteria. Review the plan with `spec-reviewer` and, when the shape is a product choice, `taste-reviewer` or `uiux-reviewer`. Get the user's approval. | A Backlog task with a plan and acceptance criteria, plus reviewed slices and checks. |
+| 2. Plan | Reuse or create a Backlog task. Write the plan before editing: files, slices, checks, exit condition, defaults, and out of scope; add acceptance criteria. Review the plan with `spec-reviewer` and, when the shape is a product choice, `taste-reviewer` or `uiux-reviewer`. Get the user's approval. | A Backlog task with a plan and acceptance criteria, plus reviewed slices and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
 | 3. Build | For shipping code, write the invariants as failing tests and watch them fail. The main session writes changes with no parallel slice; delegate disjoint file slices to `implementer`. | Failing tests first, then the change and its tests per slice. |
-| 4. Review | After each code wave lands, run one round of the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `review.md` step 1 adds for the diff. At most five subagents run at once, and each review brief states its turn budget and asks for efficient work. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
-| 5. Verify | Read the diff and run the repository's checks. Report the real output, including any failure. | Check results that settle the change. |
-| 6. Record | Run `observe.py brief`; write one observation when the session produced a correction or repeated workflow that the change does not fix; commit once with the Backlog task code, or use `agent-state snapshot`, on the user's go-ahead. Update the task notes and final summary. | A commit, a task record, and either one observation or `observations: none`. |
+| 4. Review | After each code wave lands, run one round of the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `review.md` step 1 adds for the diff. At most five subagents run at once, and each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
+| 5. Verify | Read the diff and run the repository's checks. Report the real output, including any failure. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
+| 6. Record | Run `observe.py brief`; write one observation when the session produced a correction or repeated workflow that the change does not fix; commit once with the Backlog task code, or use `agent-state snapshot`, on the user's go-ahead. Update the task notes, the project knowledge file when the work changed how the project works, and the final summary. | A commit, a task record, and either one observation or `observations: none`. |
 | 7. Hand off | Use `rig-handoff` to replace the operator's `Session pickup — <name>` task. | A four-part snapshot: `WHERE WE LEFT OFF`, `WHAT'S NEXT`, `WAITING ON / GATED BY`, and `VERIFY`. |
 
 ## Backing up and restoring with agent-state

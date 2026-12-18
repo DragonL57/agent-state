@@ -49,6 +49,16 @@ step 5's brief covers the rest. Do not rely on context outside the brief: a
 fresh agent knows only what its brief contains. Do not split a task into a
 brief you cannot write.
 
+Every implementer brief also states:
+
+- You are not alone in this repo. Do not edit, revert, or reformat anything
+  outside your files.
+- Do not spawn agents yourself.
+- Run at most two builds or tests at once.
+- Stop the background jobs you started and delete your temp files before you
+  finish.
+- Reply in at most 15 lines with findings and file paths, and no raw logs.
+
 ## Foundations first, then parallel
 
 Put the foundations in the working tree before the parallel slices start: one agent owns the enum every slice touches, the state machine, and the shared constants. Then assign each remaining agent files no other slice touches, including any shared test helper or fixture. When two agents would write the same file, branch, or key, split the target so each owns its part. Add coordination only when one shared writer is a real invariant.
