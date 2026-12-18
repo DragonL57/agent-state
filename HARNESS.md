@@ -8,7 +8,6 @@ Delete an open item when it lands. A settled decision stays until it stops being
 
 - **pi-side drift coverage is partial.** `check` compares `~/.pi/agent/AGENTS.md`, `HARNESS.md`, and the tracked `settings.json` keys, so a stale `~/.pi/agent/agents/*`, `prompts/*`, or `skills/*` passes. Fix: render each file and compare it.
 - **`npm pack` ships `hosts/` but not `shared/`.** `package.json` `files` lists `hosts/` and no `shared/` directory, so a packed copy carries no contract to render against. The extension resolves the manager from the clone, not from the package, so neither entry is needed; decide whether the package is a clone or an extension before changing the list.
-- **The installer-era kit copies at `agents/` and `skills/` are orphaned.** The dropped project installer was their only reader; `shared/agents/` and `shared/skills/` are the live sources, and `tools/state.py` renders from `shared/`. `tests/rig-ui-rules.test.mjs` still asserts the root `agents/` copies, and `package.json` ships both copies. Delete the root copies with the test's two-copy assertions, or name a consumer.
 
 ## Sensitive paths
 

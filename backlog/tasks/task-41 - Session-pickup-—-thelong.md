@@ -1,11 +1,11 @@
 ---
 id: TASK-41
 title: Session pickup — thelong
-status: To Do
+status: Done
 assignee:
   - '@thelong'
 created_date: '2026-12-18T04:42:49Z'
-updated_date: '2026-12-18T04:49:25Z'
+updated_date: '2026-12-18T10:18:32Z'
 labels:
   - continuity
   - handoff
@@ -39,3 +39,15 @@ ordinal: 41000
 - `npm run check` exits 0; `python3 -I tools/state.py check` exits 0.
 - `backlog task list --plain` shows TASK-36..39 Done, TASK-40 To Do, TASK-41 this pickup.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Pickup closed on 2026-12-18 during the TASK-42/TASK-43 session; its stale handoff notes name rig-pickup, removed in TASK-43.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed; superseded by the session that completed TASK-42 and TASK-43.
+<!-- SECTION:FINAL_SUMMARY:END -->

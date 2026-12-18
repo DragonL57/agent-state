@@ -26,8 +26,6 @@
     "extensions/pi-compact-at/",
     "tools/state.py",
     "hosts/",
-    "agents/",
-    "skills/",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

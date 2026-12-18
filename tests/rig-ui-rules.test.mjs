@@ -46,35 +46,27 @@ test("the kit ships the general interface rules", () => {
 	assert.match(rules, /Muted or grey text stays at 4\.5:1 or better/);
 });
 
-test("both interface reviewer copies name the rulebook and order it under the HIG", () => {
-	const copies = [
-		{ body: read("agents/uiux-reviewer.md"), path: "`.rig/playbooks/ui.md`" },
-		{ body: read("shared/agents/uiux-reviewer.md"), path: "`{{AGENT_STATE}}/.rig/playbooks/ui.md`" },
-	];
-	for (const { body, path } of copies) {
-		assert.ok(lineStarting(body, "Read ").includes(path), `the read line does not name ${path}`);
-		assert.match(
-			flat(frontmatter(body)),
-			/the HIG on an Apple-platform surface, and the general interface rules as the floor everywhere/,
-			"the description drops the floor",
-		);
-		const start = body.indexOf("The order after the repository");
-		assert.ok(start !== -1, "the order sentence is missing");
-		const order = flat(body.slice(start, body.indexOf("\n\n", start)));
-		const hig = order.indexOf("the HIG on an Apple-platform surface");
-		const general = order.indexOf("then the general rules");
-		assert.ok(hig !== -1 && general !== -1 && hig < general, "the HIG is not stated before the general rules");
-		assert.ok(order.includes("as the floor everywhere"), "the order sentence drops the floor");
-		assert.doesNotMatch(body, /HIG is the authority for what good looks like/);
-	}
+test("the interface reviewer names the rulebook and orders it under the HIG", () => {
+	const body = read("shared/agents/uiux-reviewer.md");
+	const path = "`{{AGENT_STATE}}/.rig/playbooks/ui.md`";
+	assert.ok(lineStarting(body, "Read ").includes(path), `the read line does not name ${path}`);
+	assert.match(
+		flat(frontmatter(body)),
+		/the HIG on an Apple-platform surface, and the general interface rules as the floor everywhere/,
+		"the description drops the floor",
+	);
+	const start = body.indexOf("The order after the repository");
+	assert.ok(start !== -1, "the order sentence is missing");
+	const order = flat(body.slice(start, body.indexOf("\n\n", start)));
+	const hig = order.indexOf("the HIG on an Apple-platform surface");
+	const general = order.indexOf("then the general rules");
+	assert.ok(hig !== -1 && general !== -1 && hig < general, "the HIG is not stated before the general rules");
+	assert.ok(order.includes("as the floor everywhere"), "the order sentence drops the floor");
+	assert.doesNotMatch(body, /HIG is the authority for what good looks like/);
 });
 
-test("both implementer copies read the interface rules", () => {
-	const copies = [
-		{ body: read("agents/implementer.md"), path: "`.rig/playbooks/ui.md`" },
-		{ body: read("shared/agents/implementer.md"), path: "`{{AGENT_STATE}}/.rig/playbooks/ui.md`" },
-	];
-	for (const { body, path } of copies) {
-		assert.ok(lineStarting(body, "1. Read ").includes(path), `the read line does not name ${path}`);
-	}
+test("the implementer reads the interface rules", () => {
+	const body = read("shared/agents/implementer.md");
+	const path = "`{{AGENT_STATE}}/.rig/playbooks/ui.md`";
+	assert.ok(lineStarting(body, "1. Read ").includes(path), `the read line does not name ${path}`);
 });

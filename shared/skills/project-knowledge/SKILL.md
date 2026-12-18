@@ -1,6 +1,6 @@
 ---
 name: project-knowledge
-description: Keeps a project's compiled facts in one tracked file so the next session does not re-derive them. Use before the plan in a project with a knowledge file, after work that changes how the project works, at pickup, or when the user asks a fact about the project.
+description: Keeps a project's compiled facts in one tracked file so the next session does not re-derive them. Use before the plan in a project with a knowledge file, after work that changes how the project works, when resuming work, or when the user asks a fact about the project.
 ---
 
 # Project knowledge
@@ -32,6 +32,6 @@ Read the file before writing the plan (`{{AGENT_STATE}}/.rig/playbooks/workflow.
 
 After work that changes how the project works, update the file in the same commit. Add or fix one entry for each of these that the work changed: a command or step the next session needs, a decision and its reason, a gotcha, a term. Skip the update when the work taught nothing new; most small changes add nothing.
 
-## Check stale claims at pickup
+## Check stale claims when work resumes
 
-When `rig-pickup` runs, check the file's commands and paths against the repo: a command still runs, a path still exists. Fix what is wrong in that branch, or flag it under `WHAT'S NEXT`.
+Check the file's commands and paths against the repo: a command still runs, a path still exists. Fix what is wrong in that branch, or flag it in the task notes.

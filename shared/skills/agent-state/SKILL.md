@@ -41,5 +41,4 @@ The renderer reads `shared/`, appends `hosts/pi/AGENTS.append.md` to `shared/AGE
 - Do not re-implement the manager's git steps in the session; run every verb through `/agent-state` or `python3 -I <clone>/tools/state.py <verb>`.
 - Do not add a host-only file to `shared/`. A host-only file belongs only in the pi home; tracked pi additions belong under `hosts/pi/`.
 - Do not commit `EXA_API_KEY`; set it in the login shell profile on each machine.
-- On a fresh clone, run `bash shared/skills/modern-web-guidance/sync.sh` from the clone root once (about 700 KB from a pinned commit sha), then run it with `--check`. Do not run it with `--latest` unless the user asks.
 - The repository is public: every tracked file is world-readable. Put no credential, machine-identifying host path, or operational detail that would be a problem if indexed into a tracked file.

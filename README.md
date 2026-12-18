@@ -11,7 +11,7 @@ The rig is a set of small parts that one agent session reads in order. The contr
 | Contract | `shared/AGENTS.md`, plus `hosts/pi/AGENTS.append.md` | Rules every session reads: workflow, delegation, code quality, writing style, Git safety, and the pi host facts. |
 | Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, testing, writing, design, docs, UI, debugging, loop, prune, and observation review. |
 | Agents | `shared/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
-| Skills | `shared/skills/` | Instructions an agent loads when a task matches, including `rig-pickup`, `rig-handoff`, `rig-update`, `skill-observer`, `project-knowledge`, and `agent-state`. |
+| Skills | `shared/skills/` | Instructions an agent loads when a task matches: `agent-state`, `apple-design`, `browser-sessions`, `grilling`, `instruction-craft`, `project-knowledge`, and `verify-app`. |
 | Prompts | `shared/prompts/` | Explicit slash commands, such as `/duo`. |
 | Harness notes | `HARNESS.md` | Pending harness work and settled decisions, rendered beside the contract. |
 | Work tracking | `backlog/` | Backlog tasks that hold the plan, acceptance criteria, notes, and final summary for a change. |
@@ -34,23 +34,23 @@ agent session reads the rendered contract and agents, then opens playbooks and t
 
 The contract is the entry point for every session. The contract and agent definitions point at `.rig/playbooks/` for the procedures a role needs. Agents read the contract and the playbooks their role names. Skills open when a task matches their trigger, and prompts are explicit slash commands.
 
-Backlog owns the work item. The `rig-pickup` and `rig-handoff` skills carry session state between agents by replacing one Backlog task per operator named `Session pickup — <name>`. The observation store holds lessons that outlive one session; `brief` reports a review due at 10 open entries or when the oldest entry is 14 days old, and `.rig/playbooks/observations.md` gives the review procedure.
+Backlog owns the work item. Task notes and the final summary carry session state between agents. The observation store holds lessons that outlive one session; `brief` reports a review due at 10 open entries or when the oldest entry is 14 days old, and `.rig/playbooks/observations.md` gives the review procedure.
 
 Playbooks stay in the clone. Rendered contracts, agents, prompts, and skills reach them through `{{AGENT_STATE}}`, which resolves to the clone root. Only the pi-facing files are written into `~/.pi/agent`.
 
 ## The rig workflow
 
-The full procedure lives in `.rig/playbooks/workflow.md`. The pickup and handoff skills wrap it at session boundaries. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run.
+The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run.
 
 | Step | What you do | What it produces |
 | --- | --- | --- |
-| 1. Resume | Run `backlog instructions overview`, load `rig-pickup`, read the operator's `Session pickup — <name>` task, and run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief`. Verify the snapshot with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks it names. | Current state, gates to watch, a review-due flag, and the first action under `WHAT'S NEXT`. |
+| 1. Resume | Run `backlog instructions overview`, read the open Backlog task, including the last session's handoff notes in its notes and final summary, and run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief`. Verify the state with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks they name. | Current state, gates to watch, a review-due flag, and the first action. |
 | 2. Plan | Reuse or create a Backlog task. Write the plan before editing: files, slices, checks, exit condition, defaults, and out of scope; add acceptance criteria. Review the plan with `spec-reviewer` and, when the shape is a product choice, `taste-reviewer` or `uiux-reviewer`. Get the user's approval. | A Backlog task with a plan and acceptance criteria, plus reviewed slices and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
 | 3. Build | For shipping code, write the invariants as failing tests and watch them fail. The main session writes changes with no parallel slice; delegate disjoint file slices to `implementer`. | Failing tests first, then the change and its tests per slice. |
 | 4. Review | After each code wave lands, run one round of the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `review.md` step 1 adds for the diff. At most five subagents run at once, and each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
 | 5. Verify | Read the diff and run the repository's checks. Report the real output, including any failure. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
 | 6. Record | Run `observe.py brief`; write one observation when the session produced a correction or repeated workflow that the change does not fix; commit once with the Backlog task code, or use `agent-state snapshot`, on the user's go-ahead. Update the task notes, the project knowledge file when the work changed how the project works, and the final summary. | A commit, a task record, and either one observation or `observations: none`. |
-| 7. Hand off | Use `rig-handoff` to replace the operator's `Session pickup — <name>` task. | A four-part snapshot: `WHERE WE LEFT OFF`, `WHAT'S NEXT`, `WAITING ON / GATED BY`, and `VERIFY`. |
+| 7. Hand off | Write the session handoff into the task notes and final summary. | Task notes the next session can resume from. |
 
 ## Backing up and restoring with agent-state
 
@@ -103,7 +103,7 @@ pi exposes the manager as `/agent-state <verb>` through the `extensions/pi-state
 
 No verb both records and publishes. Run `pull` before work on a machine that may be behind; it fast-forwards the clone and re-renders the pi home. `snapshot` records locally and `push` publishes, so a change can be reviewed before it leaves the machine. `snapshot` refuses host-only files and literal secrets. It also requires a Backlog task code when a change touches a non-prose file outside `backlog/`, in a repository that has `backlog/` and at least one commit. The commit message starts with the code of the Backlog task the change serves.
 
-The `agent-state` skill documents the manager. `shared/skills/agent-state/SKILL.md`, `docs/design.md`, and `docs/rendering.md` hold the details. The `rig-update` skill wraps `status`, `pull`, and `sync` for updates.
+The `agent-state` skill documents the manager. `shared/skills/agent-state/SKILL.md`, `docs/design.md`, and `docs/rendering.md` hold the details.
 
 ## pi setup
 
@@ -175,8 +175,6 @@ hosts/pi/            pi-only: AGENTS.append.md and the portable settings.json su
                      (merged into ~/.pi/agent/settings.json; packages and extensions additive)
 .rig/playbooks/      the playbooks the contract reads
 backlog/             Backlog tasks and their plans, notes, and summaries
-agents/              legacy installer-era agent copies (live source: shared/agents/)
-skills/              legacy installer-era skill copies (live source: shared/skills/)
 observations/        one file per correction or repeated workflow; local/ is untracked
 extensions/pi-state/ the /agent-state command extension: core.ts and index.ts
 extensions/pi-compact-at/ early compaction: core.ts, config.ts, native.ts, and index.ts

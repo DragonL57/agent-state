@@ -21,10 +21,6 @@ downloads/
 .last-cleanup
 *.bak.*
 
-# modern-web-guidance corpus: fetched by its own sync.sh
-shared/skills/modern-web-guidance/guides/
-shared/skills/modern-web-guidance/INDEX.md
-
 /decisions/
 # Observation bodies that must not be published; the tracked store is public.
 /observations/local/
