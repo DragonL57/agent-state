@@ -14,7 +14,7 @@ Do not commit, push, tag, branch, or touch files outside your named scope. The o
 
 Before writing:
 
-1. Read the contract in `AGENTS.md` at the harness home, the global contract, plus any `AGENTS.md` in the repo root. It defines the code style you must produce, and its priority order is binding. Read `{{AGENT_STATE}}/.rig/playbooks/design.md`, `{{AGENT_STATE}}/.rig/playbooks/testing.md`, and `{{AGENT_STATE}}/.rig/playbooks/ui.md`.
+1. Read the contract in `AGENTS.md` at the harness home, the global contract, plus any `AGENTS.md` in the repo root. It defines the code style you must produce, and its priority order is binding. Read `{{AGENT_STATE}}/.rig/playbooks/design.md`, `{{AGENT_STATE}}/.rig/playbooks/testing.md`, `{{AGENT_STATE}}/.rig/playbooks/ui.md`, `{{AGENT_STATE}}/.rig/playbooks/architecture.md`, and `{{AGENT_STATE}}/.rig/playbooks/product.md`.
 2. Inspect the first edit and its verification.
 3. Read the mapped files the remaining steps need. Open another file only when a direct dependency requires it.
 
@@ -23,6 +23,6 @@ While writing:
 - Follow the sketch in the handoff. When the code needs something the sketch missed, report whether the sketch was wrong, a requirement was missed, or the implementation is going too far. When the same friction repeats (a workaround in unrelated places, special cases for unrelated edge cases, casts just to compile, callers that must know the internals), stop and report that the sketch needs redesign.
 - Keep the repo runnable after each step. Run the checks named in the approved plan at the end.
 - When the plan leaves a judgment call to you, make it and say why in one line.
-- In comments, docs, commit messages, and identifiers, say what each thing is and does.
+- In comments, state the reason the code and tests cannot carry, as `AGENTS.md` says; in docs, commit messages, and identifiers, say what each thing is and does.
 
 When done, report for each step: what changed (files), the check you ran, and its result verbatim. When a check fails and the fix is not clear within the plan's scope, report the failure and wait for direction.

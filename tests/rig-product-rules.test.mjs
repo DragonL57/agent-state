@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+// The rig ships instructions, so the text is what an agent will do.
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const flat = (text) => text.replace(/\s+/g, " ");
+const lineStarting = (text, prefix) => text.split("\n").find((line) => line.startsWith(prefix));
+
+test("the product rules gate scope and AI features", () => {
+	const product = flat(read(".rig/playbooks/product.md"));
+	assert.ok(
+		product.includes(
+			"An unchosen default that breaks a rule here is a `must-fix`; a deliberate project choice that differs is a `user decision` with its options and costs, recorded in the project knowledge file.",
+		),
+		"the severity model is missing",
+	);
+	assert.ok(product.includes("## Sketch before code"), "the sketch section is missing");
+	for (const field of [
+		"the user and the job they already do",
+		"what they do now instead",
+		"the smallest end-to-end outcome this change delivers",
+		"the non-goals",
+		"the success signal: what the user does differently and how it is observed",
+		"the failure path: what the user sees or does when the feature cannot deliver",
+	]) {
+		assert.ok(product.includes(field), `the sketch field is missing: ${field}`);
+	}
+	for (const flag of [
+		"**Wrapper product**: a chat box over a general model with no domain data, workflow, or durable state. Name what users still get when the model provider ships the feature natively.",
+		"**Feature theater**: a live-looking surface, dashboard, or claim over a capability that does not exist yet. Label it unfinished or remove it until the capability works.",
+		"**Feature bloat**: an adjacent feature added because it is cheap, with no named user, job, or success signal. Leave it out.",
+		"**AI on autopilot**: an AI step where a form, rule, or computed answer does the job faster, or a chat box as the default interface. Add AI only when it beats the simpler alternative on a named job, and name its model, failure mode, cost, and what the user does when it is wrong.",
+		"**Onboarding as data collection**: a tour, profile, preferences, or integration gate before the first useful result. Ask only for the input that result needs and defer the rest.",
+		"**Unmeasured success**: a KPI tile or dashboard with no decision it supports. Cut it until a user makes a decision from it.",
+		"**Roleless sharing**: a team, sharing, or account feature with no roles, ownership, removal path, or data export. Define who sees and does what, who owns the data, how access ends, and how the user takes their data with them.",
+	]) {
+		assert.ok(product.includes(flag), `the red flag is missing: ${flag}`);
+	}
+
+	const workflow = read(".rig/playbooks/workflow.md");
+	const planStep = lineStarting(workflow, "1. **Write the plan.**");
+	assert.ok(
+		planStep.includes(
+			"the product sketch from `.rig/playbooks/product.md` when the task changes product scope, a user flow, or adds or changes an AI feature;",
+		),
+		"step 1 does not route the product sketch with its exact condition",
+	);
+	assert.ok(
+		planStep.includes(
+			"the architecture sketch from `.rig/playbooks/architecture.md` when it adds or changes a module, service, dependency, persistent store, cross-module contract, or LLM feature;",
+		),
+		"step 1 does not route the architecture sketch with its exact condition",
+	);
+	const reviewStep = lineStarting(workflow, "2. **Review the plan.**");
+	assert.ok(
+		reviewStep.includes(
+			"`taste-reviewer` when the shape is a product choice the user will see or the plan carries an architecture sketch",
+		),
+		"step 2 does not send an architecture sketch to taste-reviewer",
+	);
+	assert.ok(
+		lineStarting(read("README.md"), "| 2. Plan |")?.includes(
+			"Review the plan with `spec-reviewer`; send a product choice or a plan carrying an architecture sketch to `taste-reviewer`, and any plan that touches what the user sees or operates to `uiux-reviewer`.",
+		),
+		"README step 2 does not route taste-reviewer and uiux-reviewer",
+	);
+
+	const specReviewer = read("shared/agents/spec-reviewer.md");
+	const readLine = lineStarting(specReviewer, "Read ");
+	const productPath = "`{{AGENT_STATE}}/.rig/playbooks/product.md`";
+	assert.ok(readLine.includes(productPath), `the read line does not name ${productPath}`);
+	assert.ok(flat(specReviewer).includes("Then judge the diff on six checks."), "the check count is not six");
+	const s6 = lineStarting(specReviewer, "- **S6**");
+	assert.ok(s6, "S6 is missing");
+	assert.ok(s6.includes("missing product gate from product.md"), "S6 does not name the product gate");
+	const s6Flat = flat(s6);
+	for (const field of [
+		"the named user and job",
+		"current workaround",
+		"smallest end-to-end outcome",
+		"non-goals",
+		"success signal",
+		"failure path",
+	]) {
+		assert.ok(s6Flat.includes(field), `S6 does not name the product gate field: ${field}`);
+	}
+	for (const flag of [
+		"wrapper product",
+		"feature theater",
+		"feature bloat",
+		"AI on autopilot",
+		"onboarding as data collection",
+		"unmeasured success",
+		"roleless sharing",
+	]) {
+		assert.ok(s6Flat.includes(flag), `S6 does not name the product red flag: ${flag}`);
+	}
+	assert.ok(s6Flat.includes("Follow product.md's severity model."), "S6 does not follow product.md's severity model");
+
+	const implementer = read("shared/agents/implementer.md");
+	const implementerRead = lineStarting(implementer, "1. Read ");
+	assert.ok(implementerRead.includes(".rig/playbooks/product.md"), "implementer item 1 does not name product.md");
+	assert.ok(
+		implementerRead.includes(".rig/playbooks/architecture.md"),
+		"implementer item 1 does not name architecture.md",
+	);
+});
+
+test("the implementer defers comment wording to the contract", () => {
+	const implementer = flat(read("shared/agents/implementer.md"));
+	assert.ok(
+		implementer.includes("In comments, state the reason the code and tests cannot carry, as `AGENTS.md` says"),
+		"the implementer does not defer comment wording to AGENTS.md",
+	);
+	assert.ok(
+		implementer.includes("in docs, commit messages, and identifiers, say what each thing is and does"),
+		"the implementer drops the docs, commit message, and identifier rule",
+	);
+	assert.ok(
+		!implementer.includes(
+			"In comments, docs, commit messages, and identifiers, say what each thing is and does.",
+		),
+		"the old comment sentence is still present",
+	);
+});

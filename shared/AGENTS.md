@@ -79,6 +79,8 @@ owner only.
 - Load secrets from the environment or a vault.
 - Do not pass input from outside the system into the code unvalidated.
 - Do not hard-code a secret anywhere, including tests and examples.
+- Read environment-specific URLs and IDs from configuration or the environment;
+  do not hard-code them in production code.
 - Do not roll your own crypto, randomness, or sanitizer.
 - Do not disable certificate checks, open CORS, or leave debug mode on to make
   something run.
@@ -97,12 +99,15 @@ owner only.
   limit, too large, duplicate, malformed, wrong type.
 - Do not collapse "cannot determine" into "determined to be empty".
 - Do not fail silently; raise an error that names the action to take.
-- Do not turn a failure into an empty or default value that the next step treats
-  as success.
+- Do not turn a failure or missing input into an empty or default value that the
+  next step treats as success; a fallback runs only where the contract defines it.
 - Do not write a try/catch around a call that cannot fail, a null check on typed
   input, or a retry for a call that is not on the network.
-- Do not swallow errors: no broad try/catch, no silent early returns; surface or
-  propagate per repo patterns.
+- Do not catch an error only to rethrow it unchanged; add context, clean up, or
+  recover.
+- Do not swallow errors: no broad try/catch, no silent early return, and no
+  log-and-continue that drops the original error; surface or propagate per repo
+  patterns.
 
 # Workflow
 
@@ -296,12 +301,18 @@ emails, help text. No other style section, skill default, or habit overrides it.
    define it in a few words. Delete filler ("it's important to note", "in order to",
    "delve", "leverage", "utilize", "robust", "seamless", "streamline", "unlock",
    "elevate", "holistic", "comprehensive", "synergy", "additionally", "crucial",
-   "enhance", "foster", "intricate", "pivotal", "showcase", "underscore"). Skip
+   "enhance", "foster", "intricate", "pivotal", "showcase", "underscore"). Cut
+   hype and inflated significance ("empower", "unleash", "next-level",
+   "revolutionary", "transformative", "world-class", "industry-leading",
+   "best-in-class", "enterprise-grade", "cutting-edge", "testament", "journey",
+   "landscape", "tapestry", "vibrant", "meticulous", "myriad", "plethora",
+   "unprecedented", "effortless", "in today's fast-paced world", "a new era",
+   "the future of X"). Skip
    false triads ("clear, concise, and effective") and hedge-stacking ("arguably",
-   "to some extent"). Do not use "not just X, it's Y". Do not use decorative em
-   dashes. Do not use decorative emoji or chatbot phrases. Do not end with "In
-   summary" or "In conclusion". Use sentence case for headers. Use a list only
-   when the content really is a list.
+   "to some extent"). Do not use decorative em dashes. Do not use decorative
+   emoji or chatbot phrases. Do not end with "In summary" or "In conclusion".
+   Use sentence case for headers. Use a list only when the content really is a
+   list.
 4. **Shape it for the reader's attention.** When a reply has more than one part,
    split it into clear sections. After the bottom line, use only: what is already
    done (bullets with concrete values); what to do next (numbered steps, one
@@ -310,8 +321,11 @@ emails, help text. No other style section, skill default, or habit overrides it.
    concrete example.
 5. **Remove the AI habits, then check.** Remove uniform paragraph lengths,
    balanced sentences, stock transitions, throat-clearing openers ("Great
-   question!", "I'd be happy to help"), and empty intensifiers ("truly",
-   "genuinely", "incredibly", "really"). Keep every fact, number, name, path,
+   question!", "I'd be happy to help") and chatbot artifacts ("Certainly!",
+   "Absolutely!", "I hope this helps.", "Let me know if...", "Here is a polished
+   version:", "[Your Name]" placeholders, and knowledge-cutoff disclaimers), and
+   empty intensifiers ("truly", "genuinely", "incredibly", "really"). Keep every
+   fact, number, name, path,
    command, link, and code snippet exact. Do not chase readability formulas;
    check with a calibrated rubric (clarity, structure, tone, completeness) or
    ask the reader to explain it back.
@@ -358,13 +372,43 @@ emails, help text. No other style section, skill default, or habit overrides it.
   what each costs.
 - Do not drop a conclusion, number, name, date, command, path, URL, warning,
   condition, question, decision, or completed action.
-- Add no fact that was not said.
+- Cut fake-candid pauses and signposting: "it's worth noting", "here's the
+  thing", "at its core", "the truth is", "let's dive in", "let's unpack",
+  "without further ado", "when it comes to", "at the end of the day", "you might
+  be wondering".
+- Cut rhetorical filler: self-answered questions ("Why does it matter?
+  Because..."), teaser reveals ("The result? ..."), anaphora or fragment
+  drumbeats ("It's faster. It's cheaper. It's simpler."), trailing -ing verdicts
+  ("..., highlighting the value"), outcome tails ("raising questions about"),
+  false ranges ("from startups to enterprises"), and synonym cycling for one
+  thing.
+- Name the actor; avoid actorless passive and human verbs on inanimate systems
+  ("the data decides").
+- Add no fact that was not said. Never invent a number, name, quote, date,
+  source, or example; name the real source or omit the claim, and cut vague
+  attribution ("experts agree", "studies show").
+- Take a position; no reflexive both-sides concession ("while X has merits") with
+  no named exception.
+- No mic-drop line ("X is the language of Y"), generic positive send-off ("the
+  future looks bright", "despite challenges..."), or step-free advice as an
+  ending.
+- When prose carries one or two facts, use prose: no colon-label chains ("Speed:
+  fast. Price: low."), no table for two facts, and no one-line paragraph stacks
+  for drama.
+- Keep typography plain: no all-caps emphasis, no decorative quotation marks, no
+  mixed curly and straight quotes, and no Unicode bold or script fonts.
+- No social-template filler: "I'm thrilled to announce", "Read that again",
+  "Agree?", "That's it. That's the post", hashtag walls, or engagement-bait
+  closers.
+- Prefer the plain verb over a weak verb plus nominalization ("conduct an
+  analysis of", "provide assistance with").
 - Say each fact once.
 - Do not paraphrase code: copy names, identifiers, commands, paths, URLs,
   settings, error messages, and fenced code exactly.
 - Keep every table row and column.
 - Do not explain code that is visible in the diff.
-- Do not write "X, not Y" or "not A, but B"; state the affirmative fact.
+- Do not write "X, not Y", "not A, but B", "not just X, it's Y", "not only X but
+  also Y", "no guessing", or "no wasted motion"; state the affirmative fact.
 - Keep a negation only when it warns about a concrete mistake the reader could
   make.
 - Do not bold more than the few words the reader must see.
@@ -464,6 +508,8 @@ emails, help text. No other style section, skill default, or habit overrides it.
 - Do not depart from the repo's naming, file layout, error style, or imports;
   keep one way to do a task.
 - Do not build what the task does not need (YAGNI).
+- Do not add a dependency for a problem the standard library or an existing
+  dependency solves.
 - Do not add boilerplate nobody asked for.
 - Do not introduce an abstraction the codebase had avoided.
 - Do not patch only the reported path: find every caller of the function
@@ -482,11 +528,14 @@ emails, help text. No other style section, skill default, or habit overrides it.
   pick the edge-case-correct one.
 - Do not cut a real corner silently: mark a deliberate simplification with a
   `note:` comment naming the ceiling and the upgrade path.
-- Write a comment only for a constraint imposed by something outside our
-  control (dependency, platform, protocol), linked when possible; for an
-  accepted scale limit of a simple implementation; for a license; or for a
-  non-obvious reason the code and tests cannot carry, never a workaround in our
-  own code.
+- Write a comment only for the reason the code and tests cannot carry: an
+  outside constraint (dependency, platform, protocol), linked when possible; an
+  ordering or invariant; an accepted scale limit; a deliberate design choice; or
+  a license.
+- State the reason about the code as it is now in one or two lines, present
+  tense; write no comment that restates a line or signature, narrates steps,
+  labels a section, draws a banner, uses caps or emoji, or leaves a vague TODO
+  or a TODO with no tracked task code. Delete a comment the change makes false.
 - Put the product reason behind a threshold or domain rule in the specification.
 - Apply the same rule to docstrings.
 - A project that needs docstrings says so in its own `AGENTS.md`.
@@ -500,10 +549,13 @@ emails, help text. No other style section, skill default, or habit overrides it.
   prevents data loss, accessibility, calibration of real hardware (a clock
   drifts, a sensor reads off), anything explicitly requested, and anything the
   Operating Protocol requires.
-- Do not leave dead code, unused imports, or debug output behind.
+- Do not leave dead code, unused files, exports, imports, dependencies, styles,
+  or debug output behind.
 - Do not copy a block when a shared function would do.
 - Do not dodge types with `as any` / `as unknown as`; use proper types, guards,
   and existing helpers.
+- Do not wrap a typed value in `String()`, `Number()`, or `Boolean()` to dodge a
+  type error; fix the type.
 - Do not introduce non-ASCII in an edit or a new file unless the file already
   uses it and there is a clear reason.
 

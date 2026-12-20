@@ -55,6 +55,10 @@ Reuse and flow:
 
 - Whether the change reuses the tokens and components already in the repository.
 - The flow: the steps the user takes, their order, and what each step asks them to do before they have the information to do it.
+- First run: what the user gets before setup, and how much they enter before the first useful result.
+- Destructive and long-running actions: what confirms, what undoes, what shows progress, and what can be cancelled.
+- Permissions: what each role sees, and whether the same action is enforced on the server.
+- Generated content: whether output is labelled, sourced, and editable or rejectable.
 
 ## Read the HIG
 

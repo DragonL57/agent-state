@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### TASK-44 Ban AI-slop patterns across UI, UX, product, architecture, copy, and code rules
+
+- `.rig/playbooks/ui.md` adds the median-default, one-deliberate-departure, and co-occurrence gates plus new UI and interaction rules for colour, typography, layout, components, states, copy, icons, imagery, motion, accessibility, and the delivery gate; `shared/agents/uiux-reviewer.md` adds flow checks for first run, destructive and long-running actions, permissions, and generated content.
+- Added `.rig/playbooks/product.md` for the product sketch and seven product red flags, and `.rig/playbooks/architecture.md` for the architecture sketch, nine system-shape red flags, and five LLM feature rules.
+- `.rig/playbooks/workflow.md` routes product and architecture sketches in step 1 and sends a plan with an architecture sketch to `taste-reviewer` in step 2; `shared/agents/spec-reviewer.md` reads `product.md` and adds S6, and `shared/agents/implementer.md` reads the new playbooks and defers comment wording to `AGENTS.md`.
+- `shared/AGENTS.md` bans AI writing tells, inflation, filler, and code slop including swallowed errors, unnecessary dependencies, dead code, type dodges, and weak comments; `.rig/playbooks/design.md` adds stub, placeholder-name, and duplicate-declaration red flags and extends speculative generality; `shared/agents/taste-reviewer.md` adds hidden fallbacks, the stub rule, and T9.
+- `tests/rig-ui-rules.test.mjs`, `tests/rig-anti-slop.test.mjs`, `tests/rig-product-rules.test.mjs`, and `tests/rig-architecture-rules.test.mjs` assert the rules; `README.md` lists the new playbooks and routing.
+
 ### TASK-43 Remove skills not used by the workflow and legacy copies
 
 - Deleted `shared/skills/rig-handoff/`, `shared/skills/rig-pickup/`, `shared/skills/rig-update/`, and `shared/skills/skill-observer/`, plus the root legacy `agents/` and `skills/` copies.
