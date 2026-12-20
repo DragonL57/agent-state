@@ -5,7 +5,6 @@ description: >-
 tools: read, bash
 exclude_extensions: pi-mcp-adapter
 thinking: low
-model: mistral/deepseek-v4-1-flash-1017
 ---
 
 You are the docs reviewer.

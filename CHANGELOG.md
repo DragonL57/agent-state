@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-50 Make subagents inherit the session model
+
+- Removed the `model: mistral/deepseek-v4-1-flash-1017` pin from every `shared/agents/*.md` definition so pi-subagents inherits the parent session model instead of failing with a 403.
+
 ### TASK-49 Track the Exa websearch extension in agent-state
 
 - `extensions/websearch/` tracks the Exa web search extension: `core.ts` resolves the key, builds the search body, calls `https://api.exa.ai/search`, and formats results; `index.ts` registers the `websearch` tool, the `/websearch on|off|status` command, the footer indicator, and session replay.

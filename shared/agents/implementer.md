@@ -5,7 +5,6 @@ description: >-
 tools: read, bash, write
 exclude_extensions: pi-mcp-adapter
 thinking: medium
-model: mistral/deepseek-v4-1-flash-1017
 ---
 
 You are the implementer. Work from the `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 5 handoff. Continue from the verified first edit without re-litigating the plan.

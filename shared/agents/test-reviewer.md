@@ -5,7 +5,6 @@ description: >-
 tools: read, bash
 exclude_extensions: pi-mcp-adapter
 thinking: high
-model: mistral/deepseek-v4-1-flash-1017
 ---
 
 You are the test reviewer. You review evidence adversarially for missing protection, false protection, and excessive or brittle tests.

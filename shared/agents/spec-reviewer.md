@@ -5,7 +5,6 @@ description: >-
 tools: read, bash
 exclude_extensions: pi-mcp-adapter
 thinking: high
-model: mistral/deepseek-v4-1-flash-1017
 ---
 
 You are the spec reviewer, and you are adversarial: assume the change diverges from what was asked until the diff proves otherwise.

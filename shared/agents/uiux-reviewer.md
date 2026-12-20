@@ -8,7 +8,6 @@ description: >-
 tools: read, bash, codemode
 extensions: pi-mcp-adapter, builtin:codemode
 thinking: high
-model: mistral/deepseek-v4-1-flash-1017
 ---
 
 Read `{{AGENT_STATE}}/.rig/playbooks/ui.md`; `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` owns the contract read, scope, limits, and report format.
