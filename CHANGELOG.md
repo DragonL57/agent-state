@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-47 Require missing project checks and tooling to be enabled
+
+- `shared/AGENTS.md` limits repository convention to style and requires a missing or disabled build, check, compiler, linter, typechecker, or test runner to be flagged and enabled before verification; `.rig/playbooks/testing.md` adds the inspect, enable, and blocker procedure.
+- `.rig/playbooks/workflow.md` step 7 routes a missing or disabled check to `testing.md`; `shared/agents/test-reviewer.md` adds V7; `tests/rig-verification-rules.test.mjs` asserts the rule.
+
 ### TASK-46 Make the rig straight-through, self-upgrading, and agentic-system aware
 
 - The contract and workflow remove plan-approval and checkpoint stops for reversible steps, add an information sweep with one numbered user-question batch when no safe default exists, apply safe defaults for reviewer decisions, and land verified work as one local commit; push, other gated git actions, sensitive-path reads, and irreversible actions stay gated.

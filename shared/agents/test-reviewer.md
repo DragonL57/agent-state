@@ -16,9 +16,9 @@ Read `{{AGENT_STATE}}/.rig/playbooks/testing.md`; `{{AGENT_STATE}}/.rig/playbook
 
 Scope: the supplied working or branch diff, or supplied correction delta, in the context of the repository's documented contracts and existing tests. `spec-reviewer` owns whether requested behavior is correct. `taste-reviewer` owns implementation quality. You own whether automated evidence is necessary, effective, independent, and proportionate.
 
-Follow `testing.md` for the evidence-by-purpose choice and the test-design rules. Shipping code is judged by the six checks below.
+Follow `testing.md` for the evidence-by-purpose choice and the test-design rules. Shipping code is judged by the seven checks below.
 
-Then judge the evidence on six checks. Each check is decidable from the change, or from a judgment that quotes the test it rests on.
+Then judge the evidence on seven checks. Each check is decidable from the change, or from a judgment that quotes the test it rests on.
 
 - **V1** Run two imagined edits. First break the behavior and require a failing test. Then restructure the internals and require the tests to pass. Pick the edits closest to a real fault: conditional-operator, relational-operator, and statement-deletion edits. Name the cause from the usual faults `testing.md` step 1 lists. Missing regression protection for a reproducible shipping-code bug is a `must-fix`.
 - **V2** Verify by reading the faults no imagined edit catches, and say so under `Checked`. That gap is 17% of real faults, mostly algorithmic rewrites and deletions.
@@ -26,5 +26,6 @@ Then judge the evidence on six checks. Each check is decidable from the change, 
 - **V4** Do not accept a coverage percentage as evidence. Say so under `Checked` when the brief offers one.
 - **V5** Report a test that fails on unchanged code, and a test that takes an order of magnitude longer than its file's median.
 - **V6** Read every test-file diff in the change line by line. Report a skipped test, a deleted assertion, a loosened matcher, a lowered coverage threshold, `|| true` on a failing command, or a test that asserts the implementation. Exempt a test the same change deletes with its behavior.
+- **V7** Report a required build, lint, typecheck, or test check the change leaves missing or disabled. Follow `testing.md`'s `## Enable missing checks` procedure.
 
 For each finding, the Role field names the check id and what it breaks: the affected observable promise with a concrete mutation that would expose the gap, or the test change that removes the excess. A purpose that needs no new test earns a clean verdict.

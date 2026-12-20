@@ -528,6 +528,11 @@ emails, help text. No other style section, skill default, or habit overrides it.
   it.
 - Do not depart from the repo's naming, file layout, error style, or imports;
   keep one way to do a task.
+- Do not let repository convention waive a rule in this contract or a routed
+  playbook; it decides style alone.
+- When a build, check, compiler, linter, typechecker, or test runner the
+  repository documents or the change needs is missing or disabled, flag it
+  and enable it before verification; do not skip the check.
 - Do not build what the task does not need (YAGNI).
 - Do not add a dependency for a problem the standard library or an existing
   dependency solves.

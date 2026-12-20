@@ -2,6 +2,19 @@
 
 Use this playbook to write, change, or review tests, and to choose how to verify a change.
 
+## Enable missing checks
+
+1. **Inspect the repository's tooling.** Read the manifest, config, CI, and
+   project scripts for the build, lint, typecheck, and test checks the change
+   needs.
+2. **Flag and enable a missing or disabled check.** When a check the repository
+   documents or the change needs is missing or disabled, name the gap in the
+   plan and add installing or enabling it to the plan's steps and the `Done when`
+   command before implementation.
+3. **Stop on an unusable environment.** When the environment cannot install or
+   enable the check, report the missing check and the reason; never record a
+   skipped or unavailable required check as passed.
+
 ## Choose the evidence by purpose
 
 Choose verification depth by the decision the artifact must support. Shipping code gets meaningful tests, applicable lint and type checks, and a regression test before the bug fix. Exploration is done when it answers its question; give its behavior the narrowest test or probe that answers it, and apply delivery standards once it is promoted to shipping code.
