@@ -168,6 +168,10 @@ test("every playbook, agent, skill, and prompt is reachable and no orphans remai
 	}
 	assert.ok(planStep.includes("instruction-craft"), "workflow.md step 1 does not name instruction-craft");
 	assert.ok(
+		planStep.includes("agentic-system-design"),
+		"workflow.md step 1 does not name agentic-system-design",
+	);
+	assert.ok(
 		read("shared/AGENTS.md").includes("{{AGENT_STATE}}/.rig/playbooks/prune.md"),
 		"shared/AGENTS.md does not name prune.md",
 	);
@@ -318,13 +322,13 @@ test("workflow headings and README workflow rows share the same order", () => {
 		["## Resume", "Resume"],
 		["1. **Write the plan.**", "1. Plan"],
 		["2. **Review the plan.**", "2. Review the plan"],
-		["3. **Get the user's approval.**", "3. Get the user's approval"],
+		["3. **Resolve blockers and proceed.**", "3. Resolve blockers and proceed"],
 		["4. **Write the invariants as failing tests**", "4. Write the invariants as failing tests"],
 		["5. **Hand off to the implementer**", "5. Hand off to the implementer"],
 		["6. **Review**", "6. Review"],
 		["7. **Verify and stop.**", "7. Verify and stop"],
 		["8. **Hand off the session state**", "8. Hand off the session state"],
-		["9. **Commit once.**", "9. Commit once"],
+		["9. **Learn and commit once.**", "9. Learn and commit once"],
 	];
 	let lastWorkflow = -1;
 	let lastReadme = -1;

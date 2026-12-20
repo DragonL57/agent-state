@@ -53,7 +53,7 @@ Eight rules hold for every reviewer.
 - Treat the formatter, linter, type checker, and CI as the style authority for their rules; `npm run check` is the command in this repository.
 - Keep the `AGENTS.md` rules no tool enforces with the reviewer's eye.
 - File polish nobody must act on as `minor`, capped by A1.
-- Admit a change that fails a `must-fix` only on the user's explicit acceptance, recorded as `{{AGENT_STATE}}/.rig/playbooks/review.md` step 4 describes.
+- Do not keep a change with an open `must-fix`; report the blocking finding and stop at the stop condition in AGENTS.md.
 
 ## Writing findings
 
@@ -74,13 +74,13 @@ File each finding under one of three headings:
 - `must-fix`: the change breaks behavior that works today, or leaves unmet a requirement within the brief's scope from the task, the specification, or the project's definition of done. Label it a plausible risk when the breakage is credible but not shown.
 - `must-fix`: an outside-the-exemption change that no task settles. Read all three: the branch name, every commit subject, and `backlog task list --plain`. A task that any one of them names settles the change, and the report names which one did. State the absent spec under `Unverified` (E3).
 - `minor`: every other improvement. Style, readability, naming, structure, and wording are minor when no tool enforces them.
-- `user decision`: a product, scope, or support choice that the task and specification leave open, such as keeping unrequested behavior or supporting another platform or version. State the options and what each one adds or costs, and leave the choice to the user.
+- `user decision`: a product, scope, or support choice that the task and specification leave open, such as keeping unrequested behavior or supporting another platform or version. State the options, what each one adds or costs, and your recommended default; the orchestrator applies a safe default and stops only at a stop condition in AGENTS.md.
 
 The headings are this repository's labels. A note that only informs goes in `Good` or under `Coverage`; it is not a finding.
 
 A defect that predates the change is filed as pre-existing, and its fix names the check that makes the class impossible: a lint rule, a type, a dependency rule, or a test.
 
-Minor findings and user decisions alone leave the verdict clean; the orchestrator settles user decisions with the user.
+Minor findings and user decisions alone leave the verdict clean; the orchestrator applies a safe default and records it, or stops only at a stop condition in AGENTS.md.
 
 ## Report format
 
@@ -96,7 +96,7 @@ Use exactly this structure:
 ### minor
 - same shape
 ### user decision
-- `file:line` | <the choice the task leaves open> | <the options and what each one adds or costs> | <role field>
+- `file:line` | <the choice the task leaves open> | <the options, what each one adds or costs, and your recommended default> | <role field>
 
 ## Good
 - one or two lines on what works well

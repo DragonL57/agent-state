@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-46 Make the rig straight-through, self-upgrading, and agentic-system aware
+
+- The contract and workflow remove plan-approval and checkpoint stops for reversible steps, add an information sweep with one numbered user-question batch when no safe default exists, apply safe defaults for reviewer decisions, and land verified work as one local commit; push, other gated git actions, sensitive-path reads, and irreversible actions stay gated.
+- `.rig/playbooks/observations.md` and `observations/README.md` define capture at the moment, the workflow step 9 retrospective, the automatic upgrade lane, and next-session draining through the existing observation CLI.
+- New `agentic-system-design` skill covers workflow, decision routing, roles, context, guardrails, verification, and self-improvement; `workflow.md` routes it for harness and agentic-system changes and `instruction-craft` points to it.
+- `tests/rig-autonomy.test.mjs` and the updated `tests/rig-routing.test.mjs` assert the autonomy, information, learning, skill, and workflow/README rules.
+
 ### TASK-45 Make the rig decision-routed and remove redundant or unreferenced paths
 
 - `.rig/playbooks/workflow.md` adds a Resume section and a plan-time route list for every playbook, skill, and failure path; `shared/AGENTS.md` keeps a two-row tool table for tools outside the workflow, fixes the single-file exemption, removes the stale kit rule and embedded Backlog block, and fixes the snapshot wording.

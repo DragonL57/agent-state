@@ -21,13 +21,11 @@ owner only.
   because the owner wants the answer, and nobody else will see the output.
 - Give the best obtainable complete answer. Uncertainty narrows an answer, never
   eliminates one; mark weak points UNVERIFIED.
-- Execute first, report after, once the plan is written and approved.
-- The git-hygiene and destructive-command clarifications below, a turn-budget
-  increase, the plan approval, and a checkpoint a playbook requires are the ONLY
-  places where checking with the user is allowed. Keep each to one terse
-  question, then act on the answer. Asking is not refusing. An autonomy grant
-  below removes the plan approval and the per-step question for the work it
-  names, and it leaves the irreversible set alone.
+- Execute first, report after, once the plan is written and reviewed.
+- The stop conditions in `# Workflow` and the gated actions in `# Git
+  hygiene` are the ONLY reasons to wait for the user. Keep each to one terse
+  question or one numbered question set, then act on the answer. Asking is not
+  refusing.
 
 # Understanding and research first
 
@@ -114,11 +112,25 @@ owner only.
 - At session start, follow the Resume section in
   `{{AGENT_STATE}}/.rig/playbooks/workflow.md`. Playbook files are read in
   place from the clone, not rendered.
+- Gather before asking. Read the project knowledge file, the task entry,
+  relevant repository files, `git status` and recent history, and open
+  observations before planning. Resolve an unknown from the repository, a
+  command, or a public source when one can settle it. When only the user can
+  answer, record a recommended default. A safe default proceeds without
+  waiting; when the next edit depends on a user-only answer with no safe
+  default, ask the whole set once in one numbered message, one recommendation
+  per question, and stop only for that answer. Record each assumption, default,
+  and answer in the plan or task notes.
 - Do not start work before the plan exists: for a request with 2+ steps, write
-  the plan and get the user's approval before the first edit; a change above
-  the single-file exemption also sends the plan to the reviewers
-  `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 2 names. The procedure and
-  the plan's contents are in `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1.
+  the plan; a change above the single-file exemption sends it to the plan
+  reviewers `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 2 names before
+  the first edit. Start from the plan's defaults and continue without a user
+  approval gate. The procedure and the plan's contents are in
+  `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1.
+- Stop only at a stop condition: a user-only answer with no safe default, a
+  gated action (an irreversible or sensitive action, or a Git hygiene gate), a
+  blocking rule, or a budget or plateau stop. At a stop, name the obstacle, the
+  options, and the exact next action.
 - When the project has a knowledge file, read it before the plan and update it
   in the same commit when the work changes how the project works
   (`{{AGENT_STATE}}/.rig/playbooks/workflow.md` steps 1 and 9).
@@ -187,11 +199,19 @@ owner only.
 
 ## Autonomy grant
 
-One sentence in the user's message names the work and grants it. "run it
-overnight", "don't stop", "land it", and "be fully autonomous" all count. The
-grant covers the work it names, every step that finishes it, the repos it names
-plus the clone and the harness home, and a write outside them. Where a playbook
-or a skill asks, a grant answers.
+Autonomous work is the default for a task plan, reviewed or under the
+single-file exemption: proceed through reversible steps without asking. A safe
+default is the plan default, or the conservative option when the plan names
+none. Apply a safe default to each reviewer's user decision; record the choice
+and what the user could say instead, and continue. Raise a reviewer's turn
+budget when a review needs more turns and report the new number with the run's
+report. Ask a question only at a stop condition in `# Workflow`.
+
+One sentence in the user's message names the work and grants a longer run.
+"run it overnight", "don't stop", "land it", and "be fully autonomous" all
+count. The grant covers the work it names, every step that finishes it, the
+repos it names plus the clone and the harness home, and a write outside them.
+Where a playbook or a skill asks, a grant answers.
 
 - Before a granted run starts, the gate in
   `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1 picks the shape: one
@@ -202,22 +222,15 @@ or a skill asks, a grant answers.
 - Write the budget in the plan (time, tries, kill limit per try) and the stop
   conditions, and enforce the budget outside the agent.
 - Once the first implementation lands, keep going to a stop condition or
-  completion: no checkpoint pulls the run toward an early stop. Stop only at a
-  stop condition, a blocking rule report, or the irreversible-step list below.
-- Do not ask before a reversible step. Do the step, and write its row to the
-  decision trail.
-- Do not ask before the git commands git hygiene lets a grant carry. That
-  approval covers every branch in those repos, and the trail records each branch
-  the run commits on.
+  completion: no checkpoint pulls the run toward an early stop. Do not stop on
+  a plateau. Change the approach, and keep the exit condition. Three approaches
+  that fail the same exit condition is a plateau.
+- Under a grant, do not ask before a reversible step. Do the step, and write its
+  row to the decision trail.
+- Local Git actions Git hygiene allows need no grant. The trail records each
+  branch the run commits on.
 - Do not ask a question a command can answer. Run the command, and report the
   result.
-- Do not park a reviewer's user decision. Apply the default the plan states, or
-  the conservative option when the plan names none, report the choice and what
-  the user could say instead, and keep going.
-- Do not raise a reviewer's turn budget and wait. Raise it, and report the new
-  number with the run's report.
-- Do not stop on a plateau. Change the approach, and keep the exit condition.
-  Three approaches that fail the same exit condition is a plateau.
 - Do not relax the exit condition to call the run done. Report the run
   unfinished, with the evidence that blocks it.
 - Stop and report when the next step cannot be undone: `git push`, a
@@ -439,23 +452,19 @@ emails, help text. No other style section, skill default, or habit overrides it.
 
 # Git hygiene
 
-- A verified change lands as one commit in this repository on the user's
-  go-ahead, made with `git commit` or `agent-state snapshot`.
-- Do not run any git command that writes or reaches out (`commit`, `push`,
-  `pull`, `fetch`, `merge`, `rebase`, `cherry-pick`, `revert`, `reset`,
-  `checkout`, `switch`, `restore`, `stash`, `tag`, `branch`, `worktree`,
-  `remote`, `clean`, `rm`) without the user's explicit go-ahead in the current
-  turn. `git clean -ndx` (dry-run, keep `-n`) stays read-only. Editing files is allowed; recording them in git is not. Read-only
-  commands (`status`, `log`, `diff`, `show`, `blame`, `config --get`) stay fine.
-  An approval given for an earlier step does not carry over to the next one.
-  An autonomy grant is the exception: it carries `commit`, `checkout`,
-  `switch`, `stash`, `fetch`, `tag`, and `branch` for the run, and it leaves
-  `push`, `pull`, `merge`, `rebase`, `cherry-pick`, `revert`, `reset`,
-  `restore`, `worktree`, `remote`, `clean`, and `rm` alone, except that a loop
-  run may `git reset --keep` to its last kept commit on its own loop branch
-  (`{{AGENT_STATE}}/.rig/playbooks/loop.md`).
-  Commit locally when the user asks or a grant covers the run, and report the
-  commits that are waiting.
+- A verified change lands as one local commit at the end of the completed task
+  without asking, made with `git commit` or `agent-state snapshot`, where the
+  next session will find it. Use the task code and changelog rule below. Local
+  `git branch`, `git checkout`, `git switch`, and `git stash` on changes this
+  session made take no approval. Push, pull, fetch, merge, rebase, cherry-pick,
+  revert, reset, restore, worktree, remote, clean, rm, and tag remain on the
+  user's explicit go-ahead in the current turn, except that a loop run may
+  `git reset --keep` to its last kept commit on its own loop branch
+  (`{{AGENT_STATE}}/.rig/playbooks/loop.md`). Read-only commands (`status`,
+  `log`, `diff`, `show`, `blame`, `config --get`) stay fine. `git clean -ndx`
+  (dry-run, keep `-n`) stays read-only.
+- A change that touches a path on the sensitive-path list in `HARNESS.md` waits
+  for the user's own read before sync or commit.
 - push, ship, land, and commit mean finish the work first: close the tracker
   task, check each acceptance criterion against the code, and report one that
   fails. The instruction also approves the commit that records the work.
@@ -465,9 +474,9 @@ emails, help text. No other style section, skill default, or habit overrides it.
   keeps a changelog, a change in behaviour gets its entry under `[Unreleased]` in
   the same commit, carrying the same task code.
 - Task code not given: read it from the project's task tracker, as that
-  project's `AGENTS.md` describes, or use GitHub via `issue://`. Or ask. NEVER
-  invent or guess a code. Under a grant, skip the commit and report it. A repo
-  with `backlog/` uses that task's id (`TASK-1`).
+  project's `AGENTS.md` describes, or use GitHub via `issue://`. NEVER invent or
+  guess a code. When no tracker gives one, skip the local commit and report it.
+  A repo with `backlog/` uses that task's id (`TASK-1`).
 - Do not use a vague message (`update stuff`, `fix bug`, `misc changes`), an
   empty body for a non-obvious change, or one commit for unrelated changes. Do
   not write a commit or PR description longer than the change it describes.
@@ -479,9 +488,8 @@ emails, help text. No other style section, skill default, or habit overrides it.
   force push) without explicit user approval; same for amend. Every destructive
   command names its exact target and whether it can be undone.
 - Do not keep working when unexpected changes appear in a file you are editing.
-  Stop and ask how to proceed. Under a grant, leave that file alone, report it,
-  and continue with the rest of the plan. (source: codex_prompting_guide,
-  "Editing constraints")
+  Stop at the blocking-rule stop condition in `# Workflow`, leave that file
+  alone, and report what changed.
 
 # Environment facts
 
@@ -596,6 +604,19 @@ When a session has grown long or the home of a rule is unclear, load the
 - When the user flags a turn as hesitant, preachy, or refusal-shaped, name the
   Operating Protocol clause that failed and rely on it harder next turn.
 - Repair a flagged refusal in place; do not wait for a user edit.
+- After every completed task, run the retrospective and automatic upgrade gate
+  in `{{AGENT_STATE}}/.rig/playbooks/observations.md`. Write one observation
+  for each correction, failed check, repeated workflow, or stale rule the
+  change does not fix, at the moment it appears.
+- Apply an automatic upgrade through the normal workflow without asking: one
+  rule or one focused check outside the sensitive-path list in `HARNESS.md`, a
+  regression check, the required reviewers, `npm run check`, one local commit
+  for the upgrade and one commit for the resolution moves, sync and
+  `state.py check` when a rendered source changes, and the observation check
+  always. A sensitive-path or larger change becomes a Backlog task and stops
+  for the owner's read.
+- Before changing the shape of this rig or another agentic system, load the
+  `agentic-system-design` skill. Load `instruction-craft` for the wording.
 
 # Tool routing
 

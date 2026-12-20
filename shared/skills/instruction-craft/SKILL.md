@@ -7,6 +7,8 @@ description: Write a prompt, instruction, context file, or skill that a model ca
 
 Three jobs: the sentence, the session, the placement.
 
+When the problem is the shape of an agentic system rather than the sentence, load the `agentic-system-design` skill first and return here for the wording or skill layout.
+
 ## 1. The sentence
 
 ### Write the constraint, not the prescription

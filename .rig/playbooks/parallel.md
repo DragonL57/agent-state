@@ -79,7 +79,7 @@ Rules for the shared checkout:
 
 When a slice must merge as its own branch, or must start without the tree's uncommitted work, run it in a worktree. `Agent` takes `isolation: "worktree"` per call: ask for it on that slice and leave the others in the planning tree. Creating a worktree and merging its branch are git commands the user approves first.
 
-The worktree starts from the default branch, with none of the planning tree's uncommitted work. Before spawning, the orchestrator commits workflow step 4's failing tests, which needs the user's approval.
+The worktree starts from the default branch, with none of the planning tree's uncommitted work. Before spawning, the orchestrator commits workflow step 4's failing tests automatically; no user approval is needed for that local commit.
 
 Integrate a worktree slice by its branch, never by `git status`. Read `git diff <its base> <its branch> -- <its files>`, and merge it after the slice's check passes and the user approves the merge.
 
