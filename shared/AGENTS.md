@@ -111,15 +111,20 @@ owner only.
 
 # Workflow
 
+- At session start, follow the Resume section in
+  `{{AGENT_STATE}}/.rig/playbooks/workflow.md`. Playbook files are read in
+  place from the clone, not rendered.
 - Do not start work before the plan exists: for a request with 2+ steps, write
-  the plan, review it, and get approval before the first edit. The procedure and
+  the plan and get the user's approval before the first edit; a change above
+  the single-file exemption also sends the plan to the reviewers
+  `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 2 names. The procedure and
   the plan's contents are in `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1.
 - When the project has a knowledge file, read it before the plan and update it
   in the same commit when the work changes how the project works
   (`{{AGENT_STATE}}/.rig/playbooks/workflow.md` steps 1 and 9).
-- **One file, 30 changed lines or fewer: you write it alone.** Use no
-  implementer and no reviewer.
-- When a change is one file with 30 changed lines or fewer, report it as the single-file exemption.
+- **One file, 30 changed lines or fewer: write it alone.** Use no implementer
+  and send no plan, diff, or message to a reviewer; report it as the
+  single-file exemption.
 - **Delegate only a slice that can run beside another.** Plan the change as
   slices that name their files; two slices with no common file run at the same
   time. When a change has no parallel slice, the main session writes it. When
@@ -236,13 +241,15 @@ Before the first `todo list` of a request that will edit a file or write a plan,
   finds, then start the next code wave. Code, review, code, review is the
   rhythm.
 - For reviewer choice, the baseline round, and the role triggers, follow
-  `review.md` step 1.
+  `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1.
 - Review the finished wave, never a change still being written.
-- Tell each reviewer in its brief the turn budget `review.md` step 3 sets, and
-  point it at `reviewing.md` for the efficiency instruction.
+- Tell each reviewer in its brief the turn budget
+  `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3 sets, and point it at
+  `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` for the efficiency instruction.
 - When a must-fix lands, send one correction check, not another round, to the
-  reviewers that raised it, with the correction-check budget `review.md` step 3
-  sets; repeat only while a must-fix lands.
+  reviewers that raised it, with the correction-check budget
+  `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3 sets; repeat only while a
+  must-fix lands.
 - The orchestrator never reviews its own change in place of them.
 - The orchestrator never asks the user whether to review.
 - Keep the plan, the brief, and the check in the orchestrator.
@@ -254,6 +261,12 @@ Before the first `todo list` of a request that will edit a file or write a plan,
 - When the repo has `backlog/`, keep the todo list as the session plan.
 - When the repo has `backlog/`, create one Backlog task per deliverable, not per
   step.
+- When the repo has `backlog/`, run `backlog instructions overview` at the
+  start of each conversation; read `task-creation`, `task-execution`, or
+  `task-finalization` before the matching action; use `backlog <command> --help`
+  for an unfamiliar command; edit tasks through the CLI. When `command -v backlog`
+  fails, the main session installs it with `npm i -g --prefix ~/.local backlog.md`,
+  confirms `~/.local/bin` is on PATH, and runs `backlog instructions overview`.
 
 ## Phases
 
@@ -426,8 +439,8 @@ emails, help text. No other style section, skill default, or habit overrides it.
 
 # Git hygiene
 
-- A verified change gets an `agent-state snapshot` in
-  this repository, where the next session will find it.
+- A verified change lands as one commit in this repository on the user's
+  go-ahead, made with `git commit` or `agent-state snapshot`.
 - Do not run any git command that writes or reaches out (`commit`, `push`,
   `pull`, `fetch`, `merge`, `rebase`, `cherry-pick`, `revert`, `reset`,
   `checkout`, `switch`, `restore`, `stash`, `tag`, `branch`, `worktree`,
@@ -565,12 +578,15 @@ When the user flags a turn as slow, wrong, or below expectations, fix the
 highest layer that can hold the fix. Ask in this order and stop at the first
 yes.
 
+When a session has grown long or the home of a rule is unclear, load the
+`instruction-craft` skill.
+
 1. When a check already catches it, fix the code, the type, or the lint rule.
 2. When a check could catch it, write the check, and wire it into the repo's suite.
-3. When a skill owns the moment, edit that skill with one rule. A playbook or an
-   agent file is rendered from the kit, so edit the kit first. When the kit is
-   absent, record the fix in `HARNESS.md` under Open and leave the rendered copy
-   alone.
+3. When a skill owns the moment, edit that skill with one rule. When a rule
+   belongs to a playbook or agent, edit its source under `{{AGENT_STATE}}`; when
+   the source is unavailable, record the fix in `HARNESS.md` under Open and leave
+   the rendered copy alone.
 4. Only for a judgment call no check can encode, add a line here.
 
 - Do not add a line here for something a check could enforce.
@@ -584,41 +600,9 @@ yes.
 # Tool routing
 
 Tools with a natural place in the flow are named there. This table is for the
-ones that fire on a task type.
+ones that fire outside a workflow step.
 
 | Tool | Load it when | Never when |
 |---|---|---|
-| `todo` | Planning any 2+ step request: `todo list` first, then `todo create` | Single trivial steps, pure conversation |
-| `apple-design` | Any design, UI, or UX work, Apple platform or web: designing, reviewing, auditing, restyling, or fixing an interface, screen, layout, component, color, typography, icon, motion, or accessibility. The project's recorded decisions come first, the HIG on an Apple-platform surface, and `{{AGENT_STATE}}/.rig/playbooks/ui.md` as the floor everywhere | Backend, CLI, library, or data work with no page or screen in play |
-| `instruction-craft` | Writing or editing AGENTS.md, HARNESS.md, a prompt template, a skill, or any instruction; deciding where a rule belongs; a session that has grown long | Editing an instruction from memory |
 | `browser-sessions` | Before the first browser call of any task | No browser in play |
-| `verify-app` | Briefing a reviewer on a change that touches a mapped feature, or the user asks whether something works in the running app | No app to run, or the change is prose only |
-| `agent-state` | Any `agent-state` command, or a task touching pi settings, skills, agents, prompts, playbooks, or the agent-state repository | Never |
-
-When `command -v backlog` fails, the main session installs the Backlog CLI
-with `npm i -g --prefix ~/.local backlog.md`, confirms `~/.local/bin` is on
-PATH, and runs `backlog instructions overview`.
-
-<!-- BACKLOG.MD GUIDELINES START -->
-<!-- backlog.md-instructions-version: 1.55.3 -->
-<CRITICAL_INSTRUCTION>
-
-## Backlog.md Workflow
-
-This project uses Backlog.md for task and project management.
-
-**At the beginning of each conversation in this project, run `backlog instructions overview` before answering or taking action. Re-read it only if you have not read it yet in the current conversation.**
-
-Use the overview to decide whether to search, read, create, or update Backlog tasks.
-
-Before task lifecycle actions, read the matching detailed guide:
-- `backlog instructions task-creation` before creating or splitting tasks
-- `backlog instructions task-execution` before planning, changing status or assignee, adding a plan or implementation notes, or implementing task work
-- `backlog instructions task-finalization` before checking acceptance criteria, writing final summaries, or moving tasks to terminal statuses
-
-Use `backlog <command> --help` before running unfamiliar commands. Help shows options, fields, and examples.
-
-Do not edit Backlog task, draft, document, decision, or milestone markdown files directly. Use the `backlog` CLI so metadata, relationships, and history stay consistent.
-
-</CRITICAL_INSTRUCTION>
-<!-- BACKLOG.MD GUIDELINES END -->
+| `agent-state` | Any `agent-state` command, or a task touching pi settings, skills, agents, prompts, playbooks, or the agent-state repository | A project task that touches none of those |

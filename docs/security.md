@@ -1,5 +1,7 @@
 # Security
 
+This document owns host-only paths, literal-secret checks, and the task-code check; command boundaries are in `docs/design.md`.
+
 ## Goals
 
 agent-state reduces accidental publication of credentials and runtime data while making configuration commits reviewable.
@@ -37,7 +39,7 @@ Never commit these root names (`HOST_ONLY` in `tools/state.py`):
 
 The match is case-insensitive at the repository root. A directory entry also matches its bare path and its prefix, so a symlink at `observations/local` is refused. A file entry also matches copies beside it such as `settings.json.bak` and `settings.json.bak.20261119144853`. A template suffix `.example`, `.sample`, or `.template` stays trackable, so `.env.example` and `settings.json.example` can be committed.
 
-`snapshot` refuses tracked host-only paths in the index or `HEAD`, unstages any host-only path that enters the staged set, and leaves the index unchanged on a refusal before staging. `push` repeats the tracked host-only check against the index and `HEAD` before uploading. `observe.py check` reports an `observations/local/` path that Git tracks or `HEAD` carries; `npm run check` and CI run it. A plain `git push` that skips the check still publishes before CI sees it.
+`snapshot` refuses tracked host-only paths in the index or `HEAD`, unstages any host-only path that enters the staged set, and leaves the index unchanged on a refusal before staging. A tracked-path refusal reports the offending paths as `Tracked host-only files: ...`. When the staged diff is empty, `snapshot` prints `Nothing to commit.`; otherwise it commits locally with the given message, or `chore: update agent state` when the message is empty. `push` repeats the tracked host-only check against the index and `HEAD` before uploading. `observe.py check` reports an `observations/local/` path that Git tracks or `HEAD` carries; `npm run check` and CI run it. A plain `git push` that skips the check still publishes before CI sees it.
 
 ## Literal secret check
 

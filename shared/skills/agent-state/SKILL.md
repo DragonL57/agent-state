@@ -9,7 +9,7 @@ One repository, `DragonL57/agent-state`, checked out on every machine and render
 
 ## The two halves
 
-- **Shared and tracked.** `shared/` (`AGENTS.md`, `agents/`, `prompts/`, `skills/`) and `hosts/pi/` (`AGENTS.append.md`, `settings.json`) are the render sources. `HARNESS.md` is sourced at the clone root and rendered beside the contract; `.rig/playbooks/` stay in the clone and are read from there. Everything here is maintained for pi only.
+- **Shared and tracked.** `shared/` (`AGENTS.md`, `agents/`, `prompts/`, `skills/`) and `hosts/pi/` (`AGENTS.append.md`, `settings.json`) are the render sources. `HARNESS.md` is sourced at the clone root and rendered beside the contract; `{{AGENT_STATE}}/.rig/playbooks/` stay in the clone and are read from there. Everything here is maintained for pi only.
 - **Host-only, never tracked.** Credentials and runtime state: `auth.json`, `trust.json`, `models-store.json`, `.env`, sessions, package caches, and the home's own `settings.json`. `tools/state.py` refuses to stage any of them, and `.gitignore` hides most from `git status`. The tracked `hosts/pi/settings.json` is the portable subset merged into the home's file; keep credentials out of it, since the repository is public.
 
 ## Daily workflow

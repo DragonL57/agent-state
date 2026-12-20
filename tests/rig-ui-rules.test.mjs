@@ -12,7 +12,7 @@ const frontmatter = (text) => {
 	return parts[1];
 };
 
-test("the kit ships the general interface rules", () => {
+test("the rig ships the general interface rules", () => {
 	const rules = flat(read(".rig/playbooks/ui.md"));
 	const steps = [
 		"1. The project's recorded decisions",

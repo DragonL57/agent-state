@@ -1,6 +1,6 @@
 # Loop
 
-Use this shape for work one command scores. It runs short tries instead of one long pass. Pick it at `workflow.md` step 1 when both gate questions answer yes: a check can fail, and one command prints the number that check improves.
+Use this shape for work one command scores. It runs short tries instead of one long pass. Pick it at `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1 when both gate questions answer yes: a check can fail, and one command prints the number that check improves.
 
 ## Write the plan
 
@@ -45,6 +45,6 @@ Do not pause to ask whether to continue. Re-read the may-change files, combine t
 ## After the loop
 
 1. Run the repo's checks on the best kept commit: the loop scored one number. Report each clause of `Done when` met or not met, and end with one line naming what the checks did not cover.
-2. Review the loop branch once, with the roles `review.md` step 1 names.
+2. Review the loop branch once, with the roles `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 names.
 3. Report the baseline and best numbers with the best commit, the counts of kept, discarded, and crashed tries, the changes that helped most with their numbers, and `git diff --stat <start> <branch>`. The trail and the diff are the record.
 4. Merge nothing and push nothing: the user reviews and merges.

@@ -1,12 +1,12 @@
 # Parallel agents
 
-Read this after `.rig/playbooks/workflow.md` steps 1 and 5, when the plan splits into slices that touch no shared file.
+Read this after `{{AGENT_STATE}}/.rig/playbooks/workflow.md` steps 1 and 5, when the plan splits into slices that touch no shared file.
 
 For a small or short-lived project, give it one implementer at a time. Run agents in parallel only when the time they save is longer than the time they cost to set up and merge.
 
 ## The plan that makes parallel work
 
-Example shape for the three passes in `workflow.md` step 1:
+Example shape for the three passes in `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1:
 
 ```text
 Files
@@ -29,7 +29,7 @@ Slices: F, C; A, B after F.
 ## Five at a time, then review
 
 A wave is one group of up to five ready slices: put their `Agent` calls in one
-message, wait for the wave to land, review it under `.rig/playbooks/review.md`,
+message, wait for the wave to land, review it under `{{AGENT_STATE}}/.rig/playbooks/review.md`,
 fix what the review finds, then spawn the next wave. The five-subagent ceiling
 and the code/review rhythm are in `AGENTS.md`.
 
@@ -87,4 +87,4 @@ Integrate a worktree slice by its branch, never by `git status`. Read `git diff 
 
 Before integrating, check work no slice covers for a constant that disagrees across two slices, documentation describing deleted behavior, or a stub that stops the feature working end to end.
 
-Hand any leftover work to an `implementer` and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. Run one integration pass under `.rig/playbooks/review.md`.
+Hand any leftover work to an `implementer` and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. Run one integration pass under `{{AGENT_STATE}}/.rig/playbooks/review.md`.

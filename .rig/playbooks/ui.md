@@ -1,6 +1,6 @@
 # UI
 
-The general interface rules. They apply to every product and every style; the project's token file, component library, and style guide hold its actual colours, fonts, spacing, and components. Read this before writing or editing a screen, component, page, or interface copy.
+The general interface rules. They apply to every product and every style; the project's token file, component library, and style guide hold its actual colours, fonts, spacing, and components. Read this before writing or editing a screen, component, page, or interface copy. Load the `apple-design` skill when the surface is an Apple-platform surface.
 
 ## Where a rule comes from
 

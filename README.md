@@ -36,7 +36,7 @@ The contract is the entry point for every session. The contract and agent defini
 
 Backlog owns the work item. Task notes and the final summary carry session state between agents. The observation store holds lessons that outlive one session; `brief` reports a review due at 10 open entries or when the oldest entry is 14 days old, and `.rig/playbooks/observations.md` gives the review procedure.
 
-Playbooks stay in the clone. Rendered contracts, agents, prompts, and skills reach them through `{{AGENT_STATE}}`, which resolves to the clone root. Only the pi-facing files are written into `~/.pi/agent`.
+Playbooks stay in the clone and are read in place. Rendered contracts, agents, prompts, and skills reach them through `{{AGENT_STATE}}`, which resolves to the clone root; playbooks carry the same token for paths in the clone. Only the pi-facing files are written into `~/.pi/agent`. `docs/rendering.md` owns rendering details.
 
 ## The rig workflow
 
@@ -44,13 +44,16 @@ The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a 
 
 | Step | What you do | What it produces |
 | --- | --- | --- |
-| 1. Resume | Run `backlog instructions overview`, read the open Backlog task, including the last session's handoff notes in its notes and final summary, and run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief`. Verify the state with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks they name. | Current state, gates to watch, a review-due flag, and the first action. |
-| 2. Plan | Reuse or create a Backlog task. Write the plan before editing: files, slices, checks, exit condition, defaults, and out of scope; add acceptance criteria. Review the plan with `spec-reviewer`; send a product choice or a plan carrying an architecture sketch to `taste-reviewer`, and any plan that touches what the user sees or operates to `uiux-reviewer`. Get the user's approval. | A Backlog task with a plan and acceptance criteria, plus reviewed slices and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
-| 3. Build | For shipping code, write the invariants as failing tests and watch them fail. The main session writes changes with no parallel slice; delegate disjoint file slices to `implementer`. | Failing tests first, then the change and its tests per slice. |
-| 4. Review | After each code wave lands, run one round of the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `review.md` step 1 adds for the diff. At most five subagents run at once, and each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
-| 5. Verify | Read the diff and run the repository's checks. Report the real output, including any failure. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
-| 6. Record | Run `observe.py brief`; write one observation when the session produced a correction or repeated workflow that the change does not fix; commit once with the Backlog task code, or use `agent-state snapshot`, on the user's go-ahead. Update the task notes, the project knowledge file when the work changed how the project works, and the final summary. | A commit, a task record, and either one observation or `observations: none`. |
-| 7. Hand off | Write the session handoff into the task notes and final summary. | Task notes the next session can resume from. |
+| Resume | At session start, when the repository has `backlog/`, run `backlog instructions overview` and read the open Backlog task, including the last session's handoff notes in its notes and final summary. Run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief` and verify the state with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks they name. | Current state, gates to watch, a review-due flag, and the first action. |
+| 1. Plan | Reuse or create a Backlog task. Write the plan before the first edit: files, slices, checks, exit condition, defaults, and out of scope; add acceptance criteria, and route the task to the playbooks and skills workflow step 1 names. | A Backlog task with a plan and acceptance criteria, plus routed sketches and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
+| 2. Review the plan | Send the plan to `spec-reviewer` when the change is above the single-file exemption; send an architecture sketch or a user-visible code-shape choice to `taste-reviewer`, and anything the user sees or operates to `uiux-reviewer`. Fix valid findings and report what you rejected and why. | Review reports and a plan ready for approval. |
+| 3. Get the user's approval | Build nothing before the user approves the reviewed plan. An autonomy grant covers this approval. | Approval to build. |
+| 4. Write the invariants as failing tests | For shipping code, write the invariants as failing tests and watch them fail. | Failing tests that prove the approach before the change. |
+| 5. Hand off to the implementer | For a delegated change, give the implementer the approved plan, the file map, rejected approaches and why, the landed first edit with its verification, and the remaining steps with their checks. Delegate disjoint file slices in parallel; the main session writes a change with no parallel slice. | The change and its tests per slice. |
+| 6. Review | After each code wave lands, run one review round on its whole landed diff with the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `.rig/playbooks/review.md` step 1 adds for the diff. At most five subagents run at once, and each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
+| 7. Verify and stop | Read the diff, run proportionate checks, and report the real output, including any failure. Mark each `Done when` clause met or not met, record what the checks did not cover, and stop once current criteria and checks pass. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
+| 8. Hand off the session state | Write the session handoff into the task notes: the plan, acceptance criteria, verification evidence, and final summary. | Task notes the next session can resume from. |
+| 9. Commit once | Run `observe.py brief`, write one observation when the session produced a correction or repeated workflow the change does not fix, or report `observations: none`, update the task notes and project knowledge file when the work changed how the project works, and make one commit on the user's go-ahead, made with `git commit` or `agent-state snapshot`. | A commit, a task record, and either one observation or `observations: none`. |
 
 ## Backing up and restoring with agent-state
 
@@ -70,18 +73,9 @@ pi's home is `~/.pi/agent`. `AGENT_PI_HOME` overrides the home the manager rende
 
 ### What sync renders
 
-`sync` writes these files into the pi home:
+`sync` renders the contract, `HARNESS.md`, agents, prompts, and skills into the pi home, and merges the tracked settings subset. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No shared file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings merge, drift coverage, and troubleshooting.
 
-- `AGENTS.md`: `shared/AGENTS.md` with `hosts/pi/AGENTS.append.md` appended.
-- `HARNESS.md`: copied from the clone beside the contract. A copy left in the home is removed when the clone no longer has `HARNESS.md`.
-- `agents/*.md`: `shared/agents/*.md` copied with the clone path resolved.
-- `prompts/*.md`: `shared/prompts/*.md` copied with the clone path resolved.
-- `skills/*`: each directory under `shared/skills/` copied recursively; `.md`, `.sh`, and `.py` files inside get the clone path resolved.
-- `settings.json`: the tracked subset in `hosts/pi/settings.json` merged into `~/.pi/agent/settings.json`. The render owns the keys the subset names; `packages` and `extensions` are additive, so existing home entries stay and missing tracked entries are appended. Keys the subset omits stay host-local, including the provider and model choices pi writes. A malformed or non-object settings file is refused with one line.
-
-Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No shared file may hard-code a home path.
-
-Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`) or a key the tracked settings subset owns; the next render overwrites it. Edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone, then run `sync`. `.rig/playbooks/` and `tools/` stay in the clone.
+Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`) or a key the tracked settings subset owns; edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
 
 ### Commands
 
@@ -89,21 +83,9 @@ pi exposes the manager as `/agent-state <verb>` through the `extensions/pi-state
 
 `/agent-state configure [clone-url]` is the extension's setup verb: it connects `origin` when the clone has none, then renders the pi home and reloads pi; a clone that already has `origin` reports that and stops without rendering. A fork URL replaces the default remote.
 
-| Verb | What it does |
-| --- | --- |
-| `pull` | Refuses a dirty tree, fast-forwards, and re-renders the pi home. |
-| `status` | Shows tree changes, commits behind or ahead of origin, and drifted pi files. |
-| `snapshot [message]` | Stages files, refuses host-only files and literal secrets, and commits locally. |
-| `push` | Uploads existing commits. It never commits. |
-| `sync` | Re-renders the pi home from the clone. It never touches Git. |
-| `check` | Prints nothing when clean, or one line per finding. It exits 1 on drift or a checkout behind origin, and exits 0 outside a checkout so it never blocks a session. |
-| `hosts` | Prints the state path, `hosts: pi`, the pi home, and origin. |
+`pull`, `status`, `snapshot`, `push`, `sync`, `check`, and `hosts` are defined in `docs/design.md`; `docs/security.md` covers host-only paths, secret checks, and task-code checks.
 
-`status` and `check` compare `AGENTS.md`, `HARNESS.md`, and the tracked `settings.json` keys. The Open section of `HARNESS.md` records that `agents/`, `prompts/`, and `skills/` are not compared yet.
-
-No verb both records and publishes. Run `pull` before work on a machine that may be behind; it fast-forwards the clone and re-renders the pi home. `snapshot` records locally and `push` publishes, so a change can be reviewed before it leaves the machine. `snapshot` refuses host-only files and literal secrets. It also requires a Backlog task code when a change touches a non-prose file outside `backlog/`, in a repository that has `backlog/` and at least one commit. The commit message starts with the code of the Backlog task the change serves.
-
-The `agent-state` skill documents the manager. `shared/skills/agent-state/SKILL.md`, `docs/design.md`, and `docs/rendering.md` hold the details.
+The `agent-state` skill documents the manager. `shared/skills/agent-state/SKILL.md`, `docs/design.md`, `docs/rendering.md`, and `docs/security.md` hold the details.
 
 ## pi setup
 
@@ -190,7 +172,7 @@ The npm package is `agent-state` (MIT), and its `pi` manifest points at `./exten
 
 ## Secrets
 
-Host-local credentials stay out of the tree. `auth.json`, `trust.json`, `models-store.json`, `.env.keys`, sessions, and caches are refused at snapshot time. A tracked JSON file must use references (`$VAR`, `!command`) for provider keys, never literals; the manager refuses a literal. The tracked `hosts/pi/settings.json` is the portable subset, so keep credentials out of it. Keep `.env` host-only. Track a template such as `.env.example` instead, with no real values in it.
+Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `hosts/pi/settings.json` portable and track a template such as `.env.example` with no real values.
 
 ## Who this repository is for
 

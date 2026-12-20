@@ -1,5 +1,9 @@
 # Rendering: the pi home
 
+This document owns the render map, token rewrite, settings merge, drift coverage, clone guard, hermetic tests, and troubleshooting. Command boundaries are in `docs/design.md`; safety checks are in `docs/security.md`.
+
+Playbooks under `.rig/playbooks/` are read in place and are not rendered; `{{AGENT_STATE}}` in them names the clone root. Never edit a rendered file in the home; edit sources in the clone and run sync.
+
 The clone renders one pi home, `~/.pi/agent` by default. Run these commands from the clone after changing `shared/`, `hosts/pi/`, `HARNESS.md`, or the manager.
 
 ```bash
@@ -38,6 +42,7 @@ A missing source is skipped and does not count. `sync` prints `Rendered N files 
 Relative paths in a rendered file resolve in the home for the files rendered there (`HARNESS.md`, `skills/<name>/`). `decisions/` lives in the clone at `{{AGENT_STATE}}/decisions/`.
 
 The clone root is `AGENT_STATE_DIR` when set, otherwise the parent of `tools/state.py` for the manager. The pi extension resolves `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`. The pi home is `AGENT_PI_HOME` when set, otherwise `~/.pi/agent`. Both paths are resolved, so `~`, `..`, and symlinks are followed.
+The manager requires the clone root to be a Git worktree containing `tools/state.py` or `shared/`; otherwise it asks for `AGENT_STATE_DIR` or a clone from the default remote.
 
 ## Settings merge
 

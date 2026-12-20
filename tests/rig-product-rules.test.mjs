@@ -39,32 +39,48 @@ test("the product rules gate scope and AI features", () => {
 	}
 
 	const workflow = read(".rig/playbooks/workflow.md");
-	const planStep = lineStarting(workflow, "1. **Write the plan.**");
+	const planStart = workflow.indexOf("1. **Write the plan.**");
+	const planEnd = workflow.indexOf("2. **Review the plan.**");
+	assert.ok(planStart !== -1 && planEnd > planStart, "workflow step 1 is missing");
+	const planStep = workflow.slice(planStart, planEnd);
 	assert.ok(
 		planStep.includes(
-			"the product sketch from `.rig/playbooks/product.md` when the task changes product scope, a user flow, or adds or changes an AI feature;",
+			"product scope, a user flow, or a new or changed AI feature: `{{AGENT_STATE}}/.rig/playbooks/product.md`;",
 		),
 		"step 1 does not route the product sketch with its exact condition",
 	);
 	assert.ok(
 		planStep.includes(
-			"the architecture sketch from `.rig/playbooks/architecture.md` when it adds or changes a module, service, dependency, persistent store, cross-module contract, or LLM feature;",
+			"a new or changed module, service, dependency, persistent store, cross-module contract, or LLM feature: `{{AGENT_STATE}}/.rig/playbooks/architecture.md`;",
 		),
 		"step 1 does not route the architecture sketch with its exact condition",
 	);
 	const reviewStep = lineStarting(workflow, "2. **Review the plan.**");
 	assert.ok(
 		reviewStep.includes(
-			"`taste-reviewer` when the shape is a product choice the user will see or the plan carries an architecture sketch",
+			"Send it to `taste-reviewer` when the plan carries an architecture sketch or a code-shape choice the user will see.",
 		),
-		"step 2 does not send an architecture sketch to taste-reviewer",
+		"step 2 does not send an architecture sketch or a code-shape choice to taste-reviewer",
 	);
 	assert.ok(
-		lineStarting(read("README.md"), "| 2. Plan |")?.includes(
-			"Review the plan with `spec-reviewer`; send a product choice or a plan carrying an architecture sketch to `taste-reviewer`, and any plan that touches what the user sees or operates to `uiux-reviewer`.",
+		reviewStep.includes(
+			"Send the plan to `spec-reviewer` before any code exists, except for a single-file change under the exemption.",
 		),
-		"README step 2 does not route taste-reviewer and uiux-reviewer",
+		"step 2 does not send the plan to spec-reviewer above the single-file exemption",
 	);
+	const readmeReviewRow = lineStarting(read("README.md"), "| 2. Review the plan |");
+	assert.ok(readmeReviewRow, "README row 2 is missing");
+	for (const fragment of [
+		"spec-reviewer",
+		"above the single-file exemption",
+		"architecture sketch",
+		"user-visible code-shape choice",
+		"taste-reviewer",
+		"uiux-reviewer",
+		"the user sees or operates",
+	]) {
+		assert.ok(readmeReviewRow.includes(fragment), `README step 2 is missing: ${fragment}`);
+	}
 
 	const specReviewer = read("shared/agents/spec-reviewer.md");
 	const readLine = lineStarting(specReviewer, "Read ");

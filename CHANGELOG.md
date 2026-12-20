@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-45 Make the rig decision-routed and remove redundant or unreferenced paths
+
+- `.rig/playbooks/workflow.md` adds a Resume section and a plan-time route list for every playbook, skill, and failure path; `shared/AGENTS.md` keeps a two-row tool table for tools outside the workflow, fixes the single-file exemption, removes the stale kit rule and embedded Backlog block, and fixes the snapshot wording.
+- Reviewers read the harness and repository-root contracts through `reviewing.md`; `review.md` routes `verify-app`; `implementer.md` reads the playbooks the plan routes; product sketches go to `spec-reviewer`.
+- `observations.md` includes playbook lines in its fix order; `shared/skills/agent-state/SKILL.md` uses token paths; `grilling` formats rounds without emoji; `docs/design.md`, `docs/rendering.md`, `docs/security.md`, and `README.md` keep one authoritative home for rendering, security, commands, and workflow.
+- `tests/rig-routing.test.mjs` and the existing rig tests assert path resolution, reachability, routing, workflow order, and docs authority.
+
 ### TASK-44 Ban AI-slop patterns across UI, UX, product, architecture, copy, and code rules
 
 - `.rig/playbooks/ui.md` adds the median-default, one-deliberate-departure, and co-occurrence gates plus new UI and interaction rules for colour, typography, layout, components, states, copy, icons, imagery, motion, accessibility, and the delivery gate; `shared/agents/uiux-reviewer.md` adds flow checks for first run, destructive and long-running actions, permissions, and generated content.

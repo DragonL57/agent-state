@@ -19,7 +19,7 @@ Use a disposable Git repository. `agent-state snapshot`, `pull`, and `push` inte
 
 ## Pull requests
 
-A pull request is one self-contained change: one thing, its tests, and the documentation it makes false. Split it at the 400 changed lines `reviewing.md` E1 caps, and keep a refactor in its own pull request. The review procedure is `.rig/playbooks/review.md`.
+A pull request is one self-contained change: one thing, its tests, and the documentation it makes false. Split it at the 400 changed lines `.rig/playbooks/reviewing.md` E1 caps, and keep a refactor in its own pull request. The review procedure is `.rig/playbooks/review.md`.
 
 - Keep Git mutations explicit and fail closed on uncertain state.
 - Do not add session synchronization or credential storage to this package.
