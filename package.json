@@ -24,6 +24,7 @@
   "files": [
     "extensions/pi-state/",
     "extensions/pi-compact-at/",
+    "extensions/websearch/",
     "tools/state.py",
     "tools/workspace.py",
     "hosts/",
@@ -34,7 +35,8 @@
   "pi": {
     "extensions": [
       "./extensions/pi-state/index.ts",
-      "./extensions/pi-compact-at/index.ts"
+      "./extensions/pi-compact-at/index.ts",
+      "./extensions/websearch/index.ts"
     ]
   },
   "scripts": {

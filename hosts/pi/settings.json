@@ -29,6 +29,7 @@
   "extensions": [
     "{{AGENT_STATE}}/extensions/pi-state/index.ts",
     "{{AGENT_STATE}}/extensions/pi-compact-at/index.ts",
+    "{{AGENT_STATE}}/extensions/websearch/index.ts",
     "-builtin:mcp"
   ]
 }

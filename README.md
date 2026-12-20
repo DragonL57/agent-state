@@ -115,6 +115,15 @@ The `pi-compact-at` extension lives in `extensions/pi-compact-at/`. `package.jso
 - **Config.** `~/.pi/agent/pi-compact-at.json` has one schema: `{"default":"20%"}` where the value is a percent threshold, a `k`/`m` token count, a plain integer token count, or `"off"`. A missing file or `{}` means the built-in 20% default. The old `{"defaultLimit":250000}` file is invalid: delete it or replace it. An invalid file warns once per distinct problem and keeps the last valid default; `/compact-at global` reports the problem on each request, and status names the broken config and tells you to edit or delete it.
 - **Command.** `/compact-at` and `/compact-at status` print the effective threshold, its source (`session`, `config`, or `default`), the resolved token count for the active model, current usage, state, and a `native:` line showing applied, pending reload, off, unavailable, or unknown (read error). `/compact-at 20%` and `/compact-at 250k` set a session threshold; `off` disables the session and restores earlier native reserves; `default` clears the session choice and follows the config. `global <value|off>` writes the file default, `global default` writes 20%, and `global` alone shows the file default. Session choices persist on the current branch and resume with it.
 
+### Web search
+
+The `websearch` extension lives in `extensions/websearch/`. `package.json` declares it as `./extensions/websearch/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/websearch/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. `core.ts` resolves the key, builds the Exa request, calls the API, and formats results; `index.ts` registers the tool, command, footer indicator, and session replay.
+
+The `websearch` tool queries the Exa search API at `https://api.exa.ai/search`. It takes `query` and optional `type` (`auto`, `fast`, `instant`, `deep-lite`, `deep`, `deep-reasoning`), `numResults`, `category`, `includeDomains`, `excludeDomains`, `startPublishedDate`, `endPublishedDate`, `moderation`, `userLocation`, `contents` (`highlights`, `text` with `maxCharacters`, `summary`, `none`), and `maxAgeHours`. The defaults are `type` `auto`, `numResults` 10, and `contents` highlights. A failed Exa request or a malformed response body returns a named error.
+
+- **Key.** The Exa key comes from `EXA_API_KEY`, then `exa.apiKey` in the pi home `settings.json` (`~/.pi/agent/settings.json` or `$PI_CODING_AGENT_DIR/settings.json`). The key stays host-local and is never committed, and a project `.pi/settings.json` is not consulted. With no key, the tool reports setup text naming both sources; an unreadable or malformed home settings file reports an error naming the file instead of claiming no key.
+- **Command.** `/websearch on|off|status` reports whether the tool is on or off, turns it on or off in the active tool set, and persists the choice on the current session branch as a `websearch-state` custom entry, which resumes with the branch. When the tool is off, the footer shows `websearch off`.
+
 ### Moving off the old `pi-state` layout
 
 Earlier versions kept the checkout inside the pi home, so `~/.pi/agent` was the repository itself. That no longer works. The clone renders the pi home, and the manager refuses a clone nested inside a home it writes because rendering would overwrite the clone's own sources.
@@ -161,6 +170,7 @@ backlog/             Backlog tasks and their plans, notes, and summaries
 observations/        one file per correction or repeated workflow; local/ is untracked
 extensions/pi-state/ the /agent-state command extension: core.ts and index.ts
 extensions/pi-compact-at/ early compaction: core.ts, config.ts, native.ts, and index.ts
+extensions/websearch/ web search through Exa: core.ts and index.ts
 tools/state.py       the manager
 tools/observe.py     the observation store: new, list, check, brief, resolve
 tools/workspace.py   the workspace manager: create, list, status, destroy, gc
@@ -168,7 +178,7 @@ tests/               tests for the manager, observation store, rig rules, and ex
 docs/                design, rendering, and security notes
 ```
 
-The npm package is `agent-state` (MIT), and its `pi` manifest points at `./extensions/pi-state/index.ts` and `./extensions/pi-compact-at/index.ts`.
+The npm package is `agent-state` (MIT), and its `pi` manifest points at `./extensions/pi-state/index.ts`, `./extensions/pi-compact-at/index.ts`, and `./extensions/websearch/index.ts`.
 
 `{{AGENT_STATE}}` is the only path a shared file may use. The renderer resolves it to the clone, where playbooks, prompts, and `tools/state.py` live. A shared file that hard-codes a home path is a bug.
 

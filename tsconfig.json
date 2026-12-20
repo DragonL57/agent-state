@@ -11,6 +11,7 @@
   },
   "include": [
     "extensions/pi-state/**/*.ts",
-    "extensions/pi-compact-at/**/*.ts"
+    "extensions/pi-compact-at/**/*.ts",
+    "extensions/websearch/**/*.ts"
   ]
 }

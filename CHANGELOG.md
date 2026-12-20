@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### TASK-49 Track the Exa websearch extension in agent-state
+
+- `extensions/websearch/` tracks the Exa web search extension: `core.ts` resolves the key, builds the search body, calls `https://api.exa.ai/search`, and formats results; `index.ts` registers the `websearch` tool, the `/websearch on|off|status` command, the footer indicator, and session replay.
+- The key resolves from `EXA_API_KEY`, then `exa.apiKey` in the host-local pi home `settings.json` (`~/.pi/agent/settings.json` or `$PI_CODING_AGENT_DIR/settings.json`), and is never committed; project `.pi/settings.json` is not consulted, and an unreadable or malformed settings file reports the file and reason.
+- Toggle choices persist per session branch as `websearch-state` custom entries; `off` removes `websearch` from the active tools and shows `websearch off` in the footer, and `on` restores it.
+- `package.json`, `tsconfig.json`, and `hosts/pi/settings.json` wire the extension into the package, typecheck, and rendered pi settings; `tests/websearch.test.mjs` covers key resolution, request and response formatting, errors, the toggle and restore, and the wiring.
+- `README.md` and `docs/design.md` document the extension, its host-local key, and its session toggle.
+
 ### TASK-48 Add rig workspaces for isolated parallel runtime
 
 - `tools/workspace.py` adds a host-local locked registry and `create`, `list`, `status`, `destroy`, and `gc` for one branch, one worktree, and one runtime namespace per task, with host-wide port, host, workspace-path, and state-dir allocation, the default cap of 3 with `RIG_MAX_WORKSPACES`, the optional `.rig-env.sh` adapter contract (`setup`, `status`, `teardown`, `RIG_*` env, logs, timeouts, idempotent teardown), and host-global `.rig-env.json` exclusive resources read from the base commit. `package.json` ships the tool.
