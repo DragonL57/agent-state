@@ -58,6 +58,7 @@ Every implementer brief also states:
 - Stop the background jobs you started and delete your temp files before you
   finish.
 - Reply in at most 15 lines with findings and file paths, and no raw logs.
+- When the slice runs in a workspace, state its path, branch, URL, and check command.
 
 ## Foundations first, then parallel
 
@@ -67,7 +68,7 @@ When you change an API, keep its callers working.
 
 ## One checkout, disjoint files
 
-Every slice in the planning tree works in the same checkout. A slice in the shared checkout runs no git command. Nothing is committed until the work is done and reviewed.
+Every code-only slice in the planning tree works in the same checkout. A slice in the shared checkout runs no git command. Nothing is committed until the work is done and reviewed.
 
 Rules for the shared checkout:
 
@@ -77,11 +78,15 @@ Rules for the shared checkout:
 
 ## A slice on its own branch
 
-When a slice must merge as its own branch, or must start without the tree's uncommitted work, run it in a worktree. `Agent` takes `isolation: "worktree"` per call: ask for it on that slice and leave the others in the planning tree. Creating a worktree and merging its branch are git commands the user approves first.
+When a code-only slice must merge as its own branch, or must start without the tree's uncommitted work, run it in a worktree. `Agent` takes `isolation: "worktree"` per call: ask for it on that slice and leave the others in the planning tree. Creating a worktree and merging its branch are git commands the user approves first.
 
 The worktree starts from the default branch, with none of the planning tree's uncommitted work. Before spawning, the orchestrator commits workflow step 4's failing tests automatically; no user approval is needed for that local commit.
 
 Integrate a worktree slice by its branch, never by `git status`. Read `git diff <its base> <its branch> -- <its files>`, and merge it after the slice's check passes and the user approves the merge.
+
+## A runtime slice gets a workspace
+
+When a slice runs a server, database, containers, or service-backed tests, give it a rig workspace following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md` instead of the shared checkout or an `Agent` worktree. The orchestrator creates the workspace before spawning the implementer. A code-only slice stays in the shared checkout; a code-only branch uses `isolation: "worktree"`.
 
 ## Work no slice covers
 

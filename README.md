@@ -9,7 +9,8 @@ The rig is a set of small parts that one agent session reads in order. The contr
 | Part | Where | What it does |
 | --- | --- | --- |
 | Contract | `shared/AGENTS.md`, plus `hosts/pi/AGENTS.append.md` | Rules every session reads: workflow, delegation, code quality, writing style, Git safety, and the pi host facts. |
-| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, testing, writing, design, docs, UI, product, architecture, debugging, loop, prune, and observation review. |
+| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, workspaces, testing, writing, design, docs, UI, product, architecture, debugging, loop, prune, and observation review. |
+| Workspaces | `tools/workspace.py`, `.rig/playbooks/workspaces.md` | One branch, one worktree, and one runtime namespace per task in a host-local registry, with a project-owned `.rig-env.sh` adapter for runtime services. |
 | Agents | `shared/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
 | Skills | `shared/skills/` | Instructions an agent loads when a task matches: `agent-state`, `agentic-system-design`, `apple-design`, `browser-sessions`, `grilling`, `instruction-craft`, `project-knowledge`, and `verify-app`. |
 | Prompts | `shared/prompts/` | Explicit slash commands, such as `/duo`. |
@@ -162,6 +163,7 @@ extensions/pi-state/ the /agent-state command extension: core.ts and index.ts
 extensions/pi-compact-at/ early compaction: core.ts, config.ts, native.ts, and index.ts
 tools/state.py       the manager
 tools/observe.py     the observation store: new, list, check, brief, resolve
+tools/workspace.py   the workspace manager: create, list, status, destroy, gc
 tests/               tests for the manager, observation store, rig rules, and extension
 docs/                design, rendering, and security notes
 ```

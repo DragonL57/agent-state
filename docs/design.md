@@ -38,6 +38,16 @@ No command both commits and pushes. No lifecycle hook writes to Git or fetches i
 
 Rendering details are in `docs/rendering.md`; host-only paths, literal-secret checks, and task-code checks are in `docs/security.md`.
 
+## Workspaces
+
+`tools/workspace.py` manages one branch, one worktree, and one runtime namespace per task in a host-local registry. The procedure and adapter contract are in `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`.
+
+- **Owners**: `tools/workspace.py` owns the registry, lock, slug, port, and host allocation, worktree and branch lifecycle, state dir, logs, and adapter invocation. Git owns worktrees and branch refs. The project adapter owns every runtime resource: databases cloned from a template, containers, volumes, data dirs, routes, and health. The main checkout is read-only to the tool and closed to adapters.
+- **Dependency direction**: the adapter depends on the documented `RIG_*` env contract and prints `URL=` and `CHECK=`; the rig depends only on the Python standard library, git, and the executable `.rig-env.sh`. No project or framework import crosses either way.
+- **Stored facts**: registry entries live only in the host-local registry until `destroy` or `gc`; the worktree path and branch refs are git's; runtime state lives under `RIG_STATE_DIR` and is deleted by the rig only after adapter teardown and the containment check; logs live in the state dir and are removed with it on successful destroy. The registry is a host-local index, not a backup: deleting it leaves worktrees and adapter resources for manual cleanup.
+- **Adapter boundary**: `.rig-env.sh` is optional; without it a workspace is a plain worktree. `.rig-env.json` declares host-global exclusive resources read from the base commit.
+- **Boundary and alternatives**: `{{AGENT_STATE}}/.rig/playbooks/workspaces.md` states the enforced isolation boundary, and the workspace decision (`decision-2`) records the rejected simpler options and their costs.
+
 ## Why agent and playbook bodies stay together
 
 Each rig agent body is shared verbatim in `shared/agents/` and rendered to pi with the token resolved. Agent bodies use `{{AGENT_STATE}}/.rig/playbooks/` references so they read from the clone in any repository.

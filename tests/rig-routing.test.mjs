@@ -202,6 +202,7 @@ test("the workflow plan routes each condition and the tool table keeps only two 
 		["any document, playbook, prompt, or multi-line commit message", "writing.md"],
 		["a bug fix or a failure whose cause is unknown", "debugging.md"],
 		["shipping code or tests", "testing.md"],
+		["a slice that runs a server, database, or other stack, or a task that changes workspaces", "workspaces.md"],
 	];
 	for (const [condition, playbook] of routes) {
 		assert.ok(
@@ -224,6 +225,14 @@ test("the workflow plan routes each condition and the tool table keeps only two 
 	assert.ok(
 		step4.includes("{{AGENT_STATE}}/.rig/playbooks/debugging.md"),
 		"workflow step 4 does not route debugging.md",
+	);
+	const step5 = workflow.slice(
+		workflow.indexOf("5. **Hand off to the implementer**"),
+		workflow.indexOf("6. **Review**"),
+	);
+	assert.ok(
+		step5.includes("{{AGENT_STATE}}/.rig/playbooks/workspaces.md"),
+		"workflow step 5 does not route workspaces.md",
 	);
 	const step7 = workflow.slice(
 		workflow.indexOf("7. **Verify and stop.**"),
@@ -437,4 +446,31 @@ test("each docs file owns its facts and README and design link instead of repeat
 			`README Secrets still states the literal-secret rule: ${literalRule}`,
 		);
 	}
+});
+
+test("workspace routing, token links, and adapter files are present", () => {
+	const token = "{{AGENT_STATE}}/.rig/playbooks/workspaces.md";
+	assert.ok(
+		read(".rig/playbooks/parallel.md").includes(token),
+		"parallel.md does not route workspaces.md",
+	);
+	assert.ok(
+		read("docs/design.md").includes(token),
+		"docs/design.md does not link workspaces.md",
+	);
+	assert.ok(
+		read(".rig/playbooks/workflow.md").includes(token),
+		"workflow.md does not route workspaces.md",
+	);
+	assert.ok(
+		read("shared/agents/implementer.md").includes(token),
+		"implementer.md does not link workspaces.md",
+	);
+	assert.ok(
+		read("README.md").includes(".rig/playbooks/workspaces.md"),
+		"README.md does not name .rig/playbooks/workspaces.md",
+	);
+	const workspaces = read(".rig/playbooks/workspaces.md");
+	assert.ok(workspaces.includes(".rig-env.sh"), "workspaces.md does not name .rig-env.sh");
+	assert.ok(workspaces.includes(".rig-env.json"), "workspaces.md does not name .rig-env.json");
 });

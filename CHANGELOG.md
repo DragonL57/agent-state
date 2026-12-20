@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-48 Add rig workspaces for isolated parallel runtime
+
+- `tools/workspace.py` adds a host-local locked registry and `create`, `list`, `status`, `destroy`, and `gc` for one branch, one worktree, and one runtime namespace per task, with host-wide port, host, workspace-path, and state-dir allocation, the default cap of 3 with `RIG_MAX_WORKSPACES`, the optional `.rig-env.sh` adapter contract (`setup`, `status`, `teardown`, `RIG_*` env, logs, timeouts, idempotent teardown), and host-global `.rig-env.json` exclusive resources read from the base commit. `package.json` ships the tool.
+- `.rig/playbooks/workspaces.md` defines the procedure and adapter contract; `.rig/playbooks/workflow.md` routes the plan, handoff, and commit steps; `.rig/playbooks/parallel.md` routes runtime slices and brief fields; `shared/agents/implementer.md` adds the workspace boundary; `docs/design.md` and `README.md` document the manager.
+- `tests/workspace.test.mjs` covers the 16 plan invariants with temp git repos and a fake adapter; `tests/rig-routing.test.mjs` asserts the workspace routes, token links, and playbook references.
+
 ### TASK-47 Require missing project checks and tooling to be enabled
 
 - `shared/AGENTS.md` limits repository convention to style and requires a missing or disabled build, check, compiler, linter, typechecker, or test runner to be flagged and enabled before verification; `.rig/playbooks/testing.md` adds the inspect, enable, and blocker procedure.

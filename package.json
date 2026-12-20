@@ -25,6 +25,7 @@
     "extensions/pi-state/",
     "extensions/pi-compact-at/",
     "tools/state.py",
+    "tools/workspace.py",
     "hosts/",
     "README.md",
     "CHANGELOG.md",
