@@ -1044,4 +1044,92 @@ test("the root bin ignore stays anchored so hosts/pi/bin/pi is trackable", () =>
 	assert.ok(readFileSync(join(repo, ".gitignore"), "utf8").split("\n").includes("/bin/"));
 	assert.ok(ignored("bin/pi"), "the clone root bin path stays ignored");
 	assert.ok(!ignored("hosts/pi/bin/pi"), "the tracked launcher source is ignored");
+	assert.ok(readFileSync(join(repo, ".gitignore"), "utf8").split("\n").includes("/pi-permissions.jsonc"));
+	assert.ok(ignored("pi-permissions.jsonc"), "the clone root policy stays ignored");
+	assert.ok(!ignored("hosts/pi/pi-permissions.jsonc"), "the tracked policy source is ignored");
+});
+
+
+test("snapshot refuses a host-only pi-permissions.jsonc", () => {
+	const root = fixture();
+	try {
+		const head = git(root, "rev-parse", "HEAD");
+		writeFileSync(join(root, "pi-permissions.jsonc"), "{}\n");
+		const { code, err } = manager(root, "snapshot", "chore: leak");
+		assert.equal(code, 1);
+		assert.match(err, /host-only/);
+		assert.equal(git(root, "rev-parse", "HEAD"), head, "the refusal committed nothing");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("sync renders the tracked pi-permissions.jsonc and reports drift", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	const tracked = '{\n  // {{AGENT_STATE}} policy\n  "tools": {"powershell": "deny"}\n}\n';
+	const expected = tracked.replace("{{AGENT_STATE}}", root);
+	try {
+		writeFileSync(join(root, "hosts", "pi", "pi-permissions.jsonc"), tracked);
+		let result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		const target = join(pi, "pi-permissions.jsonc");
+		assert.equal(readFileSync(target, "utf8"), expected);
+		assert.equal(run(root, "check").code, 0);
+
+		writeFileSync(target, "{}\n");
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /pi-permissions\.jsonc is stale/);
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(readFileSync(target, "utf8"), expected);
+
+		rmSync(join(root, "hosts", "pi", "pi-permissions.jsonc"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(readFileSync(target, "utf8"), expected, "a missing source leaves the home copy");
+		assert.equal(run(root, "check").code, 0, "a missing source is not drift");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("render_pi renders from the given root and validates tracked JSON before writing", () => {
+	const root = fixture();
+	const home = mkdtempSync(join(tmpdir(), "agent-render-"));
+	const badHome = mkdtempSync(join(tmpdir(), "agent-render-bad-"));
+	const script = [
+		"import importlib.util, json, sys",
+		"from pathlib import Path",
+		"spec = importlib.util.spec_from_file_location('agent_state_state', sys.argv[1])",
+		"module = importlib.util.module_from_spec(spec)",
+		"spec.loader.exec_module(module)",
+		"written = module.render_pi(Path(sys.argv[2]), Path(sys.argv[3]))",
+		"print(json.dumps(written))",
+	].join("\n");
+	const env = { ...process.env, AGENT_STATE_TEST: "1" };
+	delete env.AGENT_PI_HOME;
+	const run = (target) => spawnSync("python3", ["-I", "-c", script, MANAGER, root, target], { encoding: "utf8", env });
+	try {
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"quietStartup":true}\n');
+		let result = run(home);
+		assert.equal(result.status, 0, result.stderr);
+		const written = JSON.parse(result.stdout);
+		assert.ok(written.includes(join(home, "settings.json")));
+		assert.ok(written.some((path) => path.startsWith(join(home, "skills"))));
+		assert.match(readFileSync(join(home, "AGENTS.md"), "utf8"), /^# Contract\n/);
+		assert.ok(readFileSync(join(home, "prompts", "duo.md"), "utf8").includes(root));
+		assert.deepEqual(JSON.parse(readFileSync(join(home, "settings.json"), "utf8")), { quietStartup: true });
+
+		writeFileSync(join(root, "hosts", "pi", "settings.json"), "{not json\n");
+		result = run(badHome);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /not valid JSON/);
+		assert.deepEqual(readdirSync(badHome), [], "no write happened before validation failed");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(home, { recursive: true, force: true });
+		rmSync(badHome, { recursive: true, force: true });
+	}
 });

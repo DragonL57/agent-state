@@ -6,8 +6,10 @@
 auth.json
 trust.json
 models-store.json
-# Root settings.json is host-only; the tracked portable subset lives at hosts/pi/settings.json.
+# Root settings.json and pi-permissions.jsonc are host-only; the tracked portable
+# subsets live at hosts/pi/settings.json and hosts/pi/pi-permissions.jsonc.
 /settings.json
+/pi-permissions.jsonc
 sessions/
 npm/
 git/

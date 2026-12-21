@@ -2,7 +2,7 @@
 
 ## One tree, one host
 
-The repository is the source for one pi setup. `shared/` holds the portable pieces: the contract (`shared/AGENTS.md`), rig agents (`shared/agents/`), prompts (`shared/prompts/`), and skills (`shared/skills/`). `HARNESS.md` at the clone root records pending harness work. `hosts/pi/` holds the pi-only additions: `AGENTS.append.md`, the tracked portable `settings.json` and `subagents.json` subsets, and `bin/pi`. `.rig/playbooks/` and `tools/state.py` stay in the clone.
+The repository is the source for one pi setup. `shared/` holds the portable pieces: the contract (`shared/AGENTS.md`), rig agents (`shared/agents/`), prompts (`shared/prompts/`), and skills (`shared/skills/`). `HARNESS.md` at the clone root records pending harness work. `hosts/pi/` holds the pi-only additions: `AGENTS.append.md`, the tracked portable `settings.json` and `subagents.json` subsets, the `pi-permissions.jsonc` policy, and `bin/pi`. `.rig/playbooks/` and `tools/state.py` stay in the clone.
 
 `tools/state.py` renders one pi home from that tree. The pi extension in `extensions/pi-state/` is a thin command router: `/agent-state <verb>` runs `python3 -I <clone>/tools/state.py <verb> ...` and shows the result. All manager behavior lives in `tools/state.py`.
 
@@ -24,13 +24,13 @@ How `{{AGENT_STATE}}` resolves and where it is rewritten are in `docs/rendering.
 
 ## The tracked settings subset
 
-A machine's own `settings.json` holds credentials and runtime state, so a root `settings.json` stays host-only and `snapshot` refuses it; the tracked `hosts/pi/settings.json` is the portable subset that `sync` merges into `~/.pi/agent/settings.json`. The root `subagents.json` is host-only the same way, with its portable subset at `hosts/pi/subagents.json`; `hosts/pi/bin/pi` renders to `~/.pi/agent/bin/pi` with mode 0755 as a copy of the pi 1.10.0 managed launcher with two unset-only env defaults. See `docs/rendering.md` for the merge, additive keys, refusal behavior, and drift probe.
+A machine's own `settings.json` holds credentials and runtime state, so a root `settings.json` stays host-only and `snapshot` refuses it; the tracked `hosts/pi/settings.json` is the portable subset that `sync` merges into `~/.pi/agent/settings.json`. The root `subagents.json` is host-only the same way, with its portable subset at `hosts/pi/subagents.json`; `hosts/pi/bin/pi` renders to `~/.pi/agent/bin/pi` with mode 0755 as a copy of the pi 1.10.0 managed launcher with two unset-only env defaults. The root `pi-permissions.jsonc` is host-only the same way, with its portable policy at `hosts/pi/pi-permissions.jsonc` rendered as text with comments kept. See `docs/rendering.md` for the merge, additive keys, refusal behavior, and drift probe.
 
 ## Lean tool surface
 
 - **Launcher defaults.** `hosts/pi/bin/pi` copies the pi 1.10.0 managed launcher and sets `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` only when unset, so an explicit caller value wins. MCP stays reachable through the `mcp` gateway and `mcp__<server>` proxies; background work keeps the process tools.
-- **Tracked configuration.** `hosts/pi/settings.json` disables `builtin:codemode` and `builtin:tool-search`; `hosts/pi/subagents.json` uses compact tool descriptions, disables workflows, and caps concurrency at 8. Role definitions keep hook extensions loaded and exclude tool packages they do not use.
-- **Measurement.** `tools/measure_surface.py` runs a mock OpenAI-completions server against a throwaway pi home built from the tracked files and prints tool count, tool characters, message characters, and body characters without touching the home. The tracked tree lowers the measured request from 101 tools, 151,643 tool characters, and a 173,580-character body to 28 tools, 40,255 tool characters, and a 56,220-character body, counting the Exa `websearch` tool.
+- **Tracked configuration.** `hosts/pi/settings.json` disables `builtin:codemode` and `builtin:tool-search`; `hosts/pi/subagents.json` uses compact tool descriptions, disables workflows, and caps concurrency at 8; `hosts/pi/pi-permissions.jsonc` denies the four built-ins `defaultTools` excludes, because `pi-permission-system` otherwise re-exposes every non-denied tool at agent start. Role definitions keep hook extensions loaded and exclude tool packages they do not use.
+- **Measurement.** `tools/measure_surface.py` runs a mock OpenAI-completions server against a throwaway pi home rendered only from tracked files through `tools/state.py`, symlinking only existing `install`, `npm`, and `git` runtime directories and reading no host config. It prints tool count, tool characters, message characters, and body characters without touching the home. The tracked tree lowers the measured request from the historical host baseline of 101 tools, 151,643 tool characters, and a 173,580-character body to 21 tools, 35,034 tool characters, and a 50,345-character body (message characters 15,163; including the Exa `websearch` tool). Host-local MCP servers are outside this count.
 
 The choices are recorded in Backlog decision `decision-3`.
 

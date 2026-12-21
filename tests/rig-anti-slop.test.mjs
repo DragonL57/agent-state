@@ -13,9 +13,9 @@ const quoted = (text, startMarker) => {
 	return [...text.slice(start, end).matchAll(/"([^"]+)"/g)].map((match) => match[1]);
 };
 
-test("the contract bans AI writing tells and code slop", () => {
+test("the writing playbook bans AI writing tells and the contract bans code slop", () => {
 	const contract = flat(read("shared/AGENTS.md"));
-
+	const writing = flat(read(".rig/playbooks/writing.md"));
 	for (const bullet of [
 		`Do not write "X, not Y", "not A, but B", "not just X, it's Y", "not only X but also Y", "no guessing", or "no wasted motion"; state the affirmative fact.`,
 		`Cut fake-candid pauses and signposting`,
@@ -31,11 +31,11 @@ test("the contract bans AI writing tells and code slop", () => {
 		`Prefer the plain verb over a weak verb plus nominalization ("conduct an analysis of", "provide assistance with")`,
 		`throat-clearing openers ("Great question!", "I'd be happy to help") and chatbot artifacts ("Certainly!", "Absolutely!", "I hope this helps.", "Let me know if...", "Here is a polished version:", "[Your Name]" placeholders, and knowledge-cutoff disclaimers)`,
 	]) {
-		assert.ok(contract.includes(bullet), `the contract is missing: ${bullet}`);
+		assert.ok(writing.includes(bullet), `the writing playbook is missing: ${bullet}`);
 	}
 
-	const fillers = quoted(contract, "Delete filler (");
-	const hype = quoted(contract, "Cut hype and inflated significance (");
+	const fillers = quoted(writing, "Delete filler (");
+	const hype = quoted(writing, "Cut hype and inflated significance (");
 	assert.deepEqual(fillers, [
 		"it's important to note",
 		"in order to",
@@ -88,7 +88,7 @@ test("the contract bans AI writing tells and code slop", () => {
 		assert.ok(!fillers.includes(term), `the hype list repeats filler term ${term}`);
 	}
 	assert.ok(
-		!contract.includes(
+		!writing.includes(
 			`Do not use negative parallelism or tailing negations ("not just X, it's Y", "not only X but also Y", "no guessing", "no wasted motion").`,
 		),
 		"the duplicate Step 3 negative parallelism sentence is still present",
@@ -125,5 +125,45 @@ test("the contract owns the comment rule wording", () => {
 		"Delete a comment the change makes false",
 	]) {
 		assert.ok(contract.includes(fragment), `AGENTS.md is missing ${fragment}`);
+	}
+});
+
+test("the contract routes response style to the writing playbook", () => {
+	const text = read("shared/AGENTS.md");
+	const start = text.indexOf("# Response style");
+	assert.notEqual(start, -1, "the contract has no Response style section");
+	const end = text.indexOf("\n# ", start + 1);
+	const section = flat(text.slice(start, end === -1 ? text.length : end));
+	assert.ok(
+		section.includes("`{{AGENT_STATE}}/.rig/playbooks/writing.md`"),
+		"the Response style section does not point to the writing playbook",
+	);
+	for (const heading of ["### The five steps", "### Output rules", "### Self-check before sending", "### More output rules"]) {
+		assert.ok(!text.includes(heading), `the moved heading is still loaded in the contract: ${heading}`);
+	}
+	assert.ok(!text.includes("Cut fake-candid pauses"), "the response-style procedure is still loaded in the contract");
+});
+
+test("the contract routes trimmed procedures to the workflow and loop playbooks", () => {
+	const contract = flat(read("shared/AGENTS.md"));
+	const workflow = flat(read(".rig/playbooks/workflow.md"));
+	const loop = flat(read(".rig/playbooks/loop.md"));
+	assert.ok(contract.includes("`{{AGENT_STATE}}/.rig/playbooks/testing.md`"), "the contract lost the testing playbook route");
+	for (const phrase of [
+		"finish the playbook reads that Delegation requires first",
+		"Enforce the budget outside the agent.",
+		"Do not ask a question a command can answer.",
+		"use `backlog <command> --help` for an unfamiliar command",
+		"Group related files or guesses into one child; every child spends tokens.",
+	]) {
+		assert.ok(workflow.includes(phrase), `workflow.md is missing: ${phrase}`);
+	}
+	for (const phrase of [
+		"where the slug is the branch name or the task code",
+		"The first row creates the directory and writes the header.",
+		"column names the approach, which is how a plateau is counted.",
+		"The trail records each branch the run commits on.",
+	]) {
+		assert.ok(loop.includes(phrase), `loop.md is missing: ${phrase}`);
 	}
 });

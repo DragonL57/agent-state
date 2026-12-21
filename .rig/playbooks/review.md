@@ -9,9 +9,11 @@ The approval standard is in `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`'s `The
 ## Steps
 
 1. **Choose the reviewers.** The review runs in the run that built the change, once the stream or batch lands; the turn budgets in step 3 bound it, and there is no separate first-response deadline inside that run. A review requested outside the run that built the change starts when the orchestrator sends its brief, with no fixed response deadline. The orchestrator chooses the reviewers from the diff. A change above the single-file exemption gets a baseline round of `spec-reviewer` and `taste-reviewer` in parallel. A single-file change under the exemption in `AGENTS.md` sends no plan, diff, or message to a reviewer and takes no review step, so A3's missing-reviewer finding does not apply to it. A review round stays within the active-subagent cap in `AGENTS.md`; never launch every role by default and never spawn a reviewer per slice, per file, or per finding. The bullets below add a role to the baseline round only when the change touches what that role protects:
-   - `test-reviewer` when behavior, tests, test infrastructure, or a shipping-code bug fix warrants evidence review;
+   - `test-reviewer` for every shipping behavior change, and when tests or test infrastructure changed;
    - `docs-reviewer` when a documented rule changed;
    - `uiux-reviewer` when the change adds or alters anything a user sees or operates: a screen, component, layout, style, interface copy, or a flow.
+
+   For a change built by an implementer, confirm its certification block against the diff and recorded check, as `{{AGENT_STATE}}/.rig/playbooks/parallel.md` says.
 
    Reviewer choice is by role; `spec-reviewer` owns product S6. The user reads a change touching a path on the sensitive-path list in `HARNESS.md`; no per-path owner file exists in this repository. Keep each reviewer to its role.
 

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-52 Trim the contract, tighten handoffs, and make pi checks deterministic
+
+- `shared/AGENTS.md` keeps invariants, routing, and pinned rules; response style moves intact to `.rig/playbooks/writing.md` behind one pointer, and workflow procedures (todo hygiene, reload recovery, phase order, the grant gate, the loop trail, and background-job rules) move to `.rig/playbooks/workflow.md`. The contract shrinks from 37,070 to 25,291 characters.
+- `.rig/playbooks/parallel.md` adds a pre-dispatch gate (atomic deliverable, self-contained brief, executable success criteria) and the implementer certification block (`Diff`, `Check`, `Criteria`, `Risks`) that the orchestrator checks against the diff and recorded output; `.rig/playbooks/review.md` sends every shipping behavior change to `test-reviewer`, and each merge gets a combined-tree build and test. `shared/agents/implementer.md` carries the block and debugging route.
+- `hosts/pi/pi-permissions.jsonc` tracks the permission policy that denies `powershell`, `edit`, `find`, and `ls`; `tools/state.py` renders it as text, checks drift, and refuses a root `pi-permissions.jsonc`; `render_pi(root, home)` exposes the tracked-only render for `tools/measure_surface.py`. The tracked measurement is 21 tools, 35,034 tool characters, 15,163 message characters, and a 50,345-character body against the historical 101 / 151,643 / 21,789 / 173,580 baseline, with host-local MCP servers outside the count.
+- Tests add `tests/rig-handoff.test.mjs` and `tests/measure-surface.test.mjs`, extend `tests/state.test.mjs` with policy render, drift, refusal, and `render_pi` coverage, and move the writing-tell checks to the writing playbook pointer in `tests/rig-anti-slop.test.mjs`.
+
 ### TASK-51 Cut the pi tool surface and run feature streams in parallel
 
 - `hosts/pi/bin/pi` copies the pi 1.10.0 managed launcher with unset-only `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` defaults; `hosts/pi/settings.json` disables `builtin:codemode` and `builtin:tool-search`; `hosts/pi/subagents.json` sets compact tool descriptions, disables workflows, and caps concurrency at 8; role frontmatter excludes unused tool packages while keeping hook extensions, and `browser-sessions` documents gateway and proxy calls with the cold-cache fallback.

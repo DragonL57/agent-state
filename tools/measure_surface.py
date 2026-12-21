@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Measure the pi API request surface for this clone without touching the home.
+"""Measure the tracked pi API request surface without touching the home.
 
 A local mock server captures the first request from a throwaway pi session. The
-throwaway home copies the small host files and symlinks the large read-only
-directories, while `settings.json` and `subagents.json` come from the tracked
-hosts/pi files merged over the home copies. The tracked launcher's two env
-defaults apply unless the caller already set them, matching the launcher.
+throwaway home is rendered only from tracked sources through `tools/state.py`;
+the installed runtime directories `install`, `npm`, and `git` are the only
+symlinks, and no host config is copied or read. Host-local MCP servers are
+outside this count. The tracked launcher's two env defaults apply unless the
+caller already set them. The recorded baseline is the historical host
+measurement.
 
 Prints JSON counts as ``name: value`` lines, plus the recorded baseline for
 comparison. Exit 1 on a setup or pi failure.
@@ -32,8 +34,7 @@ BASELINE = {
     "message_chars": 21789,
     "body_chars": 173580,
 }
-SKIP_HOME_ENTRIES = {"settings.json", "subagents.json", "mcp-adapter.json", "models.json", "sessions"}
-LINK_HOME_DIRS = ("install", "npm", "agents", "skills", "prompts", "bin", "git")
+LINK_HOME_DIRS = ("install", "npm", "git")
 ENV_DEFAULTS = ("MCP_DIRECT_TOOLS", "PI_BG_FEATURES")
 
 
@@ -44,21 +45,10 @@ def _load_state():
         raise SystemExit(f"measure_surface: cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module._bind(ROOT)
     return module
 
 
 STATE = _load_state()
-
-
-def _merged_json(kind: str, home: Path) -> dict:
-    try:
-        plan = STATE._json_plan(kind, home, ROOT)
-        if plan is not None:
-            return plan[1]
-        return STATE._read_json_object(home / kind) or {}
-    except STATE.StateError as error:
-        raise SystemExit(f"measure_surface: {error}") from error
 
 
 def _launcher_defaults() -> dict[str, str]:
@@ -75,29 +65,33 @@ def _launcher_defaults() -> dict[str, str]:
     return defaults
 
 
-def _build_home(home: Path) -> None:
+def _verify_home(home: Path, written: list[str], include_models: bool = False) -> None:
+    allowed = {Path(path).relative_to(home).parts[0] for path in written}
+    allowed.update(name for name in LINK_HOME_DIRS if (home / name).is_symlink())
+    if include_models:
+        allowed.add("models.json")
+    extra = sorted(entry.name for entry in home.iterdir() if entry.name not in allowed)
+    if extra:
+        raise SystemExit(f"measure_surface: unexpected throwaway home entries: {', '.join(extra)}")
+
+
+def _build_home(home: Path) -> list[str]:
+    home = home.resolve()
     real = Path(os.environ.get("AGENT_PI_HOME") or (Path.home() / ".pi" / "agent")).expanduser()
-    if real.exists():
-        for entry in real.iterdir():
-            if entry.name in SKIP_HOME_ENTRIES:
-                continue
-            dst = home / entry.name
-            if entry.is_dir() and entry.name in LINK_HOME_DIRS:
-                os.symlink(entry, dst)
-            elif entry.is_dir() and entry.name == "pi-team-console":
-                shutil.copytree(entry, dst)
-            elif entry.is_file():
-                shutil.copy2(entry, dst)
-    settings = _merged_json(STATE.SETTINGS, real)
-    (home / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
-    subagents = _merged_json(STATE.SUBAGENTS, real)
-    (home / "subagents.json").write_text(json.dumps(subagents, indent=2) + "\n")
-    adapter = real / "mcp-adapter.json"
-    if adapter.exists():
-        shutil.copy2(adapter, home / "mcp-adapter.json")
+    try:
+        written = STATE.render_pi(ROOT, home)
+    except STATE.StateError as error:
+        raise SystemExit(f"measure_surface: {error}") from error
+    for name in LINK_HOME_DIRS:
+        source = real / name
+        if source.is_dir():
+            os.symlink(source, home / name)
+    _verify_home(home, written)
+    return written
 
 
-def _run(home: Path, port: int) -> subprocess.Popen[str]:
+def _run(home: Path, port: int, written: list[str]) -> subprocess.Popen[str]:
+    home = home.resolve()
     (home / "models.json").write_text(
         json.dumps(
             {
@@ -112,6 +106,7 @@ def _run(home: Path, port: int) -> subprocess.Popen[str]:
             }
         )
     )
+    _verify_home(home, written, include_models=True)
     pi = os.environ.get("PI_BIN") or shutil.which("pi") or str(Path.home() / ".local/bin/pi")
     if not Path(pi).exists():
         raise SystemExit(f"measure_surface: pi executable not found at {pi}; set PI_BIN")
@@ -159,8 +154,8 @@ def main() -> int:
     thread.start()
     home = Path(tempfile.mkdtemp(prefix="pi-measure-"))
     try:
-        _build_home(home)
-        process = _run(home, port)
+        written = _build_home(home)
+        process = _run(home, port, written)
         try:
             _stdout, stderr = process.communicate(timeout=120)
         except subprocess.TimeoutExpired:

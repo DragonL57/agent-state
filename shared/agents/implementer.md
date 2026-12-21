@@ -25,4 +25,13 @@ While writing:
 - In comments, state the reason the code and tests cannot carry, as `AGENTS.md` says; in docs, commit messages, and identifiers, say what each thing is and does.
 - When the brief names a workspace, edit and run commands only inside that path; start no host-global service and touch no other workspace or the main checkout, following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`.
 
-When done, report for each step: what changed (files), the check you ran, and its result verbatim. When a check fails, follow `{{AGENT_STATE}}/.rig/playbooks/debugging.md`. When the fix is outside the plan's scope, stop the slice, report the failing command and its output, and name the smallest plan change or decision you need; the orchestrator decides whether the task stops.
+When done, end your reply with this certification block after running the check on your last edit:
+
+```text
+Diff: <files changed, each with one-line behavior change>
+Check: <command> -> exit <code>: <result line>
+Criteria: <each acceptance criterion met, or the one unmet>
+Risks: <unresolved risk or none>
+```
+
+When a check fails, follow `{{AGENT_STATE}}/.rig/playbooks/debugging.md`. When the fix is outside the plan's scope, stop the slice, report the failing command and its output, and name the smallest plan change or decision you need; the orchestrator decides whether the task stops.

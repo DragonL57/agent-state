@@ -7,7 +7,8 @@ it:
 
     ~/.pi/agent     pi's home; rendered from shared/ (AGENTS.md, HARNESS.md,
                     agents, prompts and skills), plus hosts/pi additions
-                    (AGENTS.append.md, settings.json, subagents.json, bin/pi)
+                    (AGENTS.append.md, settings.json, subagents.json,
+                    pi-permissions.jsonc, bin/pi)
 Commands:
 
     pull      fetch and fast-forward this clone, then render the pi home
@@ -45,6 +46,7 @@ HOST_ONLY = (
     "models-store.json",
     "settings.json",
     "subagents.json",
+    "pi-permissions.jsonc",
     "sessions/",
     "npm/",
     "git/",
@@ -75,6 +77,7 @@ SETTINGS = "settings.json"
 PI_ADDITIVE_SETTINGS = ("packages", "extensions")
 SUBAGENTS = "subagents.json"
 LAUNCHER = "bin/pi"
+PERMISSIONS = "pi-permissions.jsonc"
 
 
 def _bind(root: Path) -> None:
@@ -438,6 +441,12 @@ def pi_launcher_text(root: Path) -> str | None:
     return rewrite_paths(source.read_text(), root) if source.exists() else None
 
 
+def pi_permissions_text(root: Path) -> str | None:
+    """The tracked permission policy text, with the token resolved, or None when absent."""
+    source = PI / PERMISSIONS
+    return rewrite_paths(source.read_text(), root) if source.exists() else None
+
+
 def _render_harness(root: Path, home: Path, written: list[str]) -> None:
     """The contract tells the agent to read HARNESS.md beside it, so it is rendered too."""
     target = home / "HARNESS.md"
@@ -483,13 +492,14 @@ def _render_launcher(home: Path, text: str, written: list[str]) -> None:
 
 
 def _render_pi(root: Path, home: Path, written: list[str]) -> None:
-    # Validate both JSON merges and read the launcher before touching the home, so
-    # a bad JSON file leaves the previous render intact.
+    # Validate both JSON merges and read the launcher and policy before touching the
+    # home, so a bad tracked file leaves the previous render intact.
     plans = (
         (home / SETTINGS, _json_plan(SETTINGS, home, root)),
         (home / SUBAGENTS, _json_plan(SUBAGENTS, home, root)),
     )
     launcher = pi_launcher_text(root)
+    permissions = pi_permissions_text(root)
     home.mkdir(parents=True, exist_ok=True)
     pairs: list[tuple[Path, Path]] = []
     for src in sorted((SHARED / "agents").glob("*.md")):
@@ -520,6 +530,10 @@ def _render_pi(root: Path, home: Path, written: list[str]) -> None:
             written.append(changed)
     if launcher is not None:
         _render_launcher(home, launcher, written)
+    if permissions is not None:
+        target = home / PERMISSIONS
+        target.write_text(permissions)
+        written.append(str(target))
     # Text files inside a copied skill keep the token otherwise.
     skill_files = (home / "skills").rglob("*") if (home / "skills").exists() else []
     for path in skill_files:
@@ -529,6 +543,19 @@ def _render_pi(root: Path, home: Path, written: list[str]) -> None:
             if rewritten != original:
                 path.write_text(rewritten)
 
+
+def render_pi(root: Path, home: Path) -> list[str]:
+    """Render every tracked pi source from `root` into `home` and return written paths.
+
+    The source roots bind to `root` and tracked JSON is validated before any write,
+    so a bad tracked file leaves `home` unchanged.
+    """
+    root = root.resolve()
+    home = home.resolve()
+    _bind(root)
+    written: list[str] = []
+    _render_pi(root, home, written)
+    return written
 
 def _drift_file(path: Path, expected: str) -> list[Path]:
     """One rendered file: missing, unreadable, or different from its render."""
@@ -556,6 +583,9 @@ def drift(root: Path) -> Iterator[Path]:
     if stale_subagents:
         yield Path(stale_subagents)
     yield from _drift_launcher(home, pi_launcher_text(root))
+    permissions = pi_permissions_text(root)
+    if permissions is not None:
+        yield from _drift_file(home / PERMISSIONS, permissions)
 
 # ------------------------------------------------------------------- commands
 

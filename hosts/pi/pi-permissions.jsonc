@@ -1,0 +1,10 @@
+{
+  // pi-permission-system re-exposes every non-denied tool at agent start, so deny
+  // the built-ins defaultTools excludes; hashline supplies read/replace/grep/outline.
+  "tools": {
+    "powershell": "deny",
+    "edit": "deny",
+    "find": "deny",
+    "ls": "deny"
+  }
+}

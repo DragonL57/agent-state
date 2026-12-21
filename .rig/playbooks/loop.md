@@ -12,7 +12,7 @@ Set these in the plan before the first try:
 4. **Kill limit.** Set it in minutes for one try. Kill a try at the limit and log `crash`.
 5. **Exit.** The plan's `Done when` states the target the number must reach. Budget exhaustion ends the loop without calling it done.
 6. **Budget and stops.** Write the time budget, the try budget, the kill limit, and the stop conditions below.
-7. **Trail.** One row per iteration in `{{AGENT_STATE}}/decisions/<slug>.tsv` with the contract's columns: time (ISO), phase, decision, reason, evidence, result. Keep logs in an untracked file or `/tmp`, never committed.
+7. **Trail.** One row per iteration in `{{AGENT_STATE}}/decisions/<slug>.tsv`, where the slug is the branch name or the task code. The first row creates the directory and writes the header. Tab-separated columns: time (ISO), phase, decision, reason, evidence, result. The `decision` column names the approach, which is how a plateau is counted. Write the row after the iteration's check returns, never before. The report at the end reads that file. The trail records each branch the run commits on. Keep logs in an untracked file or `/tmp`, never committed.
 
 ## Start
 

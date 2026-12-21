@@ -6,7 +6,7 @@ Delete an open item when it lands. A settled decision stays until it stops being
 
 ## Open
 
-- **pi-side drift coverage is partial.** `check` compares `~/.pi/agent/AGENTS.md`, `HARNESS.md`, the tracked `settings.json` and `subagents.json` keys, and the tracked launcher text and execute bit, so a stale `~/.pi/agent/agents/*`, `prompts/*`, or `skills/*` passes. Fix: render each file and compare it.
+- **pi-side drift coverage is partial.** `check` compares `~/.pi/agent/AGENTS.md`, `HARNESS.md`, the tracked `settings.json` and `subagents.json` keys, the tracked `pi-permissions.jsonc` text, and the tracked launcher text and execute bit, so a stale `~/.pi/agent/agents/*`, `prompts/*`, or `skills/*` passes. Fix: render each file and compare it.
 - **`npm pack` ships `hosts/` but not `shared/`.** `package.json` `files` lists `hosts/` and no `shared/` directory, so a packed copy carries no contract to render against. The extension resolves the manager from the clone, not from the package, so neither entry is needed; decide whether the package is a clone or an extension before changing the list.
 
 ## Sensitive paths
