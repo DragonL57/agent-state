@@ -9,8 +9,8 @@ One repository, `DragonL57/agent-state`, checked out on every machine and render
 
 ## The two halves
 
-- **Shared and tracked.** `shared/` (`AGENTS.md`, `agents/`, `prompts/`, `skills/`) and `hosts/pi/` (`AGENTS.append.md`, `settings.json`) are the render sources. `HARNESS.md` is sourced at the clone root and rendered beside the contract; `{{AGENT_STATE}}/.rig/playbooks/` stay in the clone and are read from there. Everything here is maintained for pi only.
-- **Host-only, never tracked.** Credentials and runtime state: `auth.json`, `trust.json`, `models-store.json`, `.env`, sessions, package caches, and the home's own `settings.json`. `tools/state.py` refuses to stage any of them, and `.gitignore` hides most from `git status`. The tracked `hosts/pi/settings.json` is the portable subset merged into the home's file; keep credentials out of it, since the repository is public.
+- **Shared and tracked.** `shared/` (`AGENTS.md`, `agents/`, `prompts/`, `skills/`) and `hosts/pi/` (`AGENTS.append.md`, `settings.json`, `subagents.json`, `bin/pi`) are the render sources. `HARNESS.md` is sourced at the clone root and rendered beside the contract; `{{AGENT_STATE}}/.rig/playbooks/` stay in the clone and are read from there. Everything here is maintained for pi only.
+- **Host-only, never tracked.** Credentials and runtime state: `auth.json`, `trust.json`, `models-store.json`, `.env`, sessions, package caches, and the home's own `settings.json` and `subagents.json`. `tools/state.py` refuses to stage any of them, and `.gitignore` hides most from `git status`. The tracked `hosts/pi/settings.json`, `hosts/pi/subagents.json`, and `hosts/pi/bin/pi` are portable sources merged or rendered into the home; keep credentials out of them, since the repository is public.
 
 ## Daily workflow
 
@@ -27,17 +27,20 @@ No command commits and pushes together. `pull` is fast-forward only and refuses 
 
 ## What the renderer writes into the pi home
 
-The renderer reads `shared/`, appends `hosts/pi/AGENTS.append.md` to `shared/AGENTS.md`, merges tracked `hosts/pi/settings.json`, and writes into `~/.pi/agent` (override with `AGENT_PI_HOME`):
+The renderer reads `shared/`, appends `hosts/pi/AGENTS.append.md` to `shared/AGENTS.md`, merges tracked `hosts/pi/settings.json` and `hosts/pi/subagents.json`, renders tracked `hosts/pi/bin/pi`, and writes into `~/.pi/agent` (override with `AGENT_PI_HOME`):
 
 - **Contract.** `shared/AGENTS.md` becomes `~/.pi/agent/AGENTS.md`, with `{{AGENT_STATE}}` resolved to the clone and `hosts/pi/AGENTS.append.md` appended. `HARNESS.md` is copied beside it the same way; a copy left in the home is removed when the clone has none.
 - **Agents and prompts.** `shared/agents/*.md` become `~/.pi/agent/agents/*.md` and `shared/prompts/*.md` become `~/.pi/agent/prompts/*.md`, with `{{AGENT_STATE}}` resolved to the clone.
 - **Skills.** `shared/skills/*` are copied into `~/.pi/agent/skills/`, with `{{AGENT_STATE}}` resolved in their `.md`, `.sh`, and `.py` files.
 - **Settings.** `hosts/pi/settings.json` is merged into `~/.pi/agent/settings.json`. Keys the subset names are written and other keys stay; `packages` and `extensions` are additive, keeping the home's entries and appending tracked ones missing from the home. A malformed or non-object file is refused, not replaced.
-- **Checks.** `status` lists drifted rendered files beside the git summary; `check` prints one line per finding (behind origin or drifted), is silent when clean, and exits 1 on any finding. Drift covers the contract, `HARNESS.md`, and `settings.json`.
+- **Subagents.** `hosts/pi/subagents.json` is merged into `~/.pi/agent/subagents.json`; tracked keys replace home keys, host-only keys survive, and known keys are shape-checked on both sides. A malformed or mis-shaped file is refused. The renderer validates both JSON files before writing any home file, so a refusal leaves the whole home unchanged.
+- **Launcher.** `hosts/pi/bin/pi` renders to `~/.pi/agent/bin/pi` with `{{AGENT_STATE}}` resolved and mode 0755. It is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` only when unset; an explicit value wins. On a pi upgrade, copy the new managed launcher over `hosts/pi/bin/pi` and keep those two defaults.
+- **Checks.** `status` lists drifted rendered files beside the git summary; `check` prints one line per finding (behind origin or drifted), is silent when clean, and exits 1 on any finding. Drift covers the contract, `HARNESS.md`, `settings.json`, `subagents.json`, and `bin/pi` text and execute bit.
+- **Measurement.** `python3 -I <clone>/tools/measure_surface.py` measures a throwaway pi request from the tracked files and prints tool and character counts against the recorded baseline without touching the home.
 
 ## Do not
 
-- Do not hand-edit a rendered file (`~/.pi/agent/AGENTS.md`, `~/.pi/agent/HARNESS.md`, `~/.pi/agent/agents/*`, `~/.pi/agent/prompts/*`, `~/.pi/agent/skills/*`, `~/.pi/agent/settings.json`). Edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone and run `sync`.
+- Do not hand-edit a rendered file (`~/.pi/agent/AGENTS.md`, `~/.pi/agent/HARNESS.md`, `~/.pi/agent/agents/*`, `~/.pi/agent/prompts/*`, `~/.pi/agent/skills/*`, `~/.pi/agent/settings.json`, `~/.pi/agent/subagents.json`, `~/.pi/agent/bin/pi`). Edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone and run `sync`.
 - Do not re-implement the manager's git steps in the session; run every verb through `/agent-state` or `python3 -I <clone>/tools/state.py <verb>`.
 - Do not add a host-only file to `shared/`. A host-only file belongs only in the pi home; tracked pi additions belong under `hosts/pi/`.
 - Do not commit `EXA_API_KEY`; set it in the login shell profile on each machine.

@@ -3,7 +3,7 @@ description: >-
   Read-only documentation drift review for documented behavior or
   authority changes.
 tools: read, bash
-exclude_extensions: pi-mcp-adapter
+exclude_extensions: pi-mcp-adapter, pi-background-tasks, rpiv-todo, pi-hashline-edit-pro, builtin:codemode, builtin:tool-search
 thinking: low
 ---
 

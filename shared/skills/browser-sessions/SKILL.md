@@ -15,9 +15,11 @@ for p in pi-1 pi-2 pi-3; do
 done
 ```
 
-Instances: `chrome-devtools` -> `pi-1` (`chrome_devtools_*`), `chrome-devtools-2` -> `pi-2` (`chrome_devtools_2_*`), `chrome-devtools-3` -> `pi-3` (`chrome_devtools_3_*`).
+Instances: `chrome-devtools` -> `pi-1` (proxy `mcp__chrome_devtools`), `chrome-devtools-2` -> `pi-2` (proxy `mcp__chrome_devtools_2`), `chrome-devtools-3` -> `pi-3` (proxy `mcp__chrome_devtools_3`).
 
 Claim the first free instance.
+
+Call a proxy as `mcp__chrome_devtools({ tool: "evaluate_script", args: { ... } })`; the tools inside are the server's own names, such as `evaluate_script` and `list_network_requests`. On a cold cache, or when the proxy is not in the tool list yet, call `mcp({ server: "chrome-devtools" })` first to connect and load the server's metadata, then call through the gateway as `mcp({ tool: "evaluate_script", args: { ... } })`. The other instances use the matching server name (`chrome-devtools-2`, `chrome-devtools-3`) and proxy suffix.
 
 ## Do not
 

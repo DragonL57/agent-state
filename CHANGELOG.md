@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-51 Cut the pi tool surface and run feature streams in parallel
+
+- `hosts/pi/bin/pi` copies the pi 1.10.0 managed launcher with unset-only `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` defaults; `hosts/pi/settings.json` disables `builtin:codemode` and `builtin:tool-search`; `hosts/pi/subagents.json` sets compact tool descriptions, disables workflows, and caps concurrency at 8; role frontmatter excludes unused tool packages while keeping hook extensions, and `browser-sessions` documents gateway and proxy calls with the cold-cache fallback.
+- `tools/state.py` renders and drift-checks `subagents.json` and executable `bin/pi`, validates both tracked and home JSON before writing any home file, and refuses malformed or mis-shaped JSON; root `subagents.json` is host-only, `.gitignore` anchors `/bin/`, and `tools/measure_surface.py` measures 28 tools, 40,255 tool characters, and a 56,220-character body (including the Exa `websearch` tool) against the baseline 101 / 151,643 / 173,580.
+- Playbooks and the contract replace five-slice waves with feature streams: ready Backlog tasks run together under a cap counting implementers and reviewers (five by default, up to eight with branches or workspaces and one explicit current-turn go-ahead), a shared-checkout stream runs alone, landed streams are reviewed while others run, and batch review stays within the 400-line cap with one verdict per tree. Decision `decision-3` records the choices; `tests/rig-token-surface.test.mjs` and `tests/state.test.mjs` cover the new behavior.
+
 ### TASK-50 Make subagents inherit the session model
 
 - Removed the `model: mistral/deepseek-v4-1-flash-1017` pin from every `shared/agents/*.md` definition so pi-subagents inherits the parent session model instead of failing with a 403.

@@ -1,0 +1,7 @@
+{
+  "defaultMaxTurns": 20,
+  "toolDescriptionMode": "compact",
+  "workflowsEnabled": false,
+  "maxConcurrent": 8,
+  "maxConcurrentForeground": 8
+}

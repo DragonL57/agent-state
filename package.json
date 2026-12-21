@@ -27,6 +27,7 @@
     "extensions/websearch/",
     "tools/state.py",
     "tools/workspace.py",
+    "tools/measure_surface.py",
     "hosts/",
     "README.md",
     "CHANGELOG.md",

@@ -249,13 +249,23 @@ Before the first `todo list` of a request that will edit a file or write a plan,
 `{{AGENT_STATE}}/.rig/playbooks/workflow.md`. Before the first `Agent` call, read
 `{{AGENT_STATE}}/.rig/playbooks/review.md`.
 
-- Never run more than five subagents at the same time. Work in waves: land a
-  code wave of up to five implementers, review that wave, fix what the review
-  finds, then start the next code wave. Code, review, code, review is the
-  rhythm.
+- Feature streams are ready Backlog tasks that run together: one task, one
+  implementer, one branch, worktree, or workspace, its own check, and its own
+  review. A task that is not ready, or whose files another active stream
+  writes, waits.
+- Count implementers and reviewers together. Never run more than five active
+  subagents by default; up to eight active subagents is allowed when every
+  stream has its own branch or workspace and the user gave one explicit
+  go-ahead in the current turn for the extra worktrees or workspaces.
+- A shared-checkout stream runs alone; a stream on its own branch or workspace
+  runs beside it.
+- Review a landed stream while other streams run. Use one review round when the
+  combined diff stays within the 400-line cap in
+  `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`, and give one verdict per stream
+  or tree; otherwise review each stream in its own round and mark the rest
+  `Unverified`.
 - For reviewer choice, the baseline round, and the role triggers, follow
   `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1.
-- Review the finished wave, never a change still being written.
 - Tell each reviewer in its brief the turn budget
   `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3 sets, and point it at
   `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` for the efficiency instruction.

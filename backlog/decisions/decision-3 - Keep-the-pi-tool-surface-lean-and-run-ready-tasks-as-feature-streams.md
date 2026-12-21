@@ -1,0 +1,40 @@
+---
+id: decision-3
+title: Keep the pi tool surface lean and run ready tasks as feature streams
+date: '2026-12-21T08:04:52Z'
+status: accepted
+---
+## Context
+
+<!-- SECTION:CONTEXT:BEGIN -->
+Every pi request carries every tool schema, including deferred MCP tools and helper tools that no role uses: the measured baseline was 101 tools, 151,643 tool characters, and a 173,580-character mock request body. The parallel flow also used fixed five-slice waves with a review barrier, so independent Backlog tasks serialized even when their files did not collide.
+<!-- SECTION:CONTEXT:END -->
+
+## Decision
+
+<!-- SECTION:DECISION:BEGIN -->
+- **The launcher owns one unset-only env default pair.** The tracked `hosts/pi/bin/pi` is a copy of the pi 1.10.0 managed launcher that sets `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` only when unset, then exports both. Explicit values, including an empty value, win. MCP stays reachable through the `mcp` gateway and `mcp__<server>` proxies; background work keeps the process tools.
+- **Tracked pi configuration is rendered and drift-checked.** `hosts/pi/settings.json` appends `-builtin:codemode` and `-builtin:tool-search`. `hosts/pi/subagents.json` sets compact tool descriptions, disables workflows, and caps concurrency at 8. `tools/state.py` merges both JSON files without partial writes, rejects malformed or mis-shaped JSON before touching the home, and renders the launcher with mode 0755. Both root `settings.json` and `subagents.json` stay host-only, while `hosts/pi/**` is trackable because `.gitignore` anchors `/bin/` to the clone root.
+- **Roles drop tool packages, not hook extensions.** Agent frontmatter keeps hook-only extensions loaded and excludes `pi-mcp-adapter`, `pi-background-tasks`, `rpiv-todo`, `builtin:codemode`, and `builtin:tool-search` from read-only roles and `fallback-runner`; the implementer keeps `pi-hashline-edit-pro`; `uiux-reviewer` keeps `pi-mcp-adapter`, uses `mcp__*`, and excludes the other tool packages. `browser-sessions` documents proxy calls and the cold-cache `mcp({ server })` fallback.
+- **A feature stream is one ready Backlog task.** Streams run together when their files are disjoint and each owns a branch, worktree, or workspace plus its own check and review. The cap counts implementers and reviewers: five active subagents by default, up to eight when every stream owns a branch or workspace and the user gives one explicit current-turn go-ahead naming each worktree/workspace; destroy keeps its own go-ahead. A shared-checkout stream runs alone.
+- **Review lands per stream, not per wave.** A landed stream is reviewed while other streams run. A batch gets one review round only when its combined diff stays within `reviewing.md` E1's 400-line cap, the brief names each stream's revision and tree, and the round returns one verdict per stream or tree under A5's one approval per tree; otherwise it splits by stream and marks the rest `Unverified`.
+- **One reproducible measurement.** `tools/measure_surface.py` runs a mock OpenAI-completions server against a throwaway pi home built from the tracked files and prints tool count, tool characters, message characters, and body characters without modifying the home.
+<!-- SECTION:DECISION:END -->
+
+## Alternatives
+
+- **Keep deferred MCP tools and per-request helper tools in every prompt.** Rejected: the 64 deferred MCP schemas and built-in helpers cost 114,458 tool characters in the measured baseline, and the gateway or a namespace proxy reaches the same servers with one small tool call. Chosen instead: the tracked launcher defaults `MCP_DIRECT_TOOLS=__none__` while keeping an explicit value available.
+- **Delete the packages that provide unused tools.** Rejected: `pi-background-tasks`, `pi-mcp-adapter`, `pi-hashline-edit-pro`, and `rpiv-todo` each serve a role or foreground task, and removing a package loses its hook extensions. Chosen instead: disable built-in helpers in tracked settings and exclude tool-bearing extensions per role while keeping hooks.
+- **Give every stream its own checkout with no cap.** Rejected: a shared checkout has one writer, and unbounded subagents oversubscribe the machine and the review loop. Chosen instead: streams own branches, worktrees, or workspaces, a shared-checkout stream runs alone, and the cap counts implementers plus reviewers with a higher ceiling only under explicit isolation and go-ahead.
+- **Keep fixed waves because they are simple.** Rejected: waves wait for the slowest slice and block each review behind the next batch even when tasks touch disjoint files. Chosen instead: dependency-aware feature streams with per-stream reviews and a single batch round only within the 400-line cap.
+
+## Consequences
+
+<!-- SECTION:CONSEQUENCES:BEGIN -->
+- The measured request falls from 101 tools, 151,643 tool characters, and a 173,580-character body to 28 tools, 40,255 tool characters, and a 56,220-character body (message characters 15,817; the Exa `websearch` tool from TASK-49 accounts for one tool and 3,070 characters). A caller can restore direct MCP tools, fusion/delegate/attested features, or workflows with an explicit env value or a local config edit.
+- MCP calls use the gateway (`mcp({ tool, args })`) or a namespace proxy (`mcp__<server>({ tool, args })`); a cold or unconnected proxy uses `mcp({ server: "chrome-devtools" })` first. Deferred per-tool schemas no longer ride in every request.
+- A new tool-bearing extension stays out of a role until that role's frontmatter excludes it or names the tool it needs. Hook-only extensions keep loading in every role.
+- Concurrent streams need branch, worktree, or workspace isolation; the shared checkout stays a single writer, and the 400-line cap can force sequential review rounds for a large batch.
+- The tracked launcher is a copy of the pi 1.10.0 managed launcher. On a pi upgrade, copy the new launcher over `hosts/pi/bin/pi` and keep the two env defaults; drift checks its text and execute bit.
+- `tests/rig-token-surface.test.mjs` pins the launcher, config, role scopes, browser proxy instructions, and stream wording; `tests/state.test.mjs` pins render, drift, atomic JSON refusal, gitignore, and executable mode behavior.
+<!-- SECTION:CONSEQUENCES:END -->

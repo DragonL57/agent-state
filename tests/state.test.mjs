@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -102,6 +102,20 @@ test("snapshot refuses a host-only file even when it is in the tree", () => {
 	try {
 		const head = git(root, "rev-parse", "HEAD");
 		writeFileSync(join(root, "auth.json"), '{"token":"host"}\n');
+		const { code, err } = manager(root, "snapshot", "chore: leak");
+		assert.equal(code, 1);
+		assert.match(err, /host-only/);
+		assert.equal(git(root, "rev-parse", "HEAD"), head, "the refusal committed nothing");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("snapshot refuses a host-only subagents.json", () => {
+	const root = fixture();
+	try {
+		const head = git(root, "rev-parse", "HEAD");
+		writeFileSync(join(root, "subagents.json"), '{"defaultMaxTurns":20}\n');
 		const { code, err } = manager(root, "snapshot", "chore: leak");
 		assert.equal(code, 1);
 		assert.match(err, /host-only/);
@@ -499,6 +513,7 @@ test("pi settings refuses malformed or mis-shaped JSON", () => {
 		return result;
 	};
 	try {
+		assert.equal(run(root, "sync").code, 0);
 		writeFileSync(join(root, "hosts", "pi", "settings.json"), "{not json\n");
 		writeFileSync(join(pi, "settings.json"), "{}\n");
 		refuse(/not valid JSON/);
@@ -884,4 +899,149 @@ test("a clone inside a home it renders is refused instead of overwriting itself"
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
+});
+
+
+test("sync renders subagents.json and bin/pi with drift and mode checks", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	const trackedSubagents =
+		JSON.stringify({
+			defaultMaxTurns: 20,
+			toolDescriptionMode: "compact",
+			workflowsEnabled: false,
+			maxConcurrent: 8,
+			maxConcurrentForeground: 8,
+		}) + "\n";
+	const snapshot = (...names) =>
+		Object.fromEntries(names.map((name) => [name, readFileSync(join(pi, name), "utf8")]));
+	try {
+		writeFileSync(join(root, "hosts", "pi", "subagents.json"), trackedSubagents);
+		mkdirSync(join(root, "hosts", "pi", "bin"), { recursive: true });
+		writeFileSync(
+			join(root, "hosts", "pi", "bin", "pi"),
+			"#!/bin/sh\n# copy of {{AGENT_STATE}} pi 1.10.0\n: \"${MCP_DIRECT_TOOLS=__none__}\"\n",
+		);
+		chmodSync(join(root, "hosts", "pi", "bin", "pi"), 0o755);
+		writeFileSync(
+			join(pi, "subagents.json"),
+			JSON.stringify({ outputTranscript: false, defaultMaxTurns: 5 }) + "\n",
+		);
+
+		let result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		const subagents = JSON.parse(readFileSync(join(pi, "subagents.json"), "utf8"));
+		assert.equal(subagents.outputTranscript, false, "the host-only key survives the merge");
+		assert.equal(subagents.defaultMaxTurns, 20, "the tracked key replaces the host value");
+		assert.equal(subagents.toolDescriptionMode, "compact");
+		assert.equal(subagents.workflowsEnabled, false);
+		assert.equal(subagents.maxConcurrent, 8);
+		assert.equal(subagents.maxConcurrentForeground, 8);
+		const launcher = join(pi, "bin", "pi");
+		assert.equal(
+			readFileSync(launcher, "utf8"),
+			"#!/bin/sh\n# copy of " + root + " pi 1.10.0\n: \"${MCP_DIRECT_TOOLS=__none__}\"\n",
+		);
+		assert.equal(statSync(launcher).mode & 0o777, 0o755);
+		assert.equal(run(root, "check").code, 0);
+
+		const homeSubagents = JSON.parse(readFileSync(join(pi, "subagents.json"), "utf8"));
+		homeSubagents.toolDescriptionMode = "full";
+		writeFileSync(join(pi, "subagents.json"), JSON.stringify(homeSubagents) + "\n");
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /subagents\.json is stale/);
+		assert.equal(run(root, "sync").code, 0);
+
+		writeFileSync(join(pi, "bin", "pi"), "#!/bin/sh\necho edited\n");
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /bin[\\/]pi is stale/);
+		assert.equal(run(root, "sync").code, 0);
+
+		chmodSync(launcher, 0o444);
+		result = run(root, "check");
+		assert.equal(result.code, 1, "a missing execute bit is drift");
+		assert.match(result.out, /bin[\\/]pi is stale/);
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(statSync(launcher).mode & 0o777, 0o755, "sync repairs a read-only launcher's execute bit");
+
+		// One malformed source refuses the whole render, not just its own file.
+		writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
+		writeFileSync(join(pi, "settings.json"), '{"hostOnly":true,"defaultTools":["read"]}\n');
+		writeFileSync(join(pi, "subagents.json"), '{"hostOnly":true,"defaultMaxTurns":1}\n');
+		writeFileSync(join(pi, "bin", "pi"), "#!/bin/sh\necho old\n");
+		chmodSync(join(pi, "bin", "pi"), 0o755);
+		const before = snapshot("AGENTS.md", "settings.json", "subagents.json", "bin/pi");
+		writeFileSync(join(root, "hosts", "pi", "subagents.json"), "{not json\n");
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /not valid JSON/);
+		assert.deepEqual(snapshot("AGENTS.md", "settings.json", "subagents.json", "bin/pi"), before);
+		assert.equal(statSync(join(pi, "bin", "pi")).mode & 0o777, 0o755);
+
+		writeFileSync(join(root, "hosts", "pi", "subagents.json"), trackedSubagents);
+		for (const [bad, pattern] of [
+			['{"defaultMaxTurns":-1}\n', /defaultMaxTurns/],
+			['{"defaultMaxTurns":true}\n', /defaultMaxTurns/],
+			['{"maxConcurrent":0}\n', /maxConcurrent/],
+			['{"maxConcurrentForeground":-1}\n', /maxConcurrentForeground/],
+			['{"toolDescriptionMode":1}\n', /toolDescriptionMode/],
+			['{"workflowsEnabled":"no"}\n', /workflowsEnabled/],
+		]) {
+			writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
+			writeFileSync(join(root, "hosts", "pi", "subagents.json"), bad);
+			result = run(root, "sync");
+			assert.equal(result.code, 1, bad);
+			assert.match(result.err, pattern);
+			assert.equal(readFileSync(join(pi, "AGENTS.md"), "utf8"), "# kept\n", `no write on ${bad}`);
+		}
+
+		writeFileSync(join(root, "hosts", "pi", "subagents.json"), trackedSubagents);
+		for (const [bad, pattern] of [
+			["{not json\n", /not valid JSON/],
+			['{"maxConcurrent":0}\n', /maxConcurrent/],
+		]) {
+			writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
+			writeFileSync(join(pi, "subagents.json"), bad);
+			result = run(root, "sync");
+			assert.equal(result.code, 1, bad);
+			assert.match(result.err, pattern);
+			assert.equal(readFileSync(join(pi, "AGENTS.md"), "utf8"), "# kept\n", `no write on home ${bad}`);
+			assert.equal(readFileSync(join(pi, "subagents.json"), "utf8"), bad, "bad home file untouched");
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("missing subagents and launcher sources are skipped without touching home files", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		mkdirSync(join(pi, "bin"), { recursive: true });
+		writeFileSync(join(pi, "subagents.json"), '{"defaultMaxTurns":7}\n');
+		writeFileSync(join(pi, "bin", "pi"), "#!/bin/sh\necho kept\n");
+		chmodSync(join(pi, "bin", "pi"), 0o755);
+		const result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		assert.equal(readFileSync(join(pi, "subagents.json"), "utf8"), '{"defaultMaxTurns":7}\n');
+		assert.equal(readFileSync(join(pi, "bin", "pi"), "utf8"), "#!/bin/sh\necho kept\n");
+		assert.equal(run(root, "check").code, 0, "missing sources are not drift");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("the root bin ignore stays anchored so hosts/pi/bin/pi is trackable", () => {
+	const repo = new URL("..", import.meta.url).pathname;
+	const ignored = (path) =>
+		spawnSync("git", ["-C", repo, "check-ignore", "--no-index", "-q", path], { encoding: "utf8" }).status === 0;
+	assert.ok(readFileSync(join(repo, ".gitignore"), "utf8").split("\n").includes("/bin/"));
+	assert.ok(ignored("bin/pi"), "the clone root bin path stays ignored");
+	assert.ok(!ignored("hosts/pi/bin/pi"), "the tracked launcher source is ignored");
 });

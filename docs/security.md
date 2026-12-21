@@ -31,13 +31,15 @@ Never commit these root names (`HOST_ONLY` in `tools/state.py`):
 
 - `.env`, `.env.keys`: environment credentials and dotenvx private keys
 - `auth.json`, `trust.json`, `models-store.json`: OAuth tokens, trust state, and model caches
-- `settings.json`: pi's own home settings. The tracked portable subset lives at `hosts/pi/settings.json`.
+- `settings.json`, `subagents.json`: pi's own home settings. The tracked portable subsets live at `hosts/pi/settings.json` and `hosts/pi/subagents.json`.
 - `sessions/`: pi session transcripts
 - `npm/`, `git/`, `bin/`, `node_modules/`, `install/`: runtime state and installed packages
 - `mcp-cache.json`, `mcp-npx-cache.json`, `cache/`, `downloads/`, `.last-cleanup`: caches, downloads, and cleanup state
 - `observations/local/`: private observation bodies
 
 The match is case-insensitive at the repository root. A directory entry also matches its bare path and its prefix, so a symlink at `observations/local` is refused. A file entry also matches copies beside it such as `settings.json.bak` and `settings.json.bak.20261119144853`. A template suffix `.example`, `.sample`, or `.template` stays trackable, so `.env.example` and `settings.json.example` can be committed.
+
+`hosts/pi/settings.json`, `hosts/pi/subagents.json`, and `hosts/pi/bin/pi` are tracked portable sources, not host-local copies. `.gitignore` anchors `/bin/` to the clone root so `hosts/pi/bin/pi` stays trackable while the clone's root `bin/` remains host-only.
 
 `snapshot` refuses tracked host-only paths in the index or `HEAD`, unstages any host-only path that enters the staged set, and leaves the index unchanged on a refusal before staging. A tracked-path refusal reports the offending paths as `Tracked host-only files: ...`. When the staged diff is empty, `snapshot` prints `Nothing to commit.`; otherwise it commits locally with the given message, or `chore: update agent state` when the message is empty. `push` repeats the tracked host-only check against the index and `HEAD` before uploading. `observe.py check` reports an `observations/local/` path that Git tracks or `HEAD` carries; `npm run check` and CI run it. A plain `git push` that skips the check still publishes before CI sees it.
 

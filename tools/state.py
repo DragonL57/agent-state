@@ -6,9 +6,8 @@ branch is never used: everything lives on `main`) and renders the pi home from
 it:
 
     ~/.pi/agent     pi's home; rendered from shared/ (AGENTS.md, HARNESS.md,
-                    agents, prompts and skills), plus hosts/pi/AGENTS.append.md
-                    and the tracked hosts/pi/settings.json subset
-
+                    agents, prompts and skills), plus hosts/pi additions
+                    (AGENTS.append.md, settings.json, subagents.json, bin/pi)
 Commands:
 
     pull      fetch and fast-forward this clone, then render the pi home
@@ -31,7 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 REPO = "DragonL57/agent-state"
@@ -45,6 +44,7 @@ HOST_ONLY = (
     "trust.json",
     "models-store.json",
     "settings.json",
+    "subagents.json",
     "sessions/",
     "npm/",
     "git/",
@@ -73,6 +73,8 @@ PI = Path("hosts/pi")
 # wiring is.
 SETTINGS = "settings.json"
 PI_ADDITIVE_SETTINGS = ("packages", "extensions")
+SUBAGENTS = "subagents.json"
+LAUNCHER = "bin/pi"
 
 
 def _bind(root: Path) -> None:
@@ -242,8 +244,6 @@ def rewrite_paths(text: str, root: Path) -> str:
     return text.replace("{{AGENT_STATE}}", str(root))
 
 
-
-
 def _read_json_object(path: Path, root: Path | None = None) -> dict | None:
     """Read a JSON object file, rewriting path tokens when root names the clone.
 
@@ -282,6 +282,81 @@ def _merge_additive(
     return entries
 
 
+def _non_negative_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _validate_subagents(path: Path, data: dict, tracked: bool) -> None:
+    rules = {
+        "defaultMaxTurns": (_non_negative_int, "a non-negative integer"),
+        "maxConcurrent": (_positive_int, "a positive integer"),
+        "maxConcurrentForeground": (_non_negative_int, "a non-negative integer"),
+        "toolDescriptionMode": (lambda value: isinstance(value, str), "a string"),
+        "workflowsEnabled": (lambda value: isinstance(value, bool), "a JSON boolean"),
+    }
+    hint = "Fix the tracked subset." if tracked else "Fix it before sync."
+    for key, (valid, expected) in rules.items():
+        if key in data and not valid(data[key]):
+            raise StateError(f"{path} `{key}` must be {expected}. {hint}")
+
+
+def _merge_json_sync(
+    tracked: Path,
+    target: Path,
+    root: Path,
+    additive: tuple[str, ...] = (),
+    check: Callable[[Path, dict, bool], None] | None = None,
+) -> tuple[dict, dict] | None:
+    """Parse both files and return `(current, merged)` without writing.
+
+    None means the tracked file is absent. Additive keys append missing tracked
+    entries to the home list; every other tracked key replaces the home value.
+    `check` validates known shapes before either file is accepted.
+    """
+    subset = _read_json_object(tracked, root)
+    if subset is None:
+        return None
+    if check is not None:
+        check(tracked, subset, True)
+    current = _read_json_object(target)
+    if current is None:
+        current = {}
+    elif check is not None:
+        check(target, current, False)
+    merged = dict(current)
+    for key, value in subset.items():
+        if key in additive:
+            merged[key] = _merge_additive(target, tracked, merged, key, value)
+        else:
+            merged[key] = value
+    return current, merged
+
+
+def _write_json_sync(
+    target: Path, current: dict, merged: dict, mode: str = "write"
+) -> str:
+    """Commit a validated merge plan; `probe` only names the path that would change."""
+    if merged == current:
+        return ""
+    if mode == "write":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(merged, indent=2) + "\n")
+    return str(target)
+
+
+def _json_plan(kind: str, home: Path, root: Path) -> tuple[dict, dict] | None:
+    """Validate one tracked JSON merge; None when its tracked source is absent."""
+    if kind == SETTINGS:
+        return _merge_json_sync(PI / SETTINGS, home / SETTINGS, root, PI_ADDITIVE_SETTINGS)
+    if kind == SUBAGENTS:
+        return _merge_json_sync(PI / SUBAGENTS, home / SUBAGENTS, root, (), _validate_subagents)
+    raise StateError(f"unknown tracked JSON source: {kind}")
+
+
 def pi_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
     """The tracked subset merged into the pi home's settings file.
 
@@ -292,26 +367,25 @@ def pi_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
     user's configuration. `mode="probe"` answers which path the render would
     change, or "" when the file already matches.
     """
-    target = home / SETTINGS
-    tracked = PI / SETTINGS
-    subset = _read_json_object(tracked, root)
-    if subset is None:
+    plan = _json_plan(SETTINGS, home, root)
+    if plan is None:
         return ""
-    current = _read_json_object(target)
-    if current is None:
-        current = {}
-    merged = dict(current)
-    for key, value in subset.items():
-        if key in PI_ADDITIVE_SETTINGS:
-            merged[key] = _merge_additive(target, tracked, merged, key, value)
-        else:
-            merged[key] = value
-    if merged == current:
+    current, merged = plan
+    return _write_json_sync(home / SETTINGS, current, merged, mode)
+
+
+def pi_subagents_sync(root: Path, home: Path, mode: str = "write") -> str:
+    """The tracked subagent settings merged into the pi home's `subagents.json`.
+
+    Known keys are shape-checked on both sides; host-only keys survive and
+    tracked keys replace. `mode="probe"` reports the path that would change.
+    """
+    target = home / SUBAGENTS
+    plan = _json_plan(SUBAGENTS, home, root)
+    if plan is None:
         return ""
-    if mode == "write":
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(merged, indent=2) + "\n")
-    return str(target)
+    current, merged = plan
+    return _write_json_sync(target, current, merged, mode)
 
 
 # --------------------------------------------------------------------- homes
@@ -351,9 +425,16 @@ def check_homes(root: Path) -> None:
             f"AGENT_STATE_DIR there."
         )
 
+
 def _harness_text(root: Path) -> str | None:
     """HARNESS.md beside the contract, with the token resolved, or None when the clone has none."""
     source = root / "HARNESS.md"
+    return rewrite_paths(source.read_text(), root) if source.exists() else None
+
+
+def pi_launcher_text(root: Path) -> str | None:
+    """The tracked launcher, with the token resolved, or None when absent."""
+    source = PI / LAUNCHER
     return rewrite_paths(source.read_text(), root) if source.exists() else None
 
 
@@ -378,7 +459,37 @@ def _drift_harness(home: Path, expected: str | None) -> list[Path]:
     return _drift_file(target, expected)
 
 
+def _drift_launcher(home: Path, expected: str | None) -> list[Path]:
+    """The launcher's text and execute bit; a missing source is skipped like other renders."""
+    if expected is None:
+        return []
+    target = home / LAUNCHER
+    stale = _drift_file(target, expected)
+    if stale:
+        return stale
+    return [] if os.access(target, os.X_OK) else [target]
+
+
+def _render_launcher(home: Path, text: str, written: list[str]) -> None:
+    target = home / LAUNCHER
+    target.parent.mkdir(parents=True, exist_ok=True)
+    stale = _drift_file(target, text)
+    if stale:
+        if target.exists():
+            os.chmod(target, 0o755)
+        target.write_text(text)
+    os.chmod(target, 0o755)
+    written.append(str(target))
+
+
 def _render_pi(root: Path, home: Path, written: list[str]) -> None:
+    # Validate both JSON merges and read the launcher before touching the home, so
+    # a bad JSON file leaves the previous render intact.
+    plans = (
+        (home / SETTINGS, _json_plan(SETTINGS, home, root)),
+        (home / SUBAGENTS, _json_plan(SUBAGENTS, home, root)),
+    )
+    launcher = pi_launcher_text(root)
     home.mkdir(parents=True, exist_ok=True)
     pairs: list[tuple[Path, Path]] = []
     for src in sorted((SHARED / "agents").glob("*.md")):
@@ -400,9 +511,15 @@ def _render_pi(root: Path, home: Path, written: list[str]) -> None:
     (home / "AGENTS.md").write_text(pi_contract(root))
     written.append(str(home / "AGENTS.md"))
     _render_harness(root, home, written)
-    settings = pi_settings_sync(root, home)
-    if settings:
-        written.append(settings)
+    for target, plan in plans:
+        if plan is None:
+            continue
+        current, merged = plan
+        changed = _write_json_sync(target, current, merged)
+        if changed:
+            written.append(changed)
+    if launcher is not None:
+        _render_launcher(home, launcher, written)
     # Text files inside a copied skill keep the token otherwise.
     skill_files = (home / "skills").rglob("*") if (home / "skills").exists() else []
     for path in skill_files:
@@ -421,6 +538,7 @@ def _drift_file(path: Path, expected: str) -> list[Path]:
         return [path]
     return [] if actual == expected else [path]
 
+
 def drift(root: Path) -> Iterator[Path]:
     """Which rendered pi files differ from what the clone would write. Read-only, git-free.
 
@@ -434,6 +552,10 @@ def drift(root: Path) -> Iterator[Path]:
     stale_settings = pi_settings_sync(root, home, mode="probe")
     if stale_settings:
         yield Path(stale_settings)
+    stale_subagents = pi_subagents_sync(root, home, mode="probe")
+    if stale_subagents:
+        yield Path(stale_subagents)
+    yield from _drift_launcher(home, pi_launcher_text(root))
 
 # ------------------------------------------------------------------- commands
 

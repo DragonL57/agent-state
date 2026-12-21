@@ -11,7 +11,7 @@ models-store.json
 sessions/
 npm/
 git/
-bin/
+/bin/
 node_modules/
 /cache/
 mcp-cache.json

@@ -3,7 +3,7 @@ description: >-
   Runs a complete orchestrator-supplied inspection task on an explicitly
   selected model while preserving the repository.
 tools: read, bash
-exclude_extensions: pi-mcp-adapter
+exclude_extensions: pi-mcp-adapter, pi-background-tasks, rpiv-todo, pi-hashline-edit-pro, builtin:codemode, builtin:tool-search
 thinking: high
 ---
 

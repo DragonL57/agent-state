@@ -20,7 +20,7 @@ The rig is a set of small parts that one agent session reads in order. The contr
 
 ```text
 rig source (one clone, beside the pi home)
-  shared/ + hosts/pi/   contract, agents, skills, prompts, pi settings subset
+  shared/ + hosts/pi/   contract, agents, skills, prompts, pi settings/subagents subsets, launcher
   .rig/playbooks/       procedures
   backlog/              task plans and outcomes
   observations/         lessons and review queue
@@ -50,8 +50,8 @@ The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a 
 | 2. Review the plan | Send the plan to `spec-reviewer` when the change is above the single-file exemption; send an architecture sketch or a user-visible code-shape choice to `taste-reviewer`, and anything the user sees or operates to `uiux-reviewer`. Fix valid findings and report what you rejected and why. | Review reports and a reviewed plan. |
 | 3. Resolve blockers and proceed | Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default, and stop only at a stop condition in AGENTS.md. | A proceeding task with recorded choices, or one answered user-question batch. |
 | 4. Write the invariants as failing tests | For shipping code, write the invariants as failing tests and watch them fail. | Failing tests that prove the approach before the change. |
-| 5. Hand off to the implementer | For a delegated change, give the implementer the reviewed plan, the file map, rejected approaches and why, the landed first edit with its verification, and the remaining steps with their checks. Delegate disjoint file slices in parallel; the main session writes a change with no parallel slice. | The change and its tests per slice. |
-| 6. Review | After each code wave lands, run one review round on its whole landed diff with the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `.rig/playbooks/review.md` step 1 adds for the diff. At most five subagents run at once, and each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
+| 5. Hand off to the implementer | For a delegated change, give the implementer the reviewed plan, the file map, rejected approaches and why, the landed first edit with its verification, and the remaining steps with their checks. Run ready Backlog tasks as feature streams when their files do not collide: a shared-checkout stream runs alone, and concurrent streams own a branch, worktree, or workspace. The main session writes a change with no parallel slice. | The change and its tests per stream or slice. |
+| 6. Review | Review each landed stream while other streams keep running. A single stream takes one review round with the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `.rig/playbooks/review.md` step 1 adds for the diff; a batch takes one round only when its combined diff stays within the 400-line cap, with one verdict per stream or tree. Count implementers and reviewers together: at most five active subagents by default, or up to eight when every stream has its own branch or workspace and the user gave one explicit current-turn go-ahead. Each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. | Review reports and verdicts, with each finding fixed, waived, or decided. |
 | 7. Verify and stop | Read the diff, run proportionate checks, and report the real output, including any failure. Mark each `Done when` clause met or not met, record what the checks did not cover, and stop once current criteria and checks pass. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
 | 8. Hand off the session state | Write the session handoff into the task notes: the plan, acceptance criteria, verification evidence, and final summary. | Task notes the next session can resume from. |
 | 9. Learn and commit once | Run the retrospective and automatic upgrade gate; resolve or enter observations; make one local commit without asking for the task (an automatic upgrade also commits its resolution moves). Push, merge, and other gated git actions stay on the user's go-ahead. | One local commit for the task, a task record, and the entered or resolved observations named, or observations: none. |
@@ -74,9 +74,9 @@ pi's home is `~/.pi/agent`. `AGENT_PI_HOME` overrides the home the manager rende
 
 ### What sync renders
 
-`sync` renders the contract, `HARNESS.md`, agents, prompts, and skills into the pi home, and merges the tracked settings subset. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No shared file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings merge, drift coverage, and troubleshooting.
+`sync` renders the contract, `HARNESS.md`, agents, prompts, and skills into the pi home, merges the tracked settings and subagents subsets, and renders the tracked launcher. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No shared file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings merge, drift coverage, and troubleshooting.
 
-Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`) or a key the tracked settings subset owns; edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
+Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `bin/pi`) or a key the tracked settings or subagents subset owns; edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
 
 ### Commands
 
@@ -103,6 +103,8 @@ Restart pi, then connect the clone from the quick start:
 `configure` connects `origin` if the clone has none, then renders the pi home. A clone made with `git clone` already has `origin`, so `configure` reports that origin is already set and stops; run the quick start's `sync` to render. If the clone does not exist, `configure` errors with the `git clone` line instead of creating state inside the pi home. Pass a URL to use a fork: `/agent-state configure https://github.com/you/agent-state.git`.
 
 The extension lives in `extensions/pi-state/`. `package.json` declares it under the `pi` key as `./extensions/pi-state/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-state/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. The extension finds the clone through `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`.
+
+`sync` also renders `~/.pi/agent/bin/pi` from `hosts/pi/bin/pi` and merges `hosts/pi/subagents.json`. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, subagent descriptions use compact mode with workflows off and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `hosts/pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints the request counts.
 
 ### Early compaction
 
@@ -163,8 +165,8 @@ shared/              the rig source rendered to the pi home
   agents/            agent definitions, copied to ~/.pi/agent/agents/
   prompts/           slash commands such as /duo
   skills/            SKILL.md trees, copied to ~/.pi/agent/skills/
-hosts/pi/            pi-only: AGENTS.append.md and the portable settings.json subset
-                     (merged into ~/.pi/agent/settings.json; packages and extensions additive)
+hosts/pi/            pi-only: AGENTS.append.md, settings.json, subagents.json, bin/pi
+                     (merged or rendered into ~/.pi/agent; packages and extensions additive)
 .rig/playbooks/      the playbooks the contract reads
 backlog/             Backlog tasks and their plans, notes, and summaries
 observations/        one file per correction or repeated workflow; local/ is untracked
@@ -174,6 +176,7 @@ extensions/websearch/ web search through Exa: core.ts and index.ts
 tools/state.py       the manager
 tools/observe.py     the observation store: new, list, check, brief, resolve
 tools/workspace.py   the workspace manager: create, list, status, destroy, gc
+tools/measure_surface.py the request-surface measurement: tools and character counts
 tests/               tests for the manager, observation store, rig rules, and extension
 docs/                design, rendering, and security notes
 ```
@@ -184,7 +187,7 @@ The npm package is `agent-state` (MIT), and its `pi` manifest points at `./exten
 
 ## Secrets
 
-Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `hosts/pi/settings.json` portable and track a template such as `.env.example` with no real values.
+Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `hosts/pi/settings.json`, `hosts/pi/subagents.json`, and `hosts/pi/bin/pi` portable and track a template such as `.env.example` with no real values.
 
 ## Who this repository is for
 
@@ -200,6 +203,7 @@ npm run typecheck           # tsc --noEmit
 npm run check:observations  # the observation store
 npm run check               # all three
 python3 -I tools/state.py check   # drift and currency for the rendered pi home
+python3 -I tools/measure_surface.py # request-surface counts against the recorded baseline
 ```
 
 The suite renders into temporary homes only. With `AGENT_STATE_TEST=1` set, `sync`, `pull`, `status`, `check`, and `hosts` refuse to render or report a home unless `AGENT_PI_HOME` is given; `snapshot` and `push` do not read a home and still run. Every test that spawns the manager hands over a pi home. CI runs `npm ci`, `npm run check`, and `npm pack --dry-run --ignore-scripts` on the Node version in `.node-version`.

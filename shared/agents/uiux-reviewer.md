@@ -5,8 +5,8 @@ description: >-
   rules as the floor everywhere. Runs at plan time for a new screen,
   component, layout, style, interface copy, or flow, and on a diff that alters
   what a user sees or operates.
-tools: read, bash, codemode
-extensions: pi-mcp-adapter, builtin:codemode
+tools: read, bash, mcp__*
+exclude_extensions: pi-background-tasks, rpiv-todo, pi-hashline-edit-pro, builtin:codemode, builtin:tool-search
 thinking: high
 ---
 

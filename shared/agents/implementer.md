@@ -3,7 +3,7 @@ description: >-
   Implements a reviewed plan, one slice at a time. Simple code over clever
   code. Stops and reports a missing handoff or plan contradiction with the real code.
 tools: read, bash, write
-exclude_extensions: pi-mcp-adapter
+exclude_extensions: pi-mcp-adapter, pi-background-tasks, rpiv-todo, builtin:codemode, builtin:tool-search
 thinking: medium
 ---
 
