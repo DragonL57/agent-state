@@ -236,7 +236,7 @@ test("the workflow plan routes each condition and the tool table keeps only two 
 		["any document, playbook, prompt, or multi-line commit message", "writing.md"],
 		["a bug fix or a failure whose cause is unknown", "debugging.md"],
 		["shipping code or tests", "testing.md"],
-		["a slice that runs a server, database, or other stack, or a task that changes workspaces", "workspaces.md"],
+		["a unit that runs a server, database, or other stack, or a task that changes workspaces", "workspaces.md"],
 		[
 			"a change that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix",
 			"security.md",

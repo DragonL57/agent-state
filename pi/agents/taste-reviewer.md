@@ -1,7 +1,7 @@
 ---
 description: >-
   Read-only taste review of a working diff, normally near the end of a
-  logical slice.
+  change.
 tools: read, bash
 exclude_extensions: pi-mcp-adapter, pi-background-tasks, rpiv-todo, pi-hashline-edit-pro, builtin:codemode, builtin:tool-search
 thinking: high

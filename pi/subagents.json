@@ -1,5 +1,5 @@
 {
-  "defaultMaxTurns": 20,
+  "defaultMaxTurns": 40,
   "toolDescriptionMode": "compact",
   "workflowsEnabled": false,
   "maxConcurrent": 8,

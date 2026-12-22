@@ -64,7 +64,7 @@ test("the measure home holds only rendered files and existing runtime links", ()
 		assert.deepEqual(settings.defaultTools, ["read", "bash", "write"]);
 		const subagents = JSON.parse(readFileSync(join(home, "subagents.json"), "utf8"));
 		assert.equal(subagents.hostOnly, undefined);
-		assert.equal(subagents.defaultMaxTurns, 20);
+		assert.equal(subagents.defaultMaxTurns, 40);
 		assert.equal(readFileSync(join(home, "pi-permissions.jsonc"), "utf8"), read("pi/pi-permissions.jsonc"));
 	} finally {
 		rmSync(fakePi, { recursive: true, force: true });

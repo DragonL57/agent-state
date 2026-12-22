@@ -17,8 +17,7 @@ test("the pre-dispatch gate and implementer certification block are pinned", () 
 		"Check: <command> -> exit <code>: <result line>",
 		"Criteria: <each acceptance criterion met, or the one unmet>",
 		"Risks: <unresolved risk or none>",
-		"compares the block with `git status --porcelain -- <stream files>` and `git diff -- <stream files>`",
-		"and the recorded Check line before launching reviewers",
+		"The orchestrator compares the block with the owned files against that baseline and the recorded Check line before launching reviewers.",
 		"missing field, a check run before the last edit, or a mismatch returns the work to the implementer",
 	]) {
 		assert.ok(parallel.includes(phrase), `parallel.md is missing: ${phrase}`);

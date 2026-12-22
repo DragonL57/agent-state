@@ -132,11 +132,11 @@ owner only.
   crypto, personal data, or a new dependency, hardens or exposes a host, or is
   a security fix, which goes to `spec-reviewer` on the security checklist.
   Report a change with no reviewer as the single-file exemption.
-- **Delegate only a slice that can run beside another.** Plan the change as
-  slices that name their files; two slices with no common file run at the same
-  time. When a change has no parallel slice, the main session writes it. When
-  the slices cannot run together, the plan says why
-  (`{{AGENT_STATE}}/.rig/playbooks/parallel.md`).
+- **Fan out by default.** Plan the change as units that name their files,
+  check, isolation, and turn budget; when a plan has two or more units with
+  disjoint files, spawn one `implementer` per unit in one message. When a
+  change has no parallel unit, the main session writes it. When ready units run
+  serially, the plan says why (`{{AGENT_STATE}}/.rig/playbooks/parallel.md`).
 - End every message that reports a change with one line naming each reviewer and its verdict:
 
       Written by: implementer, 3 files. spec-reviewer: clean. taste-reviewer: changes needed.
@@ -199,29 +199,38 @@ to a third party.
 ## Delegation
 
 The main session is the orchestrator: it plans, briefs, judges findings,
-verifies, and reports, and it writes a change that has no parallel slice itself.
+verifies, and reports, and it writes a change that has no parallel unit itself.
 It is the only actor that talks to the user and the only one that decides what
 lands.
 
 Before the first `todo list` of a request that will edit a file or write a plan, read
 `{{AGENT_STATE}}/.rig/playbooks/workflow.md`. Before the first `Agent` call, read
-`{{AGENT_STATE}}/.rig/playbooks/review.md`.
+`{{AGENT_STATE}}/.rig/playbooks/review.md`. Read
+`{{AGENT_STATE}}/.rig/playbooks/parallel.md` at plan time for any work that writes two or more files.
 
-- Feature streams are ready Backlog tasks that run together: one task, one
-  implementer, one branch, worktree, or workspace, its own check, and its own
-  review. A task that is not ready, or whose files another active stream
-  writes, waits.
-- Count implementers and reviewers together. Never run more than five active
-  subagents by default; up to eight active subagents is allowed when every
-  stream has its own branch or workspace and the user gave one explicit
-  go-ahead in the current turn for the extra worktrees or workspaces.
-- A shared-checkout stream runs alone; a stream on its own branch or workspace
-  runs beside it.
-- Review a landed stream while other streams run. Use one review round when the
+- Fan out by default. When a plan has two or more units with disjoint files,
+  spawn one `implementer` per unit in one message. A feature stream is one
+  ready Backlog task that fans out into units and runs its own check and
+  review. A task or unit waits when a dependency is not done, when another
+  active unit or stream writes one of its files, or when its reviewer has not
+  closed the last must-fix. When a change has no parallel unit, the main
+  session writes it; a plan that hands a single unit to one implementer states
+  why in one clause.
+- Count implementers and reviewers together. The cap is eight active subagents
+  by default; five is the start when the split is uncertain. Persistent
+  worktrees and rig workspaces need one explicit go-ahead in the current turn
+  naming each planned worktree or workspace; destroy keeps its own go-ahead.
+- Isolation ladder: read-only `Explore` agents need no go-ahead; shared-checkout
+  writers own disjoint files, run no git command, and stay at five or fewer;
+  worktree units use `Agent(isolation: "worktree")`; runtime units use a rig
+  workspace.
+- Review a landed unit or stream while other units and streams run. Launch
+  every reviewer of a round in one message. Use one review round when the
   combined diff stays within the 400-line cap in
   `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`, and give one verdict per stream
-  or tree; otherwise review each stream in its own round and mark the rest
-  `Unverified`.
+  or tree; otherwise split into under-cap batches, launch every batch's
+  reviewers in the same message, and mark a batch that cannot start within the
+  active-subagent cap `Unverified`.
 - For reviewer choice, the baseline round, and the role triggers, follow
   `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1. The orchestrator never
   reviews its own change in place of them, never asks the user whether to
@@ -275,6 +284,9 @@ plain short sentences, and keep every fact, number, path, and command exact.
   (`{{AGENT_STATE}}/.rig/playbooks/loop.md`). Read-only commands (`status`,
   `log`, `diff`, `show`, `blame`, `config --get`) stay fine. `git clean -ndx`
   (dry-run, keep `-n`) stays read-only.
+- Agent temporary worktrees (`isolation: "worktree"`) are created and removed
+  by the tool and need no go-ahead; persistent `git worktree add` and
+  `git worktree remove` keep it.
 - A change that touches a path on the sensitive-path list in `HARNESS.md` waits
   for the user's own read before sync or commit.
 - push, ship, land, and commit mean finish the work first: close the tracker

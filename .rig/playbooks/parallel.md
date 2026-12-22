@@ -1,16 +1,120 @@
 # Parallel agents
 
-Read this after `{{AGENT_STATE}}/.rig/playbooks/workflow.md` steps 1 and 5, when several ready Backlog tasks can run as feature streams.
+Read this at plan time (workflow step 1) for any work that writes two or more files, and at workflow steps 5 and 6 for handoff and review. It owns units, the fan-out default, isolation, the brief, global verification, tail handling, and batched review.
 
-For a small or short-lived project, give it one implementer at a time. Run streams in parallel only when the time they save is longer than the time they cost to set up and merge.
+## The fan-out default
 
-## Feature streams
+When a task or batch has two or more units that write disjoint files, spawn one agent per unit in one message. A single serial implementer is the exception the plan justifies in one clause. Three moments carry the work:
 
-A feature stream is one ready Backlog task that runs its own plan, implementer, review, and verification on its own branch or workspace. A task waits when a dependency is not done, when another active stream writes one of its files, or when its reviewer has not closed the last must-fix. Streams that touch no shared file run at the same time.
+- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, spawn 2 to 4 `Explore` agents in one message. Read-only recon needs no isolation and no go-ahead; budget 25 turns per agent.
+- Build units: after the plan, spawn one `implementer` per ready unit in one message; budget 50 turns per unit, and narrow the unit instead of raising the budget.
+- Review batches: after units land, launch every reviewer of a batch in one message (the review playbook owns the roles and budgets).
 
-The cap is the active-subagent cap in `AGENTS.md`. The cap counts implementers and reviewers together, and the orchestrator is not counted. The default cap is five active subagents. Raise it to up to eight only when every stream has its own branch or workspace, the work fits memory and CPU, and the user gave one explicit go-ahead in the current turn naming the extra worktrees or workspaces. When the count is at the cap, a finished implementer or reviewer frees a slot for the next ready stream; do not hold the batch for a barrier.
+A feature stream is one ready Backlog task that runs its own plan, units, review, and verification on its own branch, worktree, or workspace. A task waits when a dependency is not done, when another active unit or stream writes one of its files, or when its reviewer has not closed the last must-fix. Work in two or more active streams that touch no shared file runs at the same time.
 
-A shared-checkout stream runs alone: no other stream writes the shared checkout while it runs. A stream on its own branch or workspace runs beside it. When only one stream is ready, one implementer still owns its files and one review follows.
+## Units
+
+A unit is the smallest self-contained deliverable: one behavior with its code, tests, and docs in one agent. Do not split one behavior's code and tests across two agents. One Backlog task can fan out into several units; a Backlog task per unit is not required. A unit names its owned files, check command, isolation, turn budget, and the unit it waits for.
+
+## Foundations first, then parallel
+
+Put the foundations in the working tree before the parallel units start: one unit or the orchestrator owns the enum every unit touches, the state machine, the shared constants, and any shared test helper or fixture. Dependent units name the foundation unit in their wait. When two units would write the same file, branch, or key, split the target so each owns its part, or run them one after the other. Add coordination only when one shared writer is a real invariant.
+
+When you change an API, keep its callers working.
+
+## Isolation ladder
+
+Pick the cheapest rung that fits the unit:
+
+- Read-only work: no isolation, no go-ahead.
+- Shared-checkout writers own disjoint files, spawn at most five in one checkout, run no git command, and regenerate no shared artifact: lockfile, codegen output, formatter output, snapshot, or shared test helper. Each check covers the unit's own files; a failure outside them is reported and left alone. The orchestrator commits only after the wave lands.
+- Worktree units spawn with `Agent(isolation: "worktree")`. The tool creates a temporary worktree at `HEAD` and removes it on completion; commits land on a `pi-agent-*` branch. The temporary tree needs no user go-ahead. Use it when the unit runs git, needs an isolated check, or the checkout already holds five writers.
+- Runtime units: a server, database, containers, or service-backed tests use a rig workspace, following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`.
+
+## Cap and concurrency
+
+Count implementers and reviewers together. The cap is eight active subagents by default, matching the tracked `maxConcurrent: 8`; five is the recommended start when the split is uncertain. Launch every ready unit of a wave in one message and let the harness queue the rest. A finished agent frees a slot. Raising the cap above eight takes a user go-ahead and a matching `maxConcurrent` change.
+
+Persistent worktrees (`git worktree add`) and rig workspace create keep the user's go-ahead: one explicit current-turn go-ahead names every planned worktree or workspace, and destroy keeps its own go-ahead; `git worktree remove` follows the same rule.
+
+## The brief is the whole context
+
+Give each agent the goal, the files it owns, and its check command in the brief; step 5's brief covers the rest. Do not rely on context outside the brief: a fresh agent knows only what its brief contains. Do not split a task into a brief you cannot write. Put the brief on a durable path inside the repo or the workspace, and when it points at `/tmp`, repeat the essentials in the prompt.
+
+Every unit brief also carries the owned file list, the invariants, the anti-goals and banned patterns, the check command, and the reply fields. A reference example is labelled "example of quality, not a template to copy"; the unit learns from its quality and chooses its own form.
+
+Every implementer brief also states:
+
+- You are not alone in this repo. Do not edit, revert, or reformat anything outside your files.
+- Do not spawn agents yourself.
+- Run at most two builds or tests at once.
+- Stop the background jobs you started and delete your temp files before you finish.
+- Reply in at most 15 lines with findings and file paths, and no raw logs.
+- When the unit runs in a workspace or worktree, state its path and branch, the check command, and the URL when it serves one.
+
+## The pre-dispatch gate
+
+Before spawning an implementer, the orchestrator checks the brief on three points:
+
+- Atomicity: one deliverable that lands on its own, with no other active stream writing its files.
+- Self-containment: the brief carries the goal, reviewed plan, owned files, verified first edit, check command, and acceptance criteria, so a fresh agent needs nothing outside it.
+- Executable success criteria: each acceptance criterion maps to a command or read-back the implementer can run.
+
+Before launch, the orchestrator captures the baseline: the launch commit SHA, or a sha256 manifest of each owned file plus the pre-launch `git status --porcelain` listing.
+
+Every implementer ends its reply with this block after running the check on its last edit:
+
+```text
+Diff: <files changed, each with one-line behavior change>
+Check: <command> -> exit <code>: <result line>
+Criteria: <each acceptance criterion met, or the one unmet>
+Risks: <unresolved risk or none>
+```
+
+The orchestrator compares the block with the owned files against that baseline and the recorded Check line before launching reviewers. A missing field, a check run before the last edit, or a mismatch returns the work to the implementer.
+
+## Verify the fan-out globally
+
+Per-unit checks report counts; the orchestrator runs one global check after every shared-checkout writer in the wave settles. Compare the whole changed set with the baseline: assert every immutable region exactly, allow only the expected mutable changes, and check the flag criteria below.
+
+Flag a changed immutable region, a changed unowned file, a count or structure mismatch, a banned string, a duplicate, and a missing or extra word. Inspect every flag plus samples; a count drop in a deliberately rewritten region is a suspect to investigate.
+
+When a unit makes a judgment call, the unit reports the call and its evidence; the orchestrator verifies the call because a structural check cannot judge meaning.
+
+## Handle the tail
+
+Launch all units of a wave in one message and do not poll while they run. When the wave settles, check the missing ids, read the full output file of any truncated notification, then wait for the notification, resume or steer the straggler, or finish its unit with a deterministic script. One straggler does not block validating the finished units. A worktree straggler is recovered from its branch and outputs with `git apply`, not by `resume`.
+
+Prefer per-file atomic edits or idempotent scripts. When a unit stops at its turn limit, apply its valid outputs instead of rerunning the batch; a resume gets a fresh turn budget. Record each agent id and its output path.
+
+## A stream on its own branch
+
+Worktree units follow the isolation ladder above. Before worktree units spawn, the orchestrator commits the session's foundation and verified first edit by owned path so `HEAD` is the launch base, and records the launch commit; no user approval is needed for that local commit. It commits no file the user changed and spawns no worktree unit that depends on uncommitted user changes.
+
+After a worktree unit finishes, check that `git diff --name-only <launch>..<branch>` lists only owned files and report every extra file. Apply the owned files with `git diff <launch> <branch> -- <owned files> | git apply`; merge, cherry-pick, and push stay on the user's go-ahead. Integrate a worktree unit by its branch, never by `git status`.
+
+## A runtime stream gets a workspace
+
+When a stream runs a server, database, containers, or service-backed tests, give it a rig workspace following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md` instead of the shared checkout or a worktree. Name every workspace the batch needs in one go-ahead request, create the workspaces before spawning the implementers, and put each workspace path, branch, URL, and check command in its brief. A code-only unit stays in the shared checkout or a worktree.
+
+## Start a batch
+
+1. Collect the ready Backlog tasks in plan order. A task is ready when its plan is reviewed, its dependencies are done, and its files overlap no active stream.
+2. Give each stream its tree: the shared checkout, a worktree, or a rig workspace following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`. Creating a persistent worktree or workspace takes one explicit go-ahead in the current turn that names every planned one; destroy keeps its own go-ahead.
+3. Put each stream's brief together before the first spawn, and launch the whole wave in one message; the harness queues units past the active-subagent cap.
+4. When a unit or stream lands, review it under `{{AGENT_STATE}}/.rig/playbooks/review.md` while other units and streams keep running. Read every diff as it lands; a change still being written stays out of review.
+
+## Reviewing landed streams
+
+Review each landed unit or stream as soon as it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` gets one review round launched in one message, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same message; mark a batch that cannot start within the active-subagent cap `Unverified` until its own round. Never approve one tree from another tree's review.
+
+After each merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer.
+
+## Work no stream covers
+
+Before integrating, check work no stream covers for a constant that disagrees across two units, documentation describing deleted behavior, or a stub that stops the feature working end to end.
+
+Hand any leftover work to an `implementer` and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. Run one integration pass under `{{AGENT_STATE}}/.rig/playbooks/review.md`.
 
 ## The plan that makes parallel work
 
@@ -25,90 +129,13 @@ Files
   tests/fixtures/w.ts  fixtures the writer needs
   docs/schema.md       the new cases
 
-Slices
-  F  foundation   src/enum.ts                          check: npm test
-  A  read path    src/reader.ts, tests/fixtures/r.ts   waits: F
-  B  write path   src/writer.ts, tests/fixtures/w.ts   waits: F
-  C  docs         docs/schema.md                       waits: none
+Units
+  F  foundation   src/enum.ts                          check: npm test        shared checkout  50 turns
+  A  read path    src/reader.ts, tests/fixtures/r.ts   waits: F               worktree         50 turns
+  B  write path   src/writer.ts, tests/fixtures/w.ts   waits: F               worktree         50 turns
+  C  docs         docs/schema.md                       waits: none            shared checkout  30 turns
 
-Slices: F, C; A, B after F.
+Fan-out: F first; A, B, C after F in one message.
 ```
 
-Each ready task keeps its own plan and `Slices:` line. A batch is the set of ready tasks whose streams run together; it names each task's tree, files, and check before any spawn.
-
-## Start a batch
-
-1. Collect the ready Backlog tasks in plan order. A task is ready when its plan is reviewed, its dependencies are done, and its files overlap no active stream.
-2. Give each task a tree: the shared checkout, a branch worktree, or a rig workspace following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`. Creating a worktree or workspace takes one explicit go-ahead in the current turn that names every planned one; destroy keeps its own go-ahead.
-3. Put each stream's brief together before the first spawn, and start streams only while the active-subagent cap allows.
-4. When a stream lands, review it under `{{AGENT_STATE}}/.rig/playbooks/review.md` while other streams keep running. Read every diff as it lands; a change still being written stays out of review.
-
-## Pre-dispatch gate
-
-Before spawning an implementer, the orchestrator checks the brief on three points:
-
-- Atomicity: one deliverable that lands on its own, with no other active stream writing its files.
-- Self-containment: the brief carries the goal, reviewed plan, owned files, verified first edit, check command, and acceptance criteria, so a fresh agent needs nothing outside it.
-- Executable success criteria: each acceptance criterion maps to a command or read-back the implementer can run.
-
-Every implementer ends its reply with this block after running the check on its last edit:
-
-```text
-Diff: <files changed, each with one-line behavior change>
-Check: <command> -> exit <code>: <result line>
-Criteria: <each acceptance criterion met, or the one unmet>
-Risks: <unresolved risk or none>
-```
-
-The orchestrator compares the block with `git status --porcelain -- <stream files>` and `git diff -- <stream files>` (for a worktree stream, `git diff <its base> <its branch> -- <its files>`) and the recorded Check line before launching reviewers. A missing field, a check run before the last edit, or a mismatch returns the work to the implementer.
-
-## The brief is the whole context
-
-Give each agent the goal, the files it owns, and its check command in the brief; step 5's brief covers the rest. Do not rely on context outside the brief: a fresh agent knows only what its brief contains. Do not split a task into a brief you cannot write.
-
-Every implementer brief also states:
-
-- You are not alone in this repo. Do not edit, revert, or reformat anything outside your files.
-- Do not spawn agents yourself.
-- Run at most two builds or tests at once.
-- Stop the background jobs you started and delete your temp files before you finish.
-- Reply in at most 15 lines with findings and file paths, and no raw logs.
-- When the stream runs in a workspace, state its path, branch, URL, and check command.
-
-## Foundations first, then parallel
-
-Put the foundations in the working tree before the parallel streams start: one agent owns the enum every stream touches, the state machine, and the shared constants. Then assign each remaining agent files no other stream touches, including any shared test helper or fixture. When two streams would write the same file, branch, or key, split the target so each owns its part, or run them one after the other. Add coordination only when one shared writer is a real invariant.
-
-When you change an API, keep its callers working.
-
-## One checkout, disjoint files
-
-Every code-only stream in the shared checkout runs in that checkout. A stream in the shared checkout runs no git command. Nothing is committed until the work is done and reviewed. Only one shared-checkout stream runs at a time.
-
-Rules for the shared checkout:
-
-- A stream never regenerates a shared artifact: a lockfile, codegen output, formatter output, or a snapshot. Hand install, codegen, format, and snapshot updates to one `implementer` after every stream lands.
-- A stream's check covers its own files. When a check fails outside its file set, the stream reports that failure and leaves the file alone. The orchestrator re-runs that check after the neighbour lands.
-- Before integrating, the orchestrator reads each stream with `git diff -- <its files>` and `git status --porcelain -- <its files>`.
-
-## A stream on its own branch
-
-When a code-only stream must merge as its own branch, or must start without the tree's uncommitted work, run it in a worktree. `Agent` takes `isolation: "worktree"` per call: ask for it on that stream and leave the others in the planning tree. Creating a worktree and merging its branch are git commands the user approves first.
-
-The worktree starts from the default branch, with none of the planning tree's uncommitted work. Before spawning, the orchestrator commits workflow step 4's failing tests automatically; no user approval is needed for that local commit.
-
-Integrate a worktree stream by its branch, never by `git status`. Read `git diff <its base> <its branch> -- <its files>`, and merge it after the stream's check passes and the user approves the merge.
-
-## A runtime stream gets a workspace
-
-When a stream runs a server, database, containers, or service-backed tests, give it a rig workspace following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md` instead of the shared checkout or an `Agent` worktree. Name every workspace the batch needs in the go-ahead request, create the workspaces before spawning the implementers, and put each workspace path, branch, URL, and check command in its brief. A code-only stream stays in the shared checkout; a code-only branch uses `isolation: "worktree"`.
-
-## Reviewing landed streams
-
-Review each landed stream as soon as it is ready, while the other streams keep running. When a batch's combined diff stays within the 400-line cap in `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`, one review round may cover the batch, with one verdict per stream or tree and the brief naming each stream's revision and tree. Otherwise review each stream in its own round and leave the rest `Unverified` until their round. Never approve one tree from another tree's review. After each merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer.
-
-## Work no stream covers
-
-Before integrating, check work no stream covers for a constant that disagrees across two streams, documentation describing deleted behavior, or a stub that stops the feature working end to end.
-
-Hand any leftover work to an `implementer` and integrate: read each diff, run checks matched to each artifact's purpose, and trace one user path end to end. Run one integration pass under `{{AGENT_STATE}}/.rig/playbooks/review.md`.
+Each ready task keeps its own plan and `Fan-out:` line. A batch is the set of ready tasks whose streams run together; it names each task's tree, files, and check before any spawn.

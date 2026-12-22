@@ -145,7 +145,7 @@ test("review playbooks decide findings without checkpoints", () => {
 	const worktreeParagraph = read(".rig/playbooks/parallel.md")
 		.split(/\n\s*\n/)
 		.map((paragraph) => flat(paragraph))
-		.find((paragraph) => paragraph.includes("The worktree starts from the default branch"));
+		.find((paragraph) => paragraph.includes("Before worktree units spawn, the orchestrator commits the session's foundation"));
 	assert.ok(worktreeParagraph, "parallel.md is missing the worktree paragraph");
 	assert.ok(
 		worktreeParagraph.includes("no user approval is needed for that local commit"),

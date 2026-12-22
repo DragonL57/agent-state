@@ -44,7 +44,7 @@ files: <paths to read and edit>
 settled facts: <verified facts and their sources>
 rejected approaches: <approach and why it was rejected>
 evidence: <commands and outputs that settle a question>
-check: <the command that proves the slice is done>
+check: <the command that proves the change is done>
 budget: <turn limit>
 ```
 

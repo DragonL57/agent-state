@@ -92,7 +92,7 @@ test("the tracked settings and subagents files expose the lean surface", () => {
 
 	const subagents = JSON.parse(read("pi/subagents.json"));
 	assert.deepEqual(subagents, {
-		defaultMaxTurns: 20,
+		defaultMaxTurns: 40,
 		toolDescriptionMode: "compact",
 		workflowsEnabled: false,
 		maxConcurrent: 8,
@@ -164,14 +164,9 @@ test("parallel playbooks run feature streams with a counted cap and per-tree rev
 	const parallel = flat(read(".rig/playbooks/parallel.md"));
 	for (const phrase of [
 		"A feature stream is one ready Backlog task",
-		"counts implementers and reviewers together",
-		"default cap is five active subagents",
-		"up to eight",
-		"Raise it to up to eight only when every stream has its own branch or workspace",
-		"the user gave one explicit go-ahead in the current turn naming the extra worktrees or workspaces",
-		"A shared-checkout stream runs alone",
-		"one explicit go-ahead",
-		"current turn",
+		"Count implementers and reviewers together",
+		"eight active subagents by default",
+		"one explicit current-turn go-ahead names every planned worktree or workspace",
 		"destroy keeps its own go-ahead",
 		"combined diff stays within the 400-line cap",
 		"one verdict per stream",
@@ -197,6 +192,7 @@ test("parallel playbooks run feature streams with a counted cap and per-tree rev
 	const workflow = flat(read(".rig/playbooks/workflow.md"));
 	assert.ok(workflow.includes("when several Backlog tasks are ready, and start feature streams"), "workflow does not route parallel.md");
 	assert.ok(workflow.includes("feature streams"), "workflow does not use feature streams");
+	assert.ok(workflow.includes("any work that writes two or more files, or several ready Backlog tasks"), "workflow step 1 does not route parallel.md");
 	assert.ok(!workflow.includes("Spawn the slices in waves"), "workflow still spawns waves");
 
 	const workspaces = flat(read(".rig/playbooks/workspaces.md"));
@@ -208,12 +204,11 @@ test("parallel playbooks run feature streams with a counted cap and per-tree rev
 
 	const contract = flat(read("pi/AGENTS.md"));
 	for (const phrase of [
-		"Feature streams are ready Backlog tasks that run together",
+		"A feature stream is one ready Backlog task that fans out into units",
 		"Count implementers and reviewers together",
-		"up to eight active subagents is allowed when every stream has its own branch or workspace",
-		"A shared-checkout stream runs alone",
-		"one explicit go-ahead in the current turn for the extra worktrees or workspaces",
-		"Review a landed stream while other streams run",
+		"eight active subagents by default",
+		"one explicit go-ahead in the current turn naming each planned worktree or workspace",
+		"Review a landed unit or stream while other units and streams run",
 		"one review round when the combined diff stays within the 400-line cap",
 		"one verdict per stream or tree",
 	]) {

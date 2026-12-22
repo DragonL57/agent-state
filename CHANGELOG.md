@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### TASK-58 Fan out parallel units and cut the serial delegation path
+
+- `.rig/playbooks/parallel.md` replaces slices with units (one behavior with its code, tests, and docs in one agent) and adds the three fan-out moments launched in one message, the isolation ladder, the eight-active-subagent cap, the self-contained brief, the baseline and global verification gate, and tail handling; worktree units spawn with `Agent(isolation: "worktree")` and integrate by owned files from their branch.
+- `.rig/playbooks/workflow.md` routes `parallel.md` at plan time for any work that writes two or more files, spawns 2 to 4 read-only `Explore` agents beside plan review, batches fan-out at steps 5 and 6, and runs the global baseline check at step 7; `.rig/playbooks/review.md` launches every reviewer of a round in one message and splits over-cap rounds into concurrent under-cap batches; `pi/AGENTS.md` states the fan-out default, the eight-subagent cap, the isolation ladder, concurrent reviews, and the temporary worktree go-ahead exemption in git hygiene.
+- `pi/agents/implementer.md` uses unit wording and defines the unit's owned files and worktree copy; `README.md` rows 1, 5, and 6 describe units, the one-message spawn, the isolation ladder, and the eight-subagent cap; `.rig/playbooks/workspaces.md`, the reviewer role descriptions, and the agentic-system-design pattern reference use unit wording too.
+- `pi/subagents.json` raises `defaultMaxTurns` from 20 to 40 as the omitted-budget safety net.
+- `backlog/decisions/decision-7` records the fan-out model, the eight-subagent cap counting implementers and reviewers, and the temporary worktree exemption; decision-3's stream and review bullets point to it.
+- Tests `tests/rig-fanout.test.mjs` plus updated `tests/rig-token-surface.test.mjs`, `tests/rig-autonomy.test.mjs`, `tests/rig-handoff.test.mjs`, `tests/measure-surface.test.mjs`, and `tests/rig-routing.test.mjs` pin the rules, cap, and default.
+
 ### TASK-57 Add browser and device performance rules to the performance and UI playbooks
 
 - `.rig/playbooks/performance.md` adds browser and device budgets (75th-percentile page loads with LCP 2.5 s, INP 200 ms, CLS 0.1; 100 ms feedback, 50 ms main-thread task, 16.7 ms frame; native cold and warm start to first frame) and five red flags for main-thread stalls, client request waterfalls, layout shift, eager media, and retained or hidden work.
