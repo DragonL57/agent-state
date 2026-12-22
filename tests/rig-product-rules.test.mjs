@@ -86,7 +86,7 @@ test("the product rules gate scope and AI features", () => {
 	const readLine = lineStarting(specReviewer, "Read ");
 	const productPath = "`{{AGENT_STATE}}/.rig/playbooks/product.md`";
 	assert.ok(readLine.includes(productPath), `the read line does not name ${productPath}`);
-	assert.ok(flat(specReviewer).includes("Then judge the diff on seven checks."), "the check count is not seven");
+	assert.ok(flat(specReviewer).includes("Then judge the diff on eight checks."), "the check count is not eight");
 	const s6 = lineStarting(specReviewer, "- **S6**");
 	assert.ok(s6, "S6 is missing");
 	assert.ok(s6.includes("missing product gate from product.md"), "S6 does not name the product gate");

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-56 Add a performance playbook and route performance-sensitive work
+
+- `.rig/playbooks/performance.md` defines the trigger, severity sentence, seven-line sketch, six measurement steps, eleven red flags with checks, and default evidence gates (7 runs per side, extend once to 21, 3% minimum gain, 15% maximum memory growth).
+- `workflow.md` step 1 routes performance-sensitive changes to the playbook and step 7 runs its check; `review.md`, `spec-reviewer` S8, `test-reviewer` V8, `implementer`, `README.md`, and decision-6 carry the route; tests pin the text and check counts.
+
 ### TASK-55 Consolidate the pi source tree and drop the multi-host layout
 
 - Collapsed `shared/` and `hosts/pi/` into `pi/`, mirroring `~/.pi/agent`; merged `AGENTS.append.md` into `pi/AGENTS.md`, moved `HARNESS.md` to `pi/HARNESS.md`, and renamed the `hosts` verb to `info` (`state:`, `pi:`, `origin:`; `hosts` is a usage error).

@@ -9,7 +9,7 @@ The rig is a set of small parts that one agent session reads in order. The contr
 | Part | Where | What it does |
 | --- | --- | --- |
 | Contract | `pi/AGENTS.md` | Rules every session reads: invariants and routing for workflow, delegation, code quality, the response-style pointer, Git safety, and the pi host facts. |
-| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, workspaces, testing, writing, design, docs, UI, product, architecture, security, debugging, loop, prune, and observation review. |
+| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, workspaces, testing, writing, design, docs, UI, product, architecture, security, performance, debugging, loop, prune, and observation review. |
 | Workspaces | `tools/workspace.py`, `.rig/playbooks/workspaces.md` | One branch, one worktree, and one runtime namespace per task in a host-local registry, with a project-owned `.rig-env.sh` adapter for runtime services. |
 | Agents | `pi/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
 | Skills | `pi/skills/` | Instructions an agent loads when a task matches: `agent-state`, `agentic-system-design`, `apple-design`, `browser-sessions`, `grilling`, `instruction-craft`, `project-knowledge`, and `verify-app`. |

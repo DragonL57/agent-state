@@ -90,15 +90,15 @@ test("review and the contract send a trigger-list change to spec-reviewer S7", (
 		"review.md does not name the security exception to the single-file exemption",
 	);
 	assert.ok(
-		review.includes("`spec-reviewer` owns product S6 and security S7."),
-		"review.md does not give spec-reviewer security S7",
+		review.includes("`spec-reviewer` owns product S6, security S7, and performance S8."),
+		"review.md does not give spec-reviewer S6, S7, and S8",
 	);
 
 	const specReviewer = read("pi/agents/spec-reviewer.md");
 	const readLine = lineStarting(specReviewer, "Read ");
 	const securityPath = "`{{AGENT_STATE}}/.rig/playbooks/security.md`";
 	assert.ok(readLine.includes(securityPath), `the read line does not name ${securityPath}`);
-	assert.ok(flat(specReviewer).includes("Then judge the diff on seven checks."), "the check count is not seven");
+	assert.ok(flat(specReviewer).includes("Then judge the diff on eight checks."), "the check count is not eight");
 	const s7 = lineStarting(specReviewer, "- **S7**");
 	assert.ok(s7, "S7 is missing");
 	for (const phrase of [

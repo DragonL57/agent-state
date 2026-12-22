@@ -72,14 +72,14 @@ test("the verification rules require missing project checks and tooling to be en
 
 	const reviewer = flat(read("pi/agents/test-reviewer.md"));
 	for (const sentence of [
-		`Shipping code is judged by the seven checks below.`,
-		`Then judge the evidence on seven checks.`,
+		`Shipping code is judged by the eight checks below.`,
+		`Then judge the evidence on eight checks.`,
 	]) {
 		assert.ok(reviewer.includes(sentence), `test-reviewer.md is missing: ${sentence}`);
 	}
 	const checks = between(
 		reviewer,
-		"Then judge the evidence on seven checks.",
+		"Then judge the evidence on eight checks.",
 		"For each finding, the Role field names the check id",
 	);
 	const v7 = `- **V7** Report a required build, lint, typecheck, or test check the change leaves missing or disabled. Follow \`testing.md\`'s \`## Enable missing checks\` procedure.`;
