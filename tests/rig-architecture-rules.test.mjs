@@ -61,7 +61,7 @@ test("the design and taste reviewer name code slop", () => {
 		assert.ok(design.includes(flag), `the design rule is missing: ${flag}`);
 	}
 
-	const reviewer = read("shared/agents/taste-reviewer.md");
+	const reviewer = read("pi/agents/taste-reviewer.md");
 	const reviewerFlat = flat(reviewer);
 	const architecturePath = "`{{AGENT_STATE}}/.rig/playbooks/architecture.md`";
 	assert.ok(

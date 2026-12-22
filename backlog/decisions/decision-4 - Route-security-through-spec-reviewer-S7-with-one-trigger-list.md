@@ -14,7 +14,7 @@ The contract's # Security rules had no route; workflow step 1 had no security co
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-No security agent. `spec-reviewer` owns S7 against `.rig/playbooks/security.md` and runs on any change the trigger names: one that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix, including a single-file one. One trigger list is used in the workflow route, the review bullet, and the contract carve-out. The 12 # Security rules stay as invariants in `shared/AGENTS.md`.
+No security agent. `spec-reviewer` owns S7 against `.rig/playbooks/security.md` and runs on any change the trigger names: one that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix, including a single-file one. One trigger list is used in the workflow route, the review bullet, and the contract carve-out. The 12 # Security rules stay as invariants in `pi/AGENTS.md`.
 <!-- SECTION:DECISION:END -->
 
 ## Consequences

@@ -47,7 +47,7 @@ test("the rig ships the general interface rules", () => {
 });
 
 test("the interface reviewer names the rulebook and orders it under the HIG", () => {
-	const body = read("shared/agents/uiux-reviewer.md");
+	const body = read("pi/agents/uiux-reviewer.md");
 	const path = "`{{AGENT_STATE}}/.rig/playbooks/ui.md`";
 	assert.ok(lineStarting(body, "Read ").includes(path), `the read line does not name ${path}`);
 	assert.match(
@@ -66,14 +66,14 @@ test("the interface reviewer names the rulebook and orders it under the HIG", ()
 });
 
 test("the implementer reads the interface rules", () => {
-	const body = read("shared/agents/implementer.md");
+	const body = read("pi/agents/implementer.md");
 	const path = "`{{AGENT_STATE}}/.rig/playbooks/ui.md`";
 	assert.ok(lineStarting(body, "1. Read ").includes(path), `the read line does not name ${path}`);
 });
 
 test("the interface rules ban the common AI defaults", () => {
 	const rules = flat(read(".rig/playbooks/ui.md"));
-	const reviewer = flat(read("shared/agents/uiux-reviewer.md"));
+	const reviewer = flat(read("pi/agents/uiux-reviewer.md"));
 	const fragments = [
 		// The gates
 		"Default test: a choice a model would make from the prompt with no product direction is the median default",

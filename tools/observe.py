@@ -137,7 +137,7 @@ def as_date(value: object) -> date:
 
 
 def contract_sections(root_path: Path) -> set[str]:
-    path = root_path / "shared" / "AGENTS.md"
+    path = root_path / "pi" / "AGENTS.md"
     if not path.is_file():
         return set()
     sections: set[str] = set()
@@ -178,7 +178,7 @@ def target_problem(
             return f"contract target {target!r} needs a lowercase heading slug"
         known = contract_sections(root_path) if sections is None else sections
         if name not in known:
-            return f"contract section {name!r} is not a heading in shared/AGENTS.md"
+            return f"contract section {name!r} is not a heading in pi/AGENTS.md"
         return None
 
     if prefix == "tool":
@@ -189,9 +189,9 @@ def target_problem(
         if not SLUG.fullmatch(name):
             return f"target {target!r} needs a lowercase name"
         display = {
-            "skill": f"shared/skills/{name}/SKILL.md",
-            "agent": f"shared/agents/{name}.md",
-            "prompt": f"shared/prompts/{name}.md",
+            "skill": f"pi/skills/{name}/SKILL.md",
+            "agent": f"pi/agents/{name}.md",
+            "prompt": f"pi/prompts/{name}.md",
             "playbook": f".rig/playbooks/{name}.md",
         }[prefix]
 
@@ -349,7 +349,7 @@ def read_body(args: argparse.Namespace) -> str:
 
 
 def cmd_new(root_path: Path, args: argparse.Namespace) -> int:
-    if not (root_path / "shared").is_dir():
+    if not (root_path / "pi").is_dir():
         raise ObserveError(f"not an agent-state clone: {root_path}")
 
     now = datetime.now(timezone.utc)

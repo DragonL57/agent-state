@@ -24,7 +24,7 @@ test("the pre-dispatch gate and implementer certification block are pinned", () 
 		assert.ok(parallel.includes(phrase), `parallel.md is missing: ${phrase}`);
 	}
 
-	const implementer = flat(read("shared/agents/implementer.md"));
+	const implementer = flat(read("pi/agents/implementer.md"));
 	for (const phrase of [
 		"When done, end your reply with this certification block after running the check on your last edit:",
 		"Diff: <files changed, each with one-line behavior change>",

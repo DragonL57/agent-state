@@ -94,7 +94,7 @@ test("review and the contract send a trigger-list change to spec-reviewer S7", (
 		"review.md does not give spec-reviewer security S7",
 	);
 
-	const specReviewer = read("shared/agents/spec-reviewer.md");
+	const specReviewer = read("pi/agents/spec-reviewer.md");
 	const readLine = lineStarting(specReviewer, "Read ");
 	const securityPath = "`{{AGENT_STATE}}/.rig/playbooks/security.md`";
 	assert.ok(readLine.includes(securityPath), `the read line does not name ${securityPath}`);
@@ -110,19 +110,19 @@ test("review and the contract send a trigger-list change to spec-reviewer S7", (
 		assert.ok(s7.includes(phrase), `S7 does not name: ${phrase}`);
 	}
 
-	const implementer = lineStarting(read("shared/agents/implementer.md"), "1. Read ");
+	const implementer = lineStarting(read("pi/agents/implementer.md"), "1. Read ");
 	assert.ok(
 		implementer.includes("`{{AGENT_STATE}}/.rig/playbooks/security.md`"),
 		"the implementer read list does not name security.md",
 	);
 
-	const contract = flat(read("shared/AGENTS.md"));
+	const contract = flat(read("pi/AGENTS.md"));
 	assert.ok(
 		contract.includes(
 			"except a change that touches " +
 				TRIGGER +
 				", hardens or exposes a host, or is a security fix, which goes to `spec-reviewer` on the security checklist. Report a change with no reviewer as the single-file exemption.",
 		),
-		"shared/AGENTS.md does not carve a trigger-list change out of the single-file exemption",
+		"pi/AGENTS.md does not carve a trigger-list change out of the single-file exemption",
 	);
 });

@@ -19,11 +19,11 @@ function filesUnder(entry) {
 }
 
 const instructionFiles = [
-	"shared/AGENTS.md",
+	"pi/AGENTS.md",
 	...filesUnder(".rig/playbooks"),
-	...filesUnder("shared/agents"),
-	...filesUnder("shared/skills"),
-	...filesUnder("shared/prompts"),
+	...filesUnder("pi/agents"),
+	...filesUnder("pi/skills"),
+	...filesUnder("pi/prompts"),
 ];
 
 const playbookNames = readdirSync(join(repoRoot, ".rig/playbooks"))
@@ -77,13 +77,13 @@ test("playbook references use the token, resolve to files, and the read-in-place
 		"docs/rendering.md does not state that playbooks are read in place",
 	);
 	assert.ok(
-		flat(read("shared/AGENTS.md")).includes("Playbook files are read in place from the clone, not rendered."),
-		"shared/AGENTS.md does not state that playbook files are read in place",
+		flat(read("pi/AGENTS.md")).includes("Playbook files are read in place from the clone, not rendered."),
+		"pi/AGENTS.md does not state that playbook files are read in place",
 	);
 });
 
-test("every clone path HARNESS.md and docs/rendering.md name exists in the tracked tree", () => {
-	for (const file of ["HARNESS.md", "docs/rendering.md"]) {
+test("every clone path pi/HARNESS.md and docs/rendering.md name exists in the tracked tree", () => {
+	for (const file of ["pi/HARNESS.md", "docs/rendering.md"]) {
 		const text = read(file);
 		const paths = [...text.matchAll(/\{\{AGENT_STATE\}\}\/([^`\s]+)/g)].map((match) =>
 			match[1].replace(/[.,;:]+$/, ""),
@@ -98,6 +98,20 @@ test("every clone path HARNESS.md and docs/rendering.md name exists in the track
 			assert.equal(listed.status, 0, `git ls-files failed for ${file} path ${path}: ${listed.stderr}`);
 			assert.ok(listed.stdout.trim() !== "", `${file} names a missing tracked path: ${path}`);
 		}
+	}
+	const sensitive = section(read("pi/HARNESS.md"), "## Sensitive paths");
+	for (const path of [
+		"pi/AGENTS.md",
+		"pi/settings.json",
+		"pi/subagents.json",
+		"pi/pi-permissions.jsonc",
+		"pi/bin/pi",
+		"tools/state.py",
+	]) {
+		assert.ok(sensitive.includes(`\`${path}\``), `pi/HARNESS.md sensitive paths omit ${path}`);
+		const listed = spawnSync("git", ["-C", repoRoot, "ls-files", "--", path], { encoding: "utf8" });
+		assert.equal(listed.status, 0, `git ls-files failed for sensitive path ${path}: ${listed.stderr}`);
+		assert.ok(listed.stdout.trim() !== "", `pi/HARNESS.md names a missing sensitive path: ${path}`);
 	}
 });
 
@@ -117,7 +131,7 @@ test("workflow and reviewing use only token paths, and bare short names follow a
 	for (const file of instructionFiles) {
 		if (file === ".rig/playbooks/workflow.md" || file === ".rig/playbooks/reviewing.md") continue;
 		// The apple-design reference cards share basenames with playbooks (writing.md).
-		if (file.startsWith("shared/skills/apple-design/")) continue;
+		if (file.startsWith("pi/skills/apple-design/")) continue;
 		const text = read(file);
 		for (const match of text.matchAll(bareName)) {
 			const name = match[1];
@@ -153,23 +167,23 @@ test("every playbook, agent, skill, and prompt is reachable and no orphans remai
 	for (const name of playbookNames) {
 		assert.ok(isNamed(`${name}.md`, [`.rig/playbooks/${name}.md`]), `playbook ${name}.md is orphaned`);
 	}
-	const agents = readdirSync(join(repoRoot, "shared/agents"))
+	const agents = readdirSync(join(repoRoot, "pi/agents"))
 		.filter((name) => name.endsWith(".md"))
 		.map((name) => name.slice(0, -3));
 	for (const name of agents) {
-		assert.ok(isNamed(name, [`shared/agents/${name}.md`]), `agent ${name} is orphaned`);
+		assert.ok(isNamed(name, [`pi/agents/${name}.md`]), `agent ${name} is orphaned`);
 	}
-	const skills = readdirSync(join(repoRoot, "shared/skills"), { withFileTypes: true })
+	const skills = readdirSync(join(repoRoot, "pi/skills"), { withFileTypes: true })
 		.filter((item) => item.isDirectory())
 		.map((item) => item.name);
 	for (const name of skills) {
-		assert.ok(isNamed(name, [`shared/skills/${name}/`]), `skill ${name} is orphaned`);
+		assert.ok(isNamed(name, [`pi/skills/${name}/`]), `skill ${name} is orphaned`);
 	}
-	const prompts = readdirSync(join(repoRoot, "shared/prompts"))
+	const prompts = readdirSync(join(repoRoot, "pi/prompts"))
 		.filter((name) => name.endsWith(".md"))
 		.map((name) => name.slice(0, -3));
 	for (const name of prompts) {
-		assert.ok(isNamed(name, [`shared/prompts/${name}.md`]), `prompt ${name} is orphaned`);
+		assert.ok(isNamed(name, [`pi/prompts/${name}.md`]), `prompt ${name} is orphaned`);
 	}
 
 	const workflow = read(".rig/playbooks/workflow.md");
@@ -192,11 +206,11 @@ test("every playbook, agent, skill, and prompt is reachable and no orphans remai
 		"workflow.md step 1 does not name agentic-system-design",
 	);
 	assert.ok(
-		read("shared/AGENTS.md").includes("{{AGENT_STATE}}/.rig/playbooks/prune.md"),
-		"shared/AGENTS.md does not name prune.md",
+		read("pi/AGENTS.md").includes("{{AGENT_STATE}}/.rig/playbooks/prune.md"),
+		"pi/AGENTS.md does not name prune.md",
 	);
 	assert.ok(read(".rig/playbooks/ui.md").includes("apple-design"), "ui.md does not name apple-design");
-	const toolRouting = section(read("shared/AGENTS.md"), "# Tool routing");
+	const toolRouting = section(read("pi/AGENTS.md"), "# Tool routing");
 	assert.ok(toolRouting.includes("browser-sessions"), "the tool table does not name browser-sessions");
 	assert.ok(toolRouting.includes("agent-state"), "the tool table does not name agent-state");
 	assert.ok(planStep.includes("grilling"), "workflow.md step 1 does not name grilling");
@@ -287,7 +301,7 @@ test("the workflow plan routes each condition and the tool table keeps only two 
 		"reviewing.md does not own the repository-root contract read",
 	);
 
-	const toolRouting = section(read("shared/AGENTS.md"), "# Tool routing");
+	const toolRouting = section(read("pi/AGENTS.md"), "# Tool routing");
 	assert.ok(
 		flat(toolRouting).includes("ones that fire outside a workflow step"),
 		"the tool table intro does not scope tools outside a workflow step",
@@ -338,7 +352,7 @@ test("removed stale text, the Backlog block, grilling emoji, and old product rou
 			`${file} still has the old README product-to-taste phrase`,
 		);
 	}
-	const grilling = read("shared/skills/grilling/SKILL.md");
+	const grilling = read("pi/skills/grilling/SKILL.md");
 	assert.ok(!grilling.includes("\u2753"), "grilling still has the question emoji");
 	assert.ok(!grilling.includes("\u27A1"), "grilling still has the arrow emoji");
 	assert.ok(grilling.includes("Q1 - **<question title>**"), "grilling format line is missing");
@@ -410,7 +424,7 @@ test("each docs file owns its facts and README and design link instead of repeat
 	assert.ok(security.includes("docs/design.md"), "docs/security.md does not point to docs/design.md");
 	assert.ok(
 		rendering.includes(
-			"The manager requires the clone root to be a Git worktree containing `tools/state.py` or `shared/`",
+			"The manager requires the clone root to be a Git worktree containing `tools/state.py` or `pi/`",
 		),
 		"docs/rendering.md lost the clone validation rule",
 	);
@@ -487,7 +501,7 @@ test("workspace routing, token links, and adapter files are present", () => {
 		"workflow.md does not route workspaces.md",
 	);
 	assert.ok(
-		read("shared/agents/implementer.md").includes(token),
+		read("pi/agents/implementer.md").includes(token),
 		"implementer.md does not link workspaces.md",
 	);
 	assert.ok(

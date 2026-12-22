@@ -421,15 +421,20 @@ test("the tool reads the key from the pi home settings and ignores project setti
 	});
 });
 
-test("the extension is wired into the package, tsconfig, tracked pi settings, and docs", () => {
+test("the extension is wired into tsconfig, tracked pi settings, and docs, and the manifest stays private", () => {
 	const root = new URL("..", import.meta.url);
 	const read = (path) => readFileSync(new URL(path, root), "utf8");
 	const manifest = JSON.parse(read("package.json"));
-	assert.ok(manifest.files.includes("extensions/websearch/"));
-	assert.ok(manifest.pi.extensions.includes("./extensions/websearch/index.ts"));
+	assert.equal(manifest.private, true);
+	assert.equal(manifest.files, undefined);
+	assert.equal(manifest.pi, undefined);
+	assert.equal(manifest.peerDependencies, undefined);
+	assert.equal(manifest.peerDependenciesMeta, undefined);
+	assert.ok(!manifest.keywords.includes("pi-package"));
+	assert.ok(!manifest.keywords.includes("pi-extension"));
 	const tsconfig = JSON.parse(read("tsconfig.json"));
 	assert.ok(tsconfig.include.includes("extensions/websearch/**/*.ts"));
-	const settings = JSON.parse(read("hosts/pi/settings.json"));
+	const settings = JSON.parse(read("pi/settings.json"));
 	assert.ok(settings.extensions.includes("{{AGENT_STATE}}/extensions/websearch/index.ts"));
 	assert.match(read("README.md"), /extensions\/websearch\//);
 	assert.match(read("README.md"), /\/websearch on\|off\|status/);

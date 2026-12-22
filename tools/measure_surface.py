@@ -27,7 +27,7 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TRACKED = ROOT / "hosts" / "pi"
+TRACKED = ROOT / "pi"
 BASELINE = {
     "tools": 101,
     "tool_chars": 151643,

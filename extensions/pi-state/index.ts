@@ -68,7 +68,7 @@ export default function agentStateExtension(pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("agent-state", {
-		description: "The Git-backed pi state manager: status, snapshot, pull, push, sync, check, hosts",
+		description: "The Git-backed pi state manager: status, snapshot, pull, push, sync, check, info",
 		getArgumentCompletions: (prefix) => {
 			if (/\s/.test(prefix)) return null;
 			const matches = ["configure", ...COMMANDS].filter((command) => command.startsWith(prefix));
@@ -87,7 +87,7 @@ export default function agentStateExtension(pi: ExtensionAPI) {
 				}
 				if (!(COMMANDS as readonly string[]).includes(action)) {
 					ctx.ui.notify(
-						"/agent-state configure [clone-url] | status | snapshot [message] | pull | push | sync | check | hosts",
+						"/agent-state configure [clone-url] | status | snapshot [message] | pull | push | sync | check | info",
 						"info",
 					);
 					return;

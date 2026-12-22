@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-55 Consolidate the pi source tree and drop the multi-host layout
+
+- Collapsed `shared/` and `hosts/pi/` into `pi/`, mirroring `~/.pi/agent`; merged `AGENTS.append.md` into `pi/AGENTS.md`, moved `HARNESS.md` to `pi/HARNESS.md`, and renamed the `hosts` verb to `info` (`state:`, `pi:`, `origin:`; `hosts` is a usage error).
+- `tools/state.py` now renders from one `render_plan`: drift and sync cover `agents/`, `prompts/`, and `skills/` with mode checks, orphan pruning (including empty owned-tree roots and missing expected directories), per-entry missing-source rules, and validation before the first home write. Any source symlink or non-directory parent component under `pi/`, and symlinked owned home trees, abort; a leaf or in-tree symlink is drift and `sync` unlinks the link itself without touching its target.
+- `tools/observe.py`, `tools/measure_surface.py`, and `extensions/pi-state` use `pi/` and `info`; `package.json` is private clone-first with no `files`, `pi`, peer dependencies, or `pi-package`/`pi-extension` keywords; the lockfile root is refreshed and the CI pack step is dropped. README, CONTRIBUTING, docs, playbooks, and skills describe clone-first setup, `info`, and the renderer-owned trees; live decision-1 through decision-4 path references are updated and decision-5 records the choices; `.rig/playbooks/workflow.md` drops the dead non-pi fallback sentence; `pi/HARNESS.md` maps the sensitive paths and drops the two closed open items.
+- Tests cover owned-tree drift, mode checks, empty-root and orphan pruning, symlink safety (source parents, mapped parents, owned trees, and leaf targets), missing sources, and `info`, with path and doc-pinning updates.
+
 ### TASK-54 Fix the HARNESS.md decisions path and check named clone paths
 
 - `HARNESS.md` and `docs/rendering.md` point the decisions directory at `{{AGENT_STATE}}/backlog/decisions/`, and `tests/rig-routing.test.mjs` asserts every `{{AGENT_STATE}}/<path>` path they name exists in the tracked tree.

@@ -33,7 +33,7 @@ const between = (text, startMarker, endMarker) => {
 };
 
 test("the verification rules require missing project checks and tooling to be enabled", () => {
-	const contractScope = flat(section(read("shared/AGENTS.md"), "# Scope and code quality"));
+	const contractScope = flat(section(read("pi/AGENTS.md"), "# Scope and code quality"));
 	for (const bullet of [
 		`Do not depart from the repo's naming, file layout, error style, or imports; keep one way to do a task.`,
 		`Do not let repository convention waive a rule in this contract or a routed playbook; it decides style alone.`,
@@ -70,7 +70,7 @@ test("the verification rules require missing project checks and tooling to be en
 		"workflow step 7 still has the old check sentence",
 	);
 
-	const reviewer = flat(read("shared/agents/test-reviewer.md"));
+	const reviewer = flat(read("pi/agents/test-reviewer.md"));
 	for (const sentence of [
 		`Shipping code is judged by the seven checks below.`,
 		`Then judge the evidence on seven checks.`,

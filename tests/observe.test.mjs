@@ -19,19 +19,19 @@ const OBSERVE = new URL("../tools/observe.py", import.meta.url).pathname;
 const BODY = "## What happened\nOne rule was skipped.\n";
 
 const FILES = [
-	"shared/skills/instruction-craft/SKILL.md",
-	"shared/agents/implementer.md",
-	"shared/prompts/duo.md",
+	"pi/skills/instruction-craft/SKILL.md",
+	"pi/agents/implementer.md",
+	"pi/prompts/duo.md",
 	".rig/playbooks/workflow.md",
 	"tools/note.py",
 ];
 
 function clone() {
 	const root = mkdtempSync(join(tmpdir(), "observe-"));
-	for (const target of [...FILES, "shared/AGENTS.md"]) {
+	for (const target of [...FILES, "pi/AGENTS.md"]) {
 		const path = join(root, target);
 		mkdirSync(dirname(path), { recursive: true });
-		writeFileSync(path, target === "shared/AGENTS.md" ? "# Metaprompting and self-repair\n" : "");
+		writeFileSync(path, target === "pi/AGENTS.md" ? "# Metaprompting and self-repair\n" : "");
 	}
 	return root;
 }
@@ -255,7 +255,7 @@ test("tool and contract targets resolve or refuse", (t) => {
 	assert.equal(missing.status, 1);
 	assert.match(missing.stderr, /not a heading/);
 
-	for (const target of ["tool:../shared/AGENTS.md", "tool:/etc/passwd"]) {
+	for (const target of ["tool:../pi/AGENTS.md", "tool:/etc/passwd"]) {
 		const traversal = run(
 			root,
 			["new", "--target", target, "--kind", "gap", "--title", "Bad"],
@@ -445,7 +445,7 @@ test("check reports a tracked bare local-store path", (t) => {
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	assert.equal(spawnSync("git", ["-C", root, "init", "-q"], { encoding: "utf8" }).status, 0);
 	mkdirSync(join(root, "observations"), { recursive: true });
-	symlinkSync(join(root, "hosts"), join(root, "observations", "local"));
+	symlinkSync(join(root, "pi"), join(root, "observations", "local"));
 	assert.equal(
 		spawnSync("git", ["-C", root, "add", "-f", "observations/local"], { encoding: "utf8" }).status,
 		0,
@@ -992,7 +992,7 @@ test("resolve closes an entry whose target was removed", (t) => {
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const created = create(root);
 	const name = created.stdout.trim().split("/").pop();
-	rmSync(join(root, "shared", "skills", "instruction-craft"), {
+	rmSync(join(root, "pi", "skills", "instruction-craft"), {
 		recursive: true,
 		force: true,
 	});
