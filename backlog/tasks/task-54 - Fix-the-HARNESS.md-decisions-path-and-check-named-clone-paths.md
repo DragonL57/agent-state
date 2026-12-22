@@ -1,10 +1,10 @@
 ---
 id: TASK-54
 title: Fix the HARNESS.md decisions path and check named clone paths
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-22T01:23:49Z'
-updated_date: '2026-12-22T01:31:30Z'
+updated_date: '2026-12-22T01:31:40Z'
 labels: []
 dependencies: []
 priority: low
@@ -22,7 +22,7 @@ HARNESS.md's settled note puts the decisions directory at {{AGENT_STATE}}/decisi
 - [x] #1 HARNESS.md and docs/rendering.md name {{AGENT_STATE}}/backlog/decisions/ for the decisions directory
 - [x] #2 tests/rig-routing.test.mjs asserts every {{AGENT_STATE}}/<path> HARNESS.md and docs/rendering.md name exists in the tracked tree; the test fails before the doc edits and passes after
 - [x] #3 CHANGELOG.md carries the TASK-54 entry under [Unreleased]; npm run check exits 0; state.py sync and state.py check exit 0
-- [ ] #4 observations/local/20261221T150031Z-shared-harness-md-points-decisions-at-the-clone-instead-of-b.md is resolved done with the landing commit, archived, and tools/observe.py check reports 0 problems
+- [x] #4 observations/local/20261221T150031Z-shared-harness-md-points-decisions-at-the-clone-instead-of-b.md is resolved done with the landing commit, archived, and tools/observe.py check reports 0 problems
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -136,4 +136,12 @@ Review report:
 - Diff round: spec-reviewer 8/20 turns, 0.8 min, clean; taste-reviewer 5/20 turns, 0.6 min, clean; test-reviewer 5/20 turns, 1.1 min, clean with 1 minor fixed (literal {{AGENT_STATE}}/backlog/decisions/ assertion added); docs-reviewer 7/20 turns, 0.8 min, clean. No timed-out commands.
 - Fresh reads after the minor fix (8-turn budget): spec-reviewer 2/8, 0.1 min, clean; taste-reviewer 2/8, 0.2 min, clean; test-reviewer 2/8, 0.2 min, clean; docs-reviewer 2/8, 0.1 min, clean.
 - User decision docs/rendering.md:45: applied default A (fix the line in the same commit, covered by the test); user could say leave docs/rendering.md to pick option B.
+
+Landed in commit dcf6ca0. Observation resolved done with --commit dcf6ca0 and archived; observations/local/ is gitignored so the archive move is untracked. tools/observe.py check: 2 file(s), 0 problem(s).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed the stale decisions clone path in HARNESS.md and docs/rendering.md (both now name {{AGENT_STATE}}/backlog/decisions/) and added a regression test in tests/rig-routing.test.mjs asserting both files name the tracked backlog/decisions path and every {{AGENT_STATE}}/<path> they name exists in the tracked tree. npm run check passes (214 tests); state.py sync and state.py check exit 0; the observation is resolved done with landing commit dcf6ca0 and archived.
+<!-- SECTION:FINAL_SUMMARY:END -->
