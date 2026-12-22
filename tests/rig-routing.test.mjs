@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -79,6 +80,25 @@ test("playbook references use the token, resolve to files, and the read-in-place
 		flat(read("shared/AGENTS.md")).includes("Playbook files are read in place from the clone, not rendered."),
 		"shared/AGENTS.md does not state that playbook files are read in place",
 	);
+});
+
+test("every clone path HARNESS.md and docs/rendering.md name exists in the tracked tree", () => {
+	for (const file of ["HARNESS.md", "docs/rendering.md"]) {
+		const text = read(file);
+		const paths = [...text.matchAll(/\{\{AGENT_STATE\}\}\/([^`\s]+)/g)].map((match) =>
+			match[1].replace(/[.,;:]+$/, ""),
+		);
+		assert.ok(
+			text.includes("`{{AGENT_STATE}}/backlog/decisions/`"),
+			`${file} does not name the backlog decisions path`,
+		);
+		assert.ok(paths.length > 0, `${file} names no clone path`);
+		for (const path of paths) {
+			const listed = spawnSync("git", ["-C", repoRoot, "ls-files", "--", path], { encoding: "utf8" });
+			assert.equal(listed.status, 0, `git ls-files failed for ${file} path ${path}: ${listed.stderr}`);
+			assert.ok(listed.stdout.trim() !== "", `${file} names a missing tracked path: ${path}`);
+		}
+	}
 });
 
 test("workflow and reviewing use only token paths, and bare short names follow a read line", () => {

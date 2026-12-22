@@ -42,7 +42,7 @@ A missing source is skipped and does not count. `sync` prints `Rendered N files 
 - `.md`, `.sh`, and `.py` files under the copied `skills/` tree
 - the tracked `hosts/pi/settings.json` and `hosts/pi/subagents.json` JSON sources before they are parsed or written, and the `hosts/pi/pi-permissions.jsonc` policy and `hosts/pi/bin/pi` launcher text before they are written
 
-Relative paths in a rendered file resolve in the home for the files rendered there (`HARNESS.md`, `skills/<name>/`). `decisions/` lives in the clone at `{{AGENT_STATE}}/decisions/`.
+Relative paths in a rendered file resolve in the home for the files rendered there (`HARNESS.md`, `skills/<name>/`). `decisions/` lives in the clone at `{{AGENT_STATE}}/backlog/decisions/`.
 
 The clone root is `AGENT_STATE_DIR` when set, otherwise the parent of `tools/state.py` for the manager. The pi extension resolves `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`. The pi home is `AGENT_PI_HOME` when set, otherwise `~/.pi/agent`. Both paths are resolved, so `~`, `..`, and symlinks are followed.
 

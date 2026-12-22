@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-54 Fix the HARNESS.md decisions path and check named clone paths
+
+- `HARNESS.md` and `docs/rendering.md` point the decisions directory at `{{AGENT_STATE}}/backlog/decisions/`, and `tests/rig-routing.test.mjs` asserts every `{{AGENT_STATE}}/<path>` path they name exists in the tracked tree.
+
 ### TASK-53 Add a security playbook and route security-sensitive changes
 
 - `.rig/playbooks/security.md` condenses the security sources into one severity sentence, a five-line trust-boundary sketch, and twelve red flags, ending with the on-demand sources for work beyond a change.
