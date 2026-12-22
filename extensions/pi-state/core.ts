@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 /** The pi verbs. The manager in tools/state.py implements them. */
-export const COMMANDS = ["status", "snapshot", "pull", "push", "sync", "check", "hosts"] as const;
+export const COMMANDS = ["status", "snapshot", "pull", "push", "sync", "check", "info"] as const;
 
 const SECRET_KEY_PATTERN = /(?:api[-_]?key|token|secret|password|authorization)/i;
 const SAFE_LITERAL_SECRETS = new Set(["dummy", "local", "none", "ollama"]);

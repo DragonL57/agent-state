@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -59,7 +59,7 @@ function managerWithHome(pi) {
 function taskRepo() {
 	const root = mkdtempSync(join(tmpdir(), "agent-task-"));
 	cpSync(new URL("../tools/state.py", import.meta.url).pathname, join(root, "tools", "state.py"));
-	mkdirSync(join(root, "shared"), { recursive: true });
+	mkdirSync(join(root, "pi"), { recursive: true });
 	mkdirSync(join(root, "backlog", "tasks"), { recursive: true });
 	writeFileSync(join(root, "backlog", "tasks", "task-1 - A-Thing Done.md"), "---\nid: TASK-1\n---\n");
 	git(root, "init", "-q", "-b", "main");
@@ -68,28 +68,27 @@ function taskRepo() {
 	return root;
 }
 
-/** A minimal pi-only state tree: the shared halves the manager reads. */
+/** A minimal pi-only state tree: the pi source the manager reads. */
 function fixture() {
 	const root = mkdtempSync(join(tmpdir(), "agent-state-"));
 	mkdirSync(join(root, "tools"), { recursive: true });
-	mkdirSync(join(root, "shared", "agents"), { recursive: true });
-	mkdirSync(join(root, "shared", "skills", "example"), { recursive: true });
-	mkdirSync(join(root, "hosts", "pi"), { recursive: true });
+	mkdirSync(join(root, "pi", "agents"), { recursive: true });
+	mkdirSync(join(root, "pi", "skills", "example"), { recursive: true });
+	mkdirSync(join(root, "pi"), { recursive: true });
 	writeFileSync(
-		join(root, "shared", "AGENTS.md"),
-		"# Contract\n\nRead the playbooks.\n\n| Tool | Load it when | Never when |\n|---|---|---|\n| `example` | always | never |\n",
+		join(root, "pi", "AGENTS.md"),
+		"# Contract\n\nRead the playbooks.\n\n| Tool | Load it when | Never when |\n|---|---|---|\n| `example` | always | never |\n\n# Environment facts\n\n- **Disabled built-in tools:** pi.\n",
 	);
-	writeFileSync(join(root, "hosts", "pi", "AGENTS.append.md"), "# Pi only\n");
-	mkdirSync(join(root, "shared", "prompts"), { recursive: true });
+	mkdirSync(join(root, "pi", "prompts"), { recursive: true });
 	writeFileSync(
-		join(root, "shared", "prompts", "duo.md"),
+		join(root, "pi", "prompts", "duo.md"),
 		"---\ndescription: Pair up\n---\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 	);
 	writeFileSync(
-		join(root, "shared", "skills", "example", "SKILL.md"),
+		join(root, "pi", "skills", "example", "SKILL.md"),
 		"---\nname: example\n---\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 	);
-	writeFileSync(join(root, "hosts", "pi", "settings.json"), "{}\n");
+	writeFileSync(join(root, "pi", "settings.json"), "{}\n");
 	git(root, "init", "-q", "-b", "main");
 	cpSync(new URL("../tools/state.py", import.meta.url).pathname, join(root, "tools", "state.py"));
 	git(root, "add", "-A");
@@ -144,7 +143,7 @@ test("snapshot refuses a tracked local observation", () => {
 		git(root, "add", "-f", note);
 		git(root, "commit", "-qm", "host note");
 		const committed = git(root, "rev-parse", "HEAD");
-		writeFileSync(join(root, "hosts", "pi", "AGENTS.append.md"), "# Pi only\n\nchanged\n");
+		writeFileSync(join(root, "pi", "AGENTS.md"), "# Contract\n\nchanged\n");
 		const second = manager(root, "snapshot", "chore: leak again");
 		assert.equal(second.code, 1);
 		assert.match(second.err, /Tracked host-only files/);
@@ -176,7 +175,7 @@ test("snapshot refuses a bare local-store path", () => {
 	try {
 		const head = git(root, "rev-parse", "HEAD");
 		mkdirSync(join(root, "observations"), { recursive: true });
-		symlinkSync(join(root, "hosts"), join(root, "observations", "local"));
+		symlinkSync(join(root, "pi"), join(root, "observations", "local"));
 		git(root, "add", "-f", "observations/local");
 		const { code, err } = manager(root, "snapshot", "chore: leak");
 		assert.equal(code, 1);
@@ -243,11 +242,11 @@ test("push refuses a committed local observation", () => {
 test("snapshot refuses a literal secret and accepts an env reference", () => {
 	const root = fixture();
 	try {
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"apiKey":"sk-live-123"}\n');
+		writeFileSync(join(root, "pi", "settings.json"), '{"apiKey":"sk-live-123"}\n');
 		let result = manager(root, "snapshot", "chore: secret");
 		assert.equal(result.code, 1);
 		assert.match(result.err, /Literal secrets/);
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"apiKey":"$REAL_KEY"}\n');
+		writeFileSync(join(root, "pi", "settings.json"), '{"apiKey":"$REAL_KEY"}\n');
 		result = manager(root, "snapshot", "chore: reference");
 		assert.equal(result.code, 0);
 		assert.match(git(root, "log", "-1", "--format=%s"), /reference/);
@@ -278,7 +277,7 @@ test("snapshot reads a lockfile version as a version, and still refuses a real s
 test("snapshot refuses a code change whose message names no Backlog task", () => {
 	const root = taskRepo();
 	try {
-		writeFileSync(join(root, "shared", "example.ts"), "work\n");
+		writeFileSync(join(root, "pi", "example.ts"), "work\n");
 		let result = manager(root, "snapshot", "chore: untracked work");
 		assert.equal(result.code, 1);
 		assert.match(result.err, /No Backlog task/);
@@ -305,7 +304,7 @@ test("snapshot refuses a code change whose message names no Backlog task", () =>
 
 		// A task code in any case names its task.
 		for (const message of ["TASK-1 feat: upper", "task-1 feat: lower", "Task-1 feat: mixed"]) {
-			writeFileSync(join(root, "shared", "example.txt"), message);
+			writeFileSync(join(root, "pi", "example.txt"), message);
 			result = manager(root, "snapshot", message);
 			assert.equal(result.code, 0, result.err);
 			assert.equal(git(root, "log", "-1", "--format=%s"), message);
@@ -326,14 +325,14 @@ test("a prose change needs no task, and a task file alone commits", () => {
 		// Prose outside `docs/` is a document stage, and the playbooks are most of it.
 		mkdirSync(join(root, "agents"), { recursive: true });
 		writeFileSync(join(root, "agents", "worker.md"), "rule\n");
-		writeFileSync(join(root, "shared", "AGENTS.MD"), "contract\n");
+		writeFileSync(join(root, "pi", "AGENTS.MD"), "contract\n");
 		result = manager(root, "snapshot", "chore: tighten a playbook");
 		assert.equal(result.code, 0, result.err);
 		assert.equal(git(root, "log", "-1", "--format=%s"), "chore: tighten a playbook");
 
 		// One non-prose path beside the prose needs the task.
 		writeFileSync(join(root, "agents", "worker.md"), "rule 2\n");
-		writeFileSync(join(root, "shared", "secret.env"), "KEY=1\n");
+		writeFileSync(join(root, "pi", "secret.env"), "KEY=1\n");
 		result = manager(root, "snapshot", "chore: prose and a config");
 		assert.equal(result.code, 1);
 		assert.match(result.err, /No Backlog task/);
@@ -346,9 +345,9 @@ test("a repo's first commit needs no task, whatever it changes", () => {
 	const fresh = mkdtempSync(join(tmpdir(), "agent-first-"));
 	try {
 		cpSync(new URL("../tools/state.py", import.meta.url).pathname, join(fresh, "tools", "state.py"));
-		mkdirSync(join(fresh, "shared"), { recursive: true });
+		mkdirSync(join(fresh, "pi"), { recursive: true });
 		mkdirSync(join(fresh, "backlog", "tasks"), { recursive: true });
-		writeFileSync(join(fresh, "shared", "example.txt"), "work\n");
+		writeFileSync(join(fresh, "pi", "example.txt"), "work\n");
 		git(fresh, "init", "-q", "-b", "main");
 		const result = manager(fresh, "snapshot", "chore: first commit");
 		assert.equal(result.code, 0, result.err);
@@ -380,7 +379,7 @@ test("sync renders the pi home and check reports a stale copy", () => {
 		assert.equal(result.code, 0, result.err);
 		const piContract = readFileSync(join(pi, "AGENTS.md"), "utf8");
 		assert.match(piContract, /^# Contract\n\nRead the playbooks\.\n/);
-		assert.match(piContract, /# Pi only/);
+		assert.match(piContract, /# Environment facts\n\n- \*\*Disabled built-in tools:\*\* pi\./);
 
 		for (const rel of ["prompts/duo.md", "skills/example/SKILL.md"]) {
 			const text = readFileSync(join(pi, rel), "utf8");
@@ -411,7 +410,7 @@ test("pi settings merge keeps the owner's keys and adds tracked packages", () =>
 	const run = managerWithHome(pi);
 	try {
 		writeFileSync(
-			join(root, "hosts", "pi", "settings.json"),
+			join(root, "pi", "settings.json"),
 			JSON.stringify({
 				defaultTools: ["read", "bash", "write"],
 				packages: ["npm:tracked-one", "npm:shared"],
@@ -484,7 +483,7 @@ test("pi settings merge keeps the owner's keys and adds tracked packages", () =>
 });
 
 test("the tracked Pi subset leaves host-written keys to the host", () => {
-	const tracked = JSON.parse(readFileSync(new URL("../hosts/pi/settings.json", import.meta.url), "utf8"));
+	const tracked = JSON.parse(readFileSync(new URL("../pi/settings.json", import.meta.url), "utf8"));
 	for (const key of [
 		"defaultProvider",
 		"defaultModel",
@@ -514,12 +513,12 @@ test("pi settings refuses malformed or mis-shaped JSON", () => {
 	};
 	try {
 		assert.equal(run(root, "sync").code, 0);
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), "{not json\n");
+		writeFileSync(join(root, "pi", "settings.json"), "{not json\n");
 		writeFileSync(join(pi, "settings.json"), "{}\n");
 		refuse(/not valid JSON/);
 		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{}\n");
 
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"packages":["npm:x"]}\n');
+		writeFileSync(join(root, "pi", "settings.json"), '{"packages":["npm:x"]}\n');
 		writeFileSync(join(pi, "settings.json"), "{not json\n");
 		refuse(/not valid JSON/);
 		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{not json\n");
@@ -534,15 +533,15 @@ test("pi settings refuses malformed or mis-shaped JSON", () => {
 		}
 
 		writeFileSync(join(pi, "settings.json"), "{}\n");
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), "[]\n");
+		writeFileSync(join(root, "pi", "settings.json"), "[]\n");
 		refuse(/not a JSON object/);
 		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{}\n");
 
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"packages":"npm:x"}\n');
+		writeFileSync(join(root, "pi", "settings.json"), '{"packages":"npm:x"}\n');
 		refuse(/not a JSON array/);
 		assert.equal(readFileSync(join(pi, "settings.json"), "utf8"), "{}\n");
 
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"packages":["npm:x"]}\n');
+		writeFileSync(join(root, "pi", "settings.json"), '{"packages":["npm:x"]}\n');
 		writeFileSync(join(pi, "settings.json"), Buffer.from([0xff, 0xfe]));
 		refuse(/cannot be read/);
 		let check = run(root, "check");
@@ -552,7 +551,7 @@ test("pi settings refuses malformed or mis-shaped JSON", () => {
 		assert.doesNotMatch(check.out + check.err, /Traceback/);
 
 		writeFileSync(join(pi, "settings.json"), "{}\n");
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), Buffer.from([0xff, 0xfe]));
+		writeFileSync(join(root, "pi", "settings.json"), Buffer.from([0xff, 0xfe]));
 		refuse(/cannot be read/);
 		check = run(root, "check");
 		assert.equal(check.code, 1);
@@ -571,7 +570,7 @@ test("HARNESS.md is rendered beside the pi contract and a stale copy is drift", 
 	try {
 		// The contract tells the agent to read HARNESS.md beside it, so a home
 		// without one is a broken promise.
-		writeFileSync(join(root, "HARNESS.md"), "# Harness\n\nOpen: `{{AGENT_STATE}}/decisions/`.\n");
+		writeFileSync(join(root, "pi", "HARNESS.md"), "# Harness\n\nOpen: `{{AGENT_STATE}}/decisions/`.\n");
 		const result = run(root, "sync");
 		assert.equal(result.code, 0, result.err);
 		// The token resolves to the clone, as it does in every other render.
@@ -584,7 +583,7 @@ test("HARNESS.md is rendered beside the pi contract and a stale copy is drift", 
 		assert.match(check.out, /the pi copy at .*HARNESS\.md is stale/);
 
 		// The clone dropped it, so a copy left in a home is this renderer's orphan.
-		rmSync(join(root, "HARNESS.md"));
+		rmSync(join(root, "pi", "HARNESS.md"));
 		const orphan = run(root, "check");
 		assert.equal(orphan.code, 1);
 		assert.match(orphan.out, /the pi copy at .*HARNESS\.md is stale/);
@@ -639,8 +638,8 @@ test("a source the clone does not have is not counted as rendered", () => {
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
 	const run = managerWithHome(pi);
 	try {
-		rmSync(join(root, "hosts", "pi", "settings.json"));
-		rmSync(join(root, "shared", "skills", "example"), { recursive: true, force: true });
+		rmSync(join(root, "pi", "settings.json"));
+		rmSync(join(root, "pi", "skills", "example"), { recursive: true, force: true });
 		const result = run(root, "sync");
 		assert.equal(result.code, 0, result.err);
 		assert.ok(!existsSync(join(pi, "settings.json")), "nothing was written");
@@ -651,15 +650,21 @@ test("a source the clone does not have is not counted as rendered", () => {
 	}
 });
 
-test("hosts prints only pi and no removed hosts", () => {
+test("info prints state, pi home, and origin", () => {
 	const root = fixture();
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
 	const run = managerWithHome(pi);
 	try {
-		const result = run(root, "hosts");
+		const result = run(root, "info");
 		assert.equal(result.code, 0, result.err);
-		assert.match(result.out, /^hosts:  pi$/m);
+		assert.match(result.out, new RegExp("^state:\\s+" + literal(root) + "$", "m"));
 		assert.match(result.out, new RegExp("^pi:\\s+" + literal(pi) + "$", "m"));
+		assert.match(result.out, /^origin: not set$/m);
+		git(root, "remote", "add", "origin", "https://example.com/agent-state.git");
+		const withOrigin = run(root, "info");
+		assert.equal(withOrigin.code, 0, withOrigin.err);
+		assert.match(withOrigin.out, /^origin: https:\/\/example\.com\/agent-state\.git$/m);
+		assert.doesNotMatch(result.out, /^hosts:/m);
 		assert.doesNotMatch(result.out, /^(?:claude|vibe|omp):/m);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -667,21 +672,32 @@ test("hosts prints only pi and no removed hosts", () => {
 	}
 });
 
-test("hosts prints the default pi home when no override is set", () => {
+test("info prints the default pi home when no override is set", () => {
 	const root = fixture();
 	const home = mkdtempSync(join(tmpdir(), "agent-home-"));
 	const env = { ...process.env, AGENT_STATE_DIR: root, HOME: home };
 	delete env.AGENT_PI_HOME;
 	delete env.AGENT_STATE_TEST;
 	try {
-		const result = spawnSync("python3", ["-I", MANAGER, "hosts"], { env, encoding: "utf8" });
+		const result = spawnSync("python3", ["-I", MANAGER, "info"], { env, encoding: "utf8" });
 		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, new RegExp("^state:\\s+" + literal(root) + "$", "m"));
 		assert.match(result.stdout, new RegExp("^pi:\\s+" + literal(join(home, ".pi", "agent")) + "$", "m"));
-		assert.match(result.stdout, /^hosts:  pi$/m);
-		assert.doesNotMatch(result.stdout, /^(?:claude|vibe|omp):/m);
+		assert.match(result.stdout, /^origin: not set$/m);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("hosts is no longer a command", () => {
+	const root = fixture();
+	try {
+		const result = manager(root, "hosts");
+		assert.notEqual(result.code, 0);
+		assert.match(result.err, /hosts/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
 	}
 });
 
@@ -750,7 +766,7 @@ test("pull refuses a dirty tree and fast-forwards a clean one", () => {
 		git(origin, "clone", "-q", join(origin, "remote.git"), clone);
 		const other = mkdtempSync(join(tmpdir(), "agent-other-"));
 		git(origin, "clone", "-q", join(origin, "remote.git"), other);
-		writeFileSync(join(other, "shared", "AGENTS.md"), "# Contract v2\n");
+		writeFileSync(join(other, "pi", "AGENTS.md"), "# Contract v2\n");
 		git(other, "add", "-A");
 		git(other, "commit", "-qm", "chore: v2");
 		git(other, "push", "-q");
@@ -764,7 +780,7 @@ test("pull refuses a dirty tree and fast-forwards a clean one", () => {
 		rmSync(join(clone, "dirty.txt"));
 		result = manager(clone, "pull");
 		assert.equal(result.code, 0, result.err);
-		assert.match(readFileSync(join(clone, "shared", "AGENTS.md"), "utf8"), /v2/);
+		assert.match(readFileSync(join(clone, "pi", "AGENTS.md"), "utf8"), /v2/);
 		assert.ok(existsSync(join(origin, "pihome", "AGENTS.md")), "the pull rendered the pi home");
 
 		delete process.env.AGENT_PI_HOME;
@@ -789,23 +805,26 @@ test("a rendered file names a target that exists on this machine", () => {
 		mkdirSync(join(root, ".rig", "playbooks"), { recursive: true });
 		writeFileSync(join(root, ".rig", "playbooks", "workflow.md"), "# Workflow\n");
 		writeFileSync(
-			join(root, "shared", "AGENTS.md"),
+			join(root, "pi", "AGENTS.md"),
 			"# Contract\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 		);
-		mkdirSync(join(root, "shared", "agents"), { recursive: true });
+		mkdirSync(join(root, "pi", "agents"), { recursive: true });
 		writeFileSync(
-			join(root, "shared", "agents", "worker.md"),
+			join(root, "pi", "agents", "worker.md"),
 			"---\ndescription: worker\ntools: read\n---\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
 		);
 		mkdirSync(join(fakeHome, ".probe"), { recursive: true });
 		process.env.HOME = fakeHome;
-		writeFileSync(join(root, "hosts", "pi", "AGENTS.append.md"), "# Pi only\n\nRead `~/.probe`.\n");
+		writeFileSync(
+			join(root, "pi", "AGENTS.md"),
+			"# Contract\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n\nRead `~/.probe`.\n",
+		);
 		git(root, "add", "-A");
 		git(root, "commit", "-qm", "chore: target");
 		const result = manager(root, "sync");
 		assert.equal(result.code, 0, result.err);
 		for (const rel of ["agents/worker.md", "prompts/duo.md", "skills/example/SKILL.md"]) {
-			const source = readFileSync(join(root, "shared", rel), "utf8");
+			const source = readFileSync(join(root, "pi", rel), "utf8");
 			assert.equal(
 				readFileSync(join(pi, rel), "utf8"),
 				source.replaceAll("{{AGENT_STATE}}", root),
@@ -917,13 +936,13 @@ test("sync renders subagents.json and bin/pi with drift and mode checks", () => 
 	const snapshot = (...names) =>
 		Object.fromEntries(names.map((name) => [name, readFileSync(join(pi, name), "utf8")]));
 	try {
-		writeFileSync(join(root, "hosts", "pi", "subagents.json"), trackedSubagents);
-		mkdirSync(join(root, "hosts", "pi", "bin"), { recursive: true });
+		writeFileSync(join(root, "pi", "subagents.json"), trackedSubagents);
+		mkdirSync(join(root, "pi", "bin"), { recursive: true });
 		writeFileSync(
-			join(root, "hosts", "pi", "bin", "pi"),
+			join(root, "pi", "bin", "pi"),
 			"#!/bin/sh\n# copy of {{AGENT_STATE}} pi 1.10.0\n: \"${MCP_DIRECT_TOOLS=__none__}\"\n",
 		);
-		chmodSync(join(root, "hosts", "pi", "bin", "pi"), 0o755);
+		chmodSync(join(root, "pi", "bin", "pi"), 0o755);
 		writeFileSync(
 			join(pi, "subagents.json"),
 			JSON.stringify({ outputTranscript: false, defaultMaxTurns: 5 }) + "\n",
@@ -974,14 +993,14 @@ test("sync renders subagents.json and bin/pi with drift and mode checks", () => 
 		writeFileSync(join(pi, "bin", "pi"), "#!/bin/sh\necho old\n");
 		chmodSync(join(pi, "bin", "pi"), 0o755);
 		const before = snapshot("AGENTS.md", "settings.json", "subagents.json", "bin/pi");
-		writeFileSync(join(root, "hosts", "pi", "subagents.json"), "{not json\n");
+		writeFileSync(join(root, "pi", "subagents.json"), "{not json\n");
 		result = run(root, "sync");
 		assert.equal(result.code, 1);
 		assert.match(result.err, /not valid JSON/);
 		assert.deepEqual(snapshot("AGENTS.md", "settings.json", "subagents.json", "bin/pi"), before);
 		assert.equal(statSync(join(pi, "bin", "pi")).mode & 0o777, 0o755);
 
-		writeFileSync(join(root, "hosts", "pi", "subagents.json"), trackedSubagents);
+		writeFileSync(join(root, "pi", "subagents.json"), trackedSubagents);
 		for (const [bad, pattern] of [
 			['{"defaultMaxTurns":-1}\n', /defaultMaxTurns/],
 			['{"defaultMaxTurns":true}\n', /defaultMaxTurns/],
@@ -991,14 +1010,14 @@ test("sync renders subagents.json and bin/pi with drift and mode checks", () => 
 			['{"workflowsEnabled":"no"}\n', /workflowsEnabled/],
 		]) {
 			writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
-			writeFileSync(join(root, "hosts", "pi", "subagents.json"), bad);
+			writeFileSync(join(root, "pi", "subagents.json"), bad);
 			result = run(root, "sync");
 			assert.equal(result.code, 1, bad);
 			assert.match(result.err, pattern);
 			assert.equal(readFileSync(join(pi, "AGENTS.md"), "utf8"), "# kept\n", `no write on ${bad}`);
 		}
 
-		writeFileSync(join(root, "hosts", "pi", "subagents.json"), trackedSubagents);
+		writeFileSync(join(root, "pi", "subagents.json"), trackedSubagents);
 		for (const [bad, pattern] of [
 			["{not json\n", /not valid JSON/],
 			['{"maxConcurrent":0}\n', /maxConcurrent/],
@@ -1037,16 +1056,16 @@ test("missing subagents and launcher sources are skipped without touching home f
 	}
 });
 
-test("the root bin ignore stays anchored so hosts/pi/bin/pi is trackable", () => {
+test("the root bin ignore stays anchored so pi/bin/pi is trackable", () => {
 	const repo = new URL("..", import.meta.url).pathname;
 	const ignored = (path) =>
 		spawnSync("git", ["-C", repo, "check-ignore", "--no-index", "-q", path], { encoding: "utf8" }).status === 0;
 	assert.ok(readFileSync(join(repo, ".gitignore"), "utf8").split("\n").includes("/bin/"));
 	assert.ok(ignored("bin/pi"), "the clone root bin path stays ignored");
-	assert.ok(!ignored("hosts/pi/bin/pi"), "the tracked launcher source is ignored");
+	assert.ok(!ignored("pi/bin/pi"), "the tracked launcher source is ignored");
 	assert.ok(readFileSync(join(repo, ".gitignore"), "utf8").split("\n").includes("/pi-permissions.jsonc"));
 	assert.ok(ignored("pi-permissions.jsonc"), "the clone root policy stays ignored");
-	assert.ok(!ignored("hosts/pi/pi-permissions.jsonc"), "the tracked policy source is ignored");
+	assert.ok(!ignored("pi/pi-permissions.jsonc"), "the tracked policy source is ignored");
 });
 
 
@@ -1071,7 +1090,7 @@ test("sync renders the tracked pi-permissions.jsonc and reports drift", () => {
 	const tracked = '{\n  // {{AGENT_STATE}} policy\n  "tools": {"powershell": "deny"}\n}\n';
 	const expected = tracked.replace("{{AGENT_STATE}}", root);
 	try {
-		writeFileSync(join(root, "hosts", "pi", "pi-permissions.jsonc"), tracked);
+		writeFileSync(join(root, "pi", "pi-permissions.jsonc"), tracked);
 		let result = run(root, "sync");
 		assert.equal(result.code, 0, result.err);
 		const target = join(pi, "pi-permissions.jsonc");
@@ -1085,7 +1104,7 @@ test("sync renders the tracked pi-permissions.jsonc and reports drift", () => {
 		assert.equal(run(root, "sync").code, 0);
 		assert.equal(readFileSync(target, "utf8"), expected);
 
-		rmSync(join(root, "hosts", "pi", "pi-permissions.jsonc"));
+		rmSync(join(root, "pi", "pi-permissions.jsonc"));
 		assert.equal(run(root, "sync").code, 0);
 		assert.equal(readFileSync(target, "utf8"), expected, "a missing source leaves the home copy");
 		assert.equal(run(root, "check").code, 0, "a missing source is not drift");
@@ -1112,7 +1131,7 @@ test("render_pi renders from the given root and validates tracked JSON before wr
 	delete env.AGENT_PI_HOME;
 	const run = (target) => spawnSync("python3", ["-I", "-c", script, MANAGER, root, target], { encoding: "utf8", env });
 	try {
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), '{"quietStartup":true}\n');
+		writeFileSync(join(root, "pi", "settings.json"), '{"quietStartup":true}\n');
 		let result = run(home);
 		assert.equal(result.status, 0, result.stderr);
 		const written = JSON.parse(result.stdout);
@@ -1122,7 +1141,7 @@ test("render_pi renders from the given root and validates tracked JSON before wr
 		assert.ok(readFileSync(join(home, "prompts", "duo.md"), "utf8").includes(root));
 		assert.deepEqual(JSON.parse(readFileSync(join(home, "settings.json"), "utf8")), { quietStartup: true });
 
-		writeFileSync(join(root, "hosts", "pi", "settings.json"), "{not json\n");
+		writeFileSync(join(root, "pi", "settings.json"), "{not json\n");
 		result = run(badHome);
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /not valid JSON/);
@@ -1131,5 +1150,330 @@ test("render_pi renders from the given root and validates tracked JSON before wr
 		rmSync(root, { recursive: true, force: true });
 		rmSync(home, { recursive: true, force: true });
 		rmSync(badHome, { recursive: true, force: true });
+	}
+});
+
+test("drift and sync cover agents and skills, modes, and orphans", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		writeFileSync(
+			join(root, "pi", "agents", "worker.md"),
+			"---\ndescription: worker\n---\n\nRead `{{AGENT_STATE}}/.rig/playbooks/workflow.md`.\n",
+		);
+		chmodSync(join(root, "pi", "skills", "example", "SKILL.md"), 0o755);
+		assert.equal(run(root, "sync").code, 0);
+		const worker = join(pi, "agents", "worker.md");
+		assert.equal(
+			readFileSync(worker, "utf8"),
+			`---\ndescription: worker\n---\n\nRead \`${root}/.rig/playbooks/workflow.md\`.\n`,
+		);
+		assert.equal(run(root, "check").code, 0);
+
+		writeFileSync(worker, "# edited\n");
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(worker) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+
+		const skillFile = join(pi, "skills", "example", "SKILL.md");
+		assert.equal(statSync(skillFile).mode & 0o777, 0o755);
+		chmodSync(skillFile, 0o644);
+		check = run(root, "check");
+		assert.equal(check.code, 1, "a changed skill mode is drift");
+		assert.match(check.out, new RegExp(literal(skillFile) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(statSync(skillFile).mode & 0o777, 0o755);
+
+		writeFileSync(join(pi, "agents", "extra.md"), "extra\n");
+		writeFileSync(join(pi, "prompts", "old.md"), "old\n");
+		mkdirSync(join(pi, "skills", "olddir"), { recursive: true });
+		writeFileSync(join(pi, "skills", "olddir", "note.txt"), "old\n");
+		mkdirSync(join(pi, "skills", "empty"), { recursive: true });
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		for (const path of [
+			join(pi, "agents", "extra.md"),
+			join(pi, "prompts", "old.md"),
+			join(pi, "skills", "olddir", "note.txt"),
+		]) {
+			assert.match(check.out, new RegExp("the pi copy at " + literal(path) + " is stale"));
+		}
+		assert.match(
+			check.out,
+			new RegExp("the pi copy at " + literal(join(pi, "skills", "empty")) + "/ is stale"),
+		);
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(join(pi, "agents", "extra.md")));
+		assert.ok(!existsSync(join(pi, "prompts", "old.md")));
+		assert.ok(!existsSync(join(pi, "skills", "olddir")));
+		assert.ok(!existsSync(join(pi, "skills", "empty")));
+		assert.ok(existsSync(worker), "expected rendered files stay");
+		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("drift and sync prune orphan symlinks without touching targets outside the home", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const outside = mkdtempSync(join(tmpdir(), "agent-outside-"));
+	const outsideFile = join(outside, "keep.txt");
+	const outsideDir = join(outside, "dir");
+	const run = managerWithHome(pi);
+	try {
+		writeFileSync(outsideFile, "keep\n");
+		mkdirSync(outsideDir, { recursive: true });
+		writeFileSync(join(outsideDir, "inside.txt"), "keep\n");
+		assert.equal(run(root, "sync").code, 0);
+
+		const fileLink = join(pi, "skills", "link.md");
+		const dirLink = join(pi, "agents", "linked");
+		symlinkSync(outsideFile, fileLink);
+		symlinkSync(outsideDir, dirLink);
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(fileLink) + " is stale"));
+		assert.match(check.out, new RegExp("the pi copy at " + literal(dirLink) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(fileLink));
+		assert.ok(!existsSync(dirLink));
+		assert.equal(readFileSync(outsideFile, "utf8"), "keep\n");
+		assert.equal(readFileSync(join(outsideDir, "inside.txt"), "utf8"), "keep\n");
+
+		unlinkSync(join(pi, "AGENTS.md"));
+		symlinkSync(outsideFile, join(pi, "AGENTS.md"));
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(join(pi, "AGENTS.md")) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!lstatSync(join(pi, "AGENTS.md")).isSymbolicLink(), "the leaf link is replaced, not followed");
+		assert.equal(readFileSync(outsideFile, "utf8"), "keep\n");
+		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true });
+	}
+});
+
+test("missing contract refuses before writes; removed agents, prompts, and skills prune copies", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		writeFileSync(join(root, "pi", "agents", "worker.md"), "worker\n");
+		assert.equal(run(root, "sync").code, 0);
+		rmSync(join(root, "pi", "agents"), { recursive: true, force: true });
+		rmSync(join(root, "pi", "prompts", "duo.md"));
+		rmSync(join(root, "pi", "skills", "example"), { recursive: true, force: true });
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		for (const path of [
+			join(pi, "agents", "worker.md"),
+			join(pi, "prompts", "duo.md"),
+			join(pi, "skills", "example", "SKILL.md"),
+		]) {
+			assert.match(check.out, new RegExp("the pi copy at " + literal(path) + " is stale"));
+		}
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(join(pi, "agents")));
+		assert.ok(!existsSync(join(pi, "prompts", "duo.md")));
+		assert.ok(!existsSync(join(pi, "skills", "example")));
+		assert.equal(run(root, "check").code, 0);
+
+		const kept = readFileSync(join(pi, "AGENTS.md"), "utf8");
+		rmSync(join(root, "pi", "AGENTS.md"));
+		const result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /AGENTS\.md/);
+		assert.equal(readFileSync(join(pi, "AGENTS.md"), "utf8"), kept, "no write happened");
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, /AGENTS\.md/);
+		assert.doesNotMatch(check.out + check.err, /Traceback/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("a symlinked source or owned home tree refuses sync before writing", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const outside = mkdtempSync(join(tmpdir(), "agent-outside-"));
+	const outsideFile = join(outside, "keep.txt");
+	const outsideDir = join(outside, "dir");
+	const run = managerWithHome(pi);
+	try {
+		writeFileSync(outsideFile, "keep\n");
+		mkdirSync(outsideDir, { recursive: true });
+		writeFileSync(join(outsideDir, "inside.txt"), "keep\n");
+		symlinkSync(outsideFile, join(root, "pi", "agents", "evil.md"));
+		let result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "nothing was written");
+		rmSync(join(root, "pi", "agents", "evil.md"));
+
+		symlinkSync(outsideDir, join(pi, "skills"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), ["skills"], "the symlink is not replaced");
+		assert.equal(readFileSync(join(outsideDir, "inside.txt"), "utf8"), "keep\n");
+		assert.equal(readFileSync(outsideFile, "utf8"), "keep\n");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true });
+	}
+});
+test("a symlinked pi root, nested source entry, or mapped home parent refuses sync before writing", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const outside = mkdtempSync(join(tmpdir(), "agent-outside-"));
+	const outsideDir = join(outside, "dir");
+	const run = managerWithHome(pi);
+	try {
+		mkdirSync(outsideDir, { recursive: true });
+		writeFileSync(join(outsideDir, "inside.txt"), "keep\n");
+		const movedPi = join(outside, "pi");
+		renameSync(join(root, "pi"), movedPi);
+		symlinkSync(movedPi, join(root, "pi"));
+		let result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "a symlinked pi root writes nothing");
+		unlinkSync(join(root, "pi"));
+		renameSync(movedPi, join(root, "pi"));
+
+		symlinkSync(outsideDir, join(root, "pi", "skills", "linked"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "a nested source symlink writes nothing");
+		unlinkSync(join(root, "pi", "skills", "linked"));
+
+		mkdirSync(join(root, "pi", "agents", "sub"));
+		symlinkSync(outsideDir, join(root, "pi", "agents", "sub", "linked"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "a symlink nested under a source subdirectory writes nothing");
+		unlinkSync(join(root, "pi", "agents", "sub", "linked"));
+		rmSync(join(root, "pi", "agents", "sub"), { recursive: true, force: true });
+
+		symlinkSync(outsideDir, join(root, "pi", "skills", "example", "linked"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "a skill subdirectory symlink writes nothing");
+		unlinkSync(join(root, "pi", "skills", "example", "linked"));
+
+		writeFileSync(join(outsideDir, "pi"), "#!/bin/sh\necho outside\n");
+		symlinkSync(outsideDir, join(root, "pi", "bin"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "a symlinked source parent writes nothing");
+		unlinkSync(join(root, "pi", "bin"));
+
+		symlinkSync(join(outside, "missing"), join(root, "pi", "bin"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), [], "a dangling source parent symlink writes nothing");
+		unlinkSync(join(root, "pi", "bin"));
+
+		mkdirSync(join(root, "pi", "bin"));
+		writeFileSync(join(root, "pi", "bin", "pi"), "#!/bin/sh\necho tracked\n");
+		symlinkSync(outsideDir, join(pi, "bin"));
+		result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, /symlink/i);
+		assert.deepEqual(readdirSync(pi), ["bin"], "a symlinked mapped parent writes nothing");
+		assert.equal(readFileSync(join(outsideDir, "pi"), "utf8"), "#!/bin/sh\necho outside\n");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true });
+	}
+});
+
+test("a symlinked JSON leaf is drift and sync replaces it without touching its target", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const outside = mkdtempSync(join(tmpdir(), "agent-outside-"));
+	const outsideFile = join(outside, "keep.json");
+	const run = managerWithHome(pi);
+	try {
+		writeFileSync(outsideFile, '{"keep":true}\n');
+		symlinkSync(outsideFile, join(pi, "settings.json"));
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(join(pi, "settings.json")) + " is stale"));
+		const result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		assert.ok(!lstatSync(join(pi, "settings.json")).isSymbolicLink());
+		assert.deepEqual(JSON.parse(readFileSync(join(pi, "settings.json"), "utf8")), {});
+		assert.equal(readFileSync(outsideFile, "utf8"), '{"keep":true}\n');
+		check = run(root, "check");
+		assert.equal(check.code, 0, check.out);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true });
+	}
+});
+
+test("owned-tree roots are drift when empty and orphaned, and an empty source tree keeps its home directory", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		assert.equal(run(root, "sync").code, 0);
+		const agentsDir = join(pi, "agents");
+		assert.ok(statSync(agentsDir).isDirectory());
+		assert.equal(run(root, "check").code, 0);
+
+		const skillDir = join(root, "pi", "skills", "example");
+		const emptyDir = join(pi, "skills", "example", "empty");
+		mkdirSync(join(skillDir, "empty"));
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(emptyDir) + "/ is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(statSync(emptyDir).isDirectory());
+		assert.equal(run(root, "check").code, 0);
+
+		rmSync(join(skillDir, "empty"), { recursive: true, force: true });
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(emptyDir) + "/ is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(emptyDir));
+		assert.equal(run(root, "check").code, 0);
+
+		rmSync(join(root, "pi", "agents"), { recursive: true, force: true });
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(agentsDir) + "/ is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(agentsDir));
+
+		mkdirSync(join(root, "pi", "agents"));
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(agentsDir) + "/ is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(statSync(agentsDir).isDirectory());
+		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
 	}
 });

@@ -8,19 +8,19 @@ The rig is a set of small parts that one agent session reads in order. The contr
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Contract | `shared/AGENTS.md`, plus `hosts/pi/AGENTS.append.md` | Rules every session reads: invariants and routing for workflow, delegation, code quality, the response-style pointer, Git safety, and the pi host facts. |
+| Contract | `pi/AGENTS.md` | Rules every session reads: invariants and routing for workflow, delegation, code quality, the response-style pointer, Git safety, and the pi host facts. |
 | Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, workspaces, testing, writing, design, docs, UI, product, architecture, security, debugging, loop, prune, and observation review. |
 | Workspaces | `tools/workspace.py`, `.rig/playbooks/workspaces.md` | One branch, one worktree, and one runtime namespace per task in a host-local registry, with a project-owned `.rig-env.sh` adapter for runtime services. |
-| Agents | `shared/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
-| Skills | `shared/skills/` | Instructions an agent loads when a task matches: `agent-state`, `agentic-system-design`, `apple-design`, `browser-sessions`, `grilling`, `instruction-craft`, `project-knowledge`, and `verify-app`. |
-| Prompts | `shared/prompts/` | Explicit slash commands, such as `/duo`. |
-| Harness notes | `HARNESS.md` | Pending harness work and settled decisions, rendered beside the contract. |
+| Agents | `pi/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
+| Skills | `pi/skills/` | Instructions an agent loads when a task matches: `agent-state`, `agentic-system-design`, `apple-design`, `browser-sessions`, `grilling`, `instruction-craft`, `project-knowledge`, and `verify-app`. |
+| Prompts | `pi/prompts/` | Explicit slash commands, such as `/duo`. |
+| Harness notes | `pi/HARNESS.md` | Pending harness work and settled decisions, rendered beside the contract. |
 | Work tracking | `backlog/` | Backlog tasks that hold the plan, acceptance criteria, notes, and final summary for a change. |
 | Observation store | `observations/`, `tools/observe.py`, `.rig/playbooks/observations.md` | One file per correction, repeated workflow, or failed rule. `observe.py brief` reports the open queue and when a review is due; workflow step 9 and session startup in Resume apply safe automatic upgrades through the normal review and check gate. |
 
 ```text
 rig source (one clone, beside the pi home)
-  shared/ + hosts/pi/   contract, agents, skills, prompts, pi settings/subagents subsets, permission policy, launcher
+  pi/                   contract, agents, skills, prompts, settings/subagents subsets, permission policy, launcher
   .rig/playbooks/       procedures
   backlog/              task plans and outcomes
   observations/         lessons and review queue
@@ -41,7 +41,7 @@ Playbooks stay in the clone and are read in place. Rendered contracts, agents, p
 
 ## The rig workflow
 
-The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run. The workflow has no approval gate for reversible steps; its only stops are the stop conditions in shared/AGENTS.md under Workflow, and step 3 applies them.
+The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run. The workflow has no approval gate for reversible steps; its only stops are the stop conditions in pi/AGENTS.md under Workflow, and step 3 applies them.
 
 | Step | What you do | What it produces |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a 
 
 ## Backing up and restoring with agent-state
 
-`agent-state` is the Git repository and small manager that keep the rig portable. One clone per machine holds the source, and `~/.pi/agent` holds rendered output. Keep the clone beside the pi home; the manager refuses a clone nested inside the home it renders.
+`agent-state` is the Git repository and small manager that keep one pi setup in sync. One clone per machine holds the source, and `~/.pi/agent` holds rendered output. Keep the clone beside the pi home; the manager refuses a clone nested inside the home it renders.
 
 ### Quick start
 
@@ -70,13 +70,13 @@ python3 -I ~/agent-state/tools/state.py sync
 
 The clone the script lives in is the default when `AGENT_STATE_DIR` is unset. The observation snippets read `$AGENT_STATE_DIR`; each snippet says what to do when it is unset.
 
-pi's home is `~/.pi/agent`. `AGENT_PI_HOME` overrides the home the manager renders, which is how the tests render into temporary directories. `hosts` prints the state path, `hosts: pi`, the pi home, and origin.
+pi's home is `~/.pi/agent`. `AGENT_PI_HOME` overrides the home the manager renders, which is how the tests render into temporary directories. `info` prints the state path, the pi home, and origin.
 
 ### What sync renders
 
-`sync` renders the contract, `HARNESS.md`, agents, prompts, skills, the tracked permission policy, and launcher, and merges the tracked settings and subagents subsets. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No shared file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings merge, drift coverage, and troubleshooting.
+`sync` renders the contract, `HARNESS.md`, agents, prompts, skills, the tracked permission policy, and launcher, and merges the tracked settings and subagents subsets. It removes rendered copies of sources that disappeared, prunes orphan entries from the renderer-owned agent, prompt, and skill trees, and refuses source symlinks, symlinked owned home trees, or symlinked mapped parents before writing. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No tracked source file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings merge, drift coverage, missing-source and symlink rules, and troubleshooting.
 
-Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `bin/pi`, `pi-permissions.jsonc`) or a key the tracked settings or subagents subset owns; edit `shared/`, `hosts/pi/`, or `HARNESS.md` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
+Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `bin/pi`, `pi-permissions.jsonc`) or a key the tracked settings or subagents subset owns; edit `pi/` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
 
 ### Commands
 
@@ -84,31 +84,29 @@ pi exposes the manager as `/agent-state <verb>` through the `extensions/pi-state
 
 `/agent-state configure [clone-url]` is the extension's setup verb: it connects `origin` when the clone has none, then renders the pi home and reloads pi; a clone that already has `origin` reports that and stops without rendering. A fork URL replaces the default remote.
 
-`pull`, `status`, `snapshot`, `push`, `sync`, `check`, and `hosts` are defined in `docs/design.md`; `docs/security.md` covers host-only paths, secret checks, and task-code checks.
+`pull`, `status`, `snapshot`, `push`, `sync`, `check`, and `info` are defined in `docs/design.md`; `docs/security.md` covers host-only paths, secret checks, and task-code checks.
 
-The `agent-state` skill documents the manager. `shared/skills/agent-state/SKILL.md`, `docs/design.md`, `docs/rendering.md`, and `docs/security.md` hold the details.
+The `agent-state` skill documents the manager. `pi/skills/agent-state/SKILL.md`, `docs/design.md`, `docs/rendering.md`, and `docs/security.md` hold the details.
 
 ## pi setup
 
+Clone the repository beside the pi home and render as in the quick start, then restart pi:
+
 ```bash
-pi install git:github.com/DragonL57/agent-state
+git clone https://github.com/DragonL57/agent-state.git ~/agent-state
+export AGENT_STATE_DIR=~/agent-state
+python3 -I ~/agent-state/tools/state.py sync
 ```
 
-Restart pi, then connect the clone from the quick start:
+The package is private and clone-first: install nothing from npm or the pi package registry. A clone made with `git clone` already has `origin`; `/agent-state configure [clone-url]` adds `origin` to an existing clone that has none, renders the pi home, and reloads pi. A clone that already has `origin` reports that and stops without rendering. If the clone does not exist, `configure` errors with the `git clone` line instead of creating state inside the pi home. Pass a URL to use a fork: `/agent-state configure https://github.com/you/agent-state.git`.
 
-```text
-/agent-state configure
-```
+The extension lives in `extensions/pi-state/`. `pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-state/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. The extension finds the clone through `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`.
 
-`configure` connects `origin` if the clone has none, then renders the pi home. A clone made with `git clone` already has `origin`, so `configure` reports that origin is already set and stops; run the quick start's `sync` to render. If the clone does not exist, `configure` errors with the `git clone` line instead of creating state inside the pi home. Pass a URL to use a fork: `/agent-state configure https://github.com/you/agent-state.git`.
-
-The extension lives in `extensions/pi-state/`. `package.json` declares it under the `pi` key as `./extensions/pi-state/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-state/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. The extension finds the clone through `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`.
-
-`sync` also renders `~/.pi/agent/bin/pi` from `hosts/pi/bin/pi`, merges `hosts/pi/subagents.json`, and renders the permission policy from `hosts/pi/pi-permissions.jsonc`. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, the policy denies the four built-ins `defaultTools` excludes, subagent descriptions use compact mode with workflows off and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `hosts/pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints request counts from a throwaway home rendered only from tracked files; host-local MCP servers are outside that number.
+`sync` also renders `~/.pi/agent/bin/pi` from `pi/bin/pi`, merges `pi/subagents.json`, and renders the permission policy from `pi/pi-permissions.jsonc`. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, the policy denies the four built-ins `defaultTools` excludes, subagent descriptions use compact mode with workflows off and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints request counts from a throwaway home rendered only from tracked files; host-local MCP servers are outside that number.
 
 ### Early compaction
 
-The `pi-compact-at` extension lives in `extensions/pi-compact-at/`. `package.json` declares it as `./extensions/pi-compact-at/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-compact-at/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. It decides when to compact; `@lll9p/pi-better-compaction` stays the summarizer and is unchanged.
+The `pi-compact-at` extension lives in `extensions/pi-compact-at/`. `pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-compact-at/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. It decides when to compact; `@lll9p/pi-better-compaction` stays the summarizer and is unchanged.
 
 - **Threshold.** The default is 20% of the active model's context window used, so a 1M model compacts at 200,000 tokens. A fixed count accepts `k` or `m` suffixes, such as `250k` or `1.5m`, or a plain integer such as `250000`, and `off` disables it. Percentages run from 1 to 99, decimals allowed, and fixed counts from 50,000 to 10,000,000. The resolved threshold has a 50,000-token floor because pi keeps 20,000 recent tokens and compactions below the kept tail fail with "Nothing to compact".
 - **When it runs.** The extension sets pi's native compaction threshold for the active model, so pi compacts mid-run when context usage reaches the resolved threshold, between tool batches or before the next assistant response, and continues the run. The reserve is `window - limit + 1`, so pi's `contextTokens > window - reserve` check fires at or above the limit; a limit above the window sets reserve `0` and leaves only pi's overflow path. When no active model exists or the native write is unavailable, the settled fallback triggers `ctx.compact` only on `agent_settled`, when pi is idle, the run was not aborted, and no messages are queued. The extension never aborts an active turn.
@@ -119,7 +117,7 @@ The `pi-compact-at` extension lives in `extensions/pi-compact-at/`. `package.jso
 
 ### Web search
 
-The `websearch` extension lives in `extensions/websearch/`. `package.json` declares it as `./extensions/websearch/index.ts`, and `hosts/pi/settings.json` lists `{{AGENT_STATE}}/extensions/websearch/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. `core.ts` resolves the key, builds the Exa request, calls the API, and formats results; `index.ts` registers the tool, command, footer indicator, and session replay.
+The `websearch` extension lives in `extensions/websearch/`. `pi/settings.json` lists `{{AGENT_STATE}}/extensions/websearch/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. `core.ts` resolves the key, builds the Exa request, calls the API, and formats results; `index.ts` registers the tool, command, footer indicator, and session replay.
 
 The `websearch` tool queries the Exa search API at `https://api.exa.ai/search`. It takes `query` and optional `type` (`auto`, `fast`, `instant`, `deep-lite`, `deep`, `deep-reasoning`), `numResults`, `category`, `includeDomains`, `excludeDomains`, `startPublishedDate`, `endPublishedDate`, `moderation`, `userLocation`, `contents` (`highlights`, `text` with `maxCharacters`, `summary`, `none`), and `maxAgeHours`. The defaults are `type` `auto`, `numResults` 10, and `contents` highlights. A failed Exa request or a malformed response body returns a named error.
 
@@ -160,13 +158,16 @@ Anything listed there is not in the repository. Move it into `~/agent-state` and
 ## Repository layout
 
 ```text
-shared/              the rig source rendered to the pi home
-  AGENTS.md          the full contract; hosts/pi/AGENTS.append.md appends the pi facts
+pi/                  the rig source mirrored to ~/.pi/agent
+  AGENTS.md          the full contract, including the pi host facts
   agents/            agent definitions, copied to ~/.pi/agent/agents/
   prompts/           slash commands such as /duo
   skills/            SKILL.md trees, copied to ~/.pi/agent/skills/
-hosts/pi/            pi-only: AGENTS.append.md, settings.json, subagents.json, pi-permissions.jsonc, bin/pi
-                     (merged or rendered into ~/.pi/agent; packages and extensions additive)
+  HARNESS.md         pending harness work and settled decisions, rendered beside the contract
+  settings.json      tracked settings subset, merged into ~/.pi/agent/settings.json
+  subagents.json     tracked subagents subset, merged into ~/.pi/agent/subagents.json
+  pi-permissions.jsonc tracked permission policy, rendered to ~/.pi/agent/pi-permissions.jsonc
+  bin/pi             launcher, rendered to ~/.pi/agent/bin/pi with mode 0755
 .rig/playbooks/      the playbooks the contract reads
 backlog/             Backlog tasks and their plans, notes, and summaries
 observations/        one file per correction or repeated workflow; local/ is untracked
@@ -181,17 +182,17 @@ tests/               tests for the manager, observation store, rig rules, and ex
 docs/                design, rendering, and security notes
 ```
 
-The npm package is `agent-state` (MIT), and its `pi` manifest points at `./extensions/pi-state/index.ts`, `./extensions/pi-compact-at/index.ts`, and `./extensions/websearch/index.ts`.
+The repository is `agent-state` (MIT). `package.json` is private and carries no pi package manifest; `pi/settings.json` lists the three extensions under `extensions/`, and `sync` wires them into `~/.pi/agent/settings.json`.
 
-`{{AGENT_STATE}}` is the only path a shared file may use. The renderer resolves it to the clone, where playbooks, prompts, and `tools/state.py` live. A shared file that hard-codes a home path is a bug.
+`{{AGENT_STATE}}` is the only path a tracked source file may use. The renderer resolves it to the clone, where playbooks, prompts, and `tools/state.py` live. A tracked source file that hard-codes a home path is a bug.
 
 ## Secrets
 
-Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `hosts/pi/settings.json`, `hosts/pi/subagents.json`, `hosts/pi/pi-permissions.jsonc`, and `hosts/pi/bin/pi` portable and track a template such as `.env.example` with no real values.
+Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `pi/settings.json`, `pi/subagents.json`, `pi/pi-permissions.jsonc`, and `pi/bin/pi` free of credentials and track a template such as `.env.example` with no real values.
 
 ## Who this repository is for
 
-The rig is written for one person's machines and states operating rules, Git hygiene, and environment facts that describe a private setup. `agent-state` is public because the owner chose to keep it public. Read `shared/AGENTS.md` before relying on anything here. It is not a general-purpose template.
+The rig is written for one person's machines and states operating rules, Git hygiene, and environment facts that describe a private setup. `agent-state` is public because the owner chose to keep it public. Read `pi/AGENTS.md` before relying on anything here. It is not a general-purpose template.
 
 ## Development
 
@@ -206,7 +207,7 @@ python3 -I tools/state.py check   # drift and currency for the rendered pi home
 python3 -I tools/measure_surface.py # tracked-only request-surface counts against the historical baseline
 ```
 
-The suite renders into temporary homes only. With `AGENT_STATE_TEST=1` set, `sync`, `pull`, `status`, `check`, and `hosts` refuse to render or report a home unless `AGENT_PI_HOME` is given; `snapshot` and `push` do not read a home and still run. Every test that spawns the manager hands over a pi home. CI runs `npm ci`, `npm run check`, and `npm pack --dry-run --ignore-scripts` on the Node version in `.node-version`.
+The suite renders into temporary homes only. With `AGENT_STATE_TEST=1` set, `sync`, `pull`, `status`, `check`, and `info` refuse to render or report a home unless `AGENT_PI_HOME` is given; `snapshot` and `push` do not read a home and still run. Every test that spawns the manager hands over a pi home. CI runs `npm ci` and `npm run check` on the Node version in `.node-version`.
 
 ## History
 

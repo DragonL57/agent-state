@@ -12,7 +12,7 @@ Test one rule at a time. Get the user's go-ahead for the `git worktree add` and 
    git worktree add /tmp/prune-with <commit>
    git worktree add /tmp/prune-without <commit>
    ```
-3. Remove the rule line from `shared/AGENTS.md` in `/tmp/prune-without`.
+3. Remove the rule line from `pi/AGENTS.md` in `/tmp/prune-without`.
 4. Render each tree into its own scratch home and copy the host-local auth files (`auth.json`, and `models-store.json` when present) from the live home into both:
    ```bash
    AGENT_STATE_DIR=/tmp/prune-with AGENT_PI_HOME=/tmp/prune-with-home python3 -I /tmp/prune-with/tools/state.py sync

@@ -22,10 +22,10 @@ Use a disposable Git repository. `agent-state snapshot`, `pull`, and `push` inte
 A pull request is one self-contained change: one thing, its tests, and the documentation it makes false. Split it at the 400 changed lines `.rig/playbooks/reviewing.md` E1 caps, and keep a refactor in its own pull request. The review procedure is `.rig/playbooks/review.md`.
 
 - Keep Git mutations explicit and fail closed on uncertain state.
-- Do not add session synchronization or credential storage to this package.
+- Do not add session synchronization or credential storage to this repository.
 - Add tests for path allowlist, credential rejection, and command behavior.
 - Update README and changelog for user-visible behavior.
-- Run `npm pack --dry-run` and inspect every included file.
+- The package is private and clone-first: do not add `files`, a `pi` manifest, `peerDependencies`, or `pi-package`/`pi-extension` keywords; installation is a clone plus `sync`.
 
 ## Change descriptions
 

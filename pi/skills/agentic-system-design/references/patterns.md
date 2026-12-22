@@ -32,7 +32,7 @@ Mirrors the five gates under `Automatic upgrade` in `{{AGENT_STATE}}/.rig/playbo
 
 - [ ] Evidence is concrete: an explicit user correction, a failing check, the same gap twice, or a reviewer `must-fix` with a reproducible cause. A single unverified opinion stays open until a second instance or a failing check arrives.
 - [ ] The change is one rule line, one focused check, or one small edit to an existing skill, playbook, agent, or doc, and it deletes or merges existing text before adding any.
-- [ ] Every edited path is outside the sensitive-path list in `HARNESS.md`; no runtime behavior changes.
+- [ ] Every edited path is outside the sensitive-path list in `pi/HARNESS.md`; no runtime behavior changes.
 - [ ] A regression check or a routing assertion in `tests/rig-*.test.mjs` fails before the edit and passes after it.
 - [ ] One lesson per change.
 

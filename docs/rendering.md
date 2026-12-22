@@ -1,56 +1,63 @@
 # Rendering: the pi home
 
-This document owns the render map, token rewrite, settings merge, drift coverage, clone guard, hermetic tests, and troubleshooting. Command boundaries are in `docs/design.md`; safety checks are in `docs/security.md`.
+This document owns the render map, token rewrite, settings merge, drift coverage, clone guard, hermetic tests, and troubleshooting. It also owns the missing-source, orphan-prune, and symlink rules. Command boundaries are in `docs/design.md`; safety checks are in `docs/security.md`.
 
-Playbooks under `.rig/playbooks/` are read in place and are not rendered; `{{AGENT_STATE}}` in them names the clone root. Never edit a rendered file in the home; edit sources in the clone and run sync.
+Playbooks under `.rig/playbooks/` are read in place and are not rendered; `{{AGENT_STATE}}` in them names the clone root. Never edit a rendered file in the home; edit sources in `pi/` in the clone and run sync.
 
-The clone renders one pi home, `~/.pi/agent` by default. Run these commands from the clone after changing `shared/`, `hosts/pi/`, `HARNESS.md`, or the manager.
+The clone renders one pi home, `~/.pi/agent` by default. Run these commands from the clone after changing files under `pi/` or the manager.
 
 ```bash
 root="${AGENT_STATE_DIR:-$HOME/agent-state}"   # set AGENT_STATE_DIR if the clone lives elsewhere
 python3 -I "$root/tools/state.py" sync
 python3 -I "$root/tools/state.py" check
 python3 -I "$root/tools/state.py" status
-python3 -I "$root/tools/state.py" hosts
+python3 -I "$root/tools/state.py" info
 ```
 
-Inside pi, the same verbs run as `/agent-state sync`, `/agent-state check`, `/agent-state status`, and `/agent-state hosts`. `/agent-state configure <clone-url>` adds `origin` to an existing clone when it is missing, then runs `sync`; a clone that already has `origin` reports it and stops without rendering.
+Inside pi, the same verbs run as `/agent-state sync`, `/agent-state check`, `/agent-state status`, and `/agent-state info`. `/agent-state configure <clone-url>` adds `origin` to an existing clone when it is missing, then runs `sync` and reloads pi; a clone that already has `origin` reports it and stops without rendering.
 
 ## What renders where
 
-| Home path | Source | Rule |
+| Home path | Source in the clone | Rule |
 | --- | --- | --- |
-| `~/.pi/agent/AGENTS.md` | `shared/AGENTS.md`, then `hosts/pi/AGENTS.append.md` | Token resolved in both; append text is added below the contract when present. |
-| `~/.pi/agent/HARNESS.md` | `HARNESS.md` | Token resolved. Deleted from the home when the clone has no `HARNESS.md`. |
-| `~/.pi/agent/agents/<name>.md` | `shared/agents/*.md` | Each file written with the token resolved. |
-| `~/.pi/agent/prompts/<name>.md` | `shared/prompts/*.md` | Each file written with the token resolved. |
-| `~/.pi/agent/skills/<name>/` | `shared/skills/<dir>/` | Directory copied recursively; `.md`, `.sh`, and `.py` files then have the token resolved. |
-| `~/.pi/agent/settings.json` | `hosts/pi/settings.json` | Merged per the rules below. |
-| `~/.pi/agent/subagents.json` | `hosts/pi/subagents.json` | Merged per the subagents merge rules below. |
-| `~/.pi/agent/bin/pi` | `hosts/pi/bin/pi` | Token resolved; written executable (0755). Copy of the pi 1.10.0 managed launcher with two unset-only env defaults; on a pi upgrade, copy the new managed launcher over it and keep the defaults. |
-| `~/.pi/agent/pi-permissions.jsonc` | `hosts/pi/pi-permissions.jsonc` | Token resolved; copied as text with comments kept. A missing source is skipped and leaves an existing home file as it was. |
+| `~/.pi/agent/AGENTS.md` | `pi/AGENTS.md` | Token resolved; required. A missing source is an error before any write. |
+| `~/.pi/agent/HARNESS.md` | `pi/HARNESS.md` | Token resolved. When the source is absent, a home copy or symlink is drift and `sync` removes it. |
+| `~/.pi/agent/agents/<name>.md` | `pi/agents/*.md` | Each top-level `.md` file is written with the token resolved and its source mode. Other entries in `pi/agents/` are ignored. |
+| `~/.pi/agent/prompts/<name>.md` | `pi/prompts/*.md` | Same rule as `agents/`. |
+| `~/.pi/agent/skills/<name>/**` | `pi/skills/<name>/**` | Every file is copied; `.md`, `.sh`, and `.py` files have the token resolved; each file keeps its source mode. Top-level files directly under `pi/skills/` are ignored. |
+| `~/.pi/agent/settings.json` | `pi/settings.json` | Merged per the rules below; a missing source is skipped. |
+| `~/.pi/agent/subagents.json` | `pi/subagents.json` | Merged per the subagents rules below; a missing source is skipped. |
+| `~/.pi/agent/bin/pi` | `pi/bin/pi` | Token resolved; written executable (0755). Copy of the pi 1.10.0 managed launcher with two unset-only env defaults; on a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep the defaults. A missing source is skipped. |
+| `~/.pi/agent/pi-permissions.jsonc` | `pi/pi-permissions.jsonc` | Token resolved; copied as text with comments kept. A missing source is skipped. |
 
-A missing source is skipped and does not count. `sync` prints `Rendered N files into: pi.` A file removed from `shared/agents/`, `shared/prompts/`, or `shared/skills/` stays in the home; only `HARNESS.md` is removed when its source disappears.
+## Missing sources and owned trees
+
+- `pi/AGENTS.md` is required. A missing `pi/AGENTS.md` is an error before any write.
+- Removed when the source is absent: `pi/HARNESS.md` and any file under `pi/agents/`, `pi/prompts/`, or `pi/skills/`. The home copy or symlink is drift, and `sync` removes it. A missing source tree removes its whole home tree.
+- Skipped when the source is absent: `pi/settings.json`, `pi/subagents.json`, `pi/pi-permissions.jsonc`, and `pi/bin/pi`. The home is left untouched and nothing is reported as drift.
+- `agents/`, `prompts/`, and `skills/` in the home are renderer-owned trees that hold rendered output only. A hand-placed file there is drift and `sync` removes it.
+- Owned-tree files keep their source mode; a mode difference is drift and `sync` restores it. The launcher always expects mode 0755.
+
+`sync` prints `Rendered N files into: pi.`
 
 ## Token rewrite
 
 `{{AGENT_STATE}}` resolves to the clone root in:
 
-- `AGENTS.md` and `hosts/pi/AGENTS.append.md`
-- `HARNESS.md`
-- `agents/*.md` and `prompts/*.md`
-- `.md`, `.sh`, and `.py` files under the copied `skills/` tree
-- the tracked `hosts/pi/settings.json` and `hosts/pi/subagents.json` JSON sources before they are parsed or written, and the `hosts/pi/pi-permissions.jsonc` policy and `hosts/pi/bin/pi` launcher text before they are written
+- `pi/AGENTS.md` and `pi/HARNESS.md`
+- `pi/agents/*.md` and `pi/prompts/*.md`
+- `.md`, `.sh`, and `.py` files under `pi/skills/`
+- the tracked `pi/settings.json` and `pi/subagents.json` JSON sources before they are parsed or written, and the `pi/pi-permissions.jsonc` policy and `pi/bin/pi` launcher text before they are written
 
 Relative paths in a rendered file resolve in the home for the files rendered there (`HARNESS.md`, `skills/<name>/`). `decisions/` lives in the clone at `{{AGENT_STATE}}/backlog/decisions/`.
 
 The clone root is `AGENT_STATE_DIR` when set, otherwise the parent of `tools/state.py` for the manager. The pi extension resolves `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`. The pi home is `AGENT_PI_HOME` when set, otherwise `~/.pi/agent`. Both paths are resolved, so `~`, `..`, and symlinks are followed.
 
-The manager requires the clone root to be a Git worktree containing `tools/state.py` or `shared/`; otherwise it asks for `AGENT_STATE_DIR` or a clone from the default remote.
+The manager requires the clone root to be a Git worktree containing `tools/state.py` or `pi/`; otherwise it asks for `AGENT_STATE_DIR` or a clone from the default remote.
 
 ## Settings merge
 
-`sync` reads `hosts/pi/settings.json`, resolves `{{AGENT_STATE}}` in its text, and parses it as a JSON object. A missing tracked subset is skipped and writes nothing. A missing home `settings.json` starts from `{}`.
+`sync` reads `pi/settings.json`, resolves `{{AGENT_STATE}}` in its text, and parses it as a JSON object. A missing tracked subset is skipped and writes nothing. A missing home `settings.json` starts from `{}`.
 
 - `packages` and `extensions` are additive arrays. Entries already in the home stay, and tracked entries the home lacks are appended in order.
 - Every other tracked key replaces that key in the home file.
@@ -58,30 +65,36 @@ The manager requires the clone root to be a Git worktree containing `tools/state
 
 The merge refuses, with one error line and no write, when either file cannot be read, is not valid JSON, is not a JSON object, or when an additive key is not a JSON array on either side. The home file is left byte-for-byte unchanged on any refusal. When the merged object equals the home object, nothing is written.
 
-Drift uses the same merge as a probe: a missing tracked entry in an additive list or a changed non-additive tracked key reports `settings.json` as stale. Host-local keys and extra entries in `packages` or `extensions` are not drift.
+Drift uses the same merge as a probe: a missing tracked entry in an additive list or a changed non-additive tracked key reports `settings.json` as stale. Host-local keys and extra entries in `packages` or `extensions` are not drift. A symlink at the home `settings.json` is drift and `sync` unlinks the link and writes the merged file without touching its target.
 
 ## Subagents and launcher merge
 
-`sync` reads `hosts/pi/subagents.json`, resolves `{{AGENT_STATE}}` in its text, and parses it as a JSON object. A missing tracked subset is skipped and writes nothing. A missing home `subagents.json` starts from `{}`. Tracked keys replace home keys and host-only keys such as `outputTranscript` stay. Known keys are shape-checked on both sides: `defaultMaxTurns` and `maxConcurrentForeground` are non-negative integers, `maxConcurrent` is a positive integer, `toolDescriptionMode` is a string, and `workflowsEnabled` is a JSON boolean. The merge refuses malformed or mis-shaped JSON with one error line and no write.
+`sync` reads `pi/subagents.json`, resolves `{{AGENT_STATE}}` in its text, and parses it as a JSON object. A missing tracked subset is skipped and writes nothing. A missing home `subagents.json` starts from `{}`. Tracked keys replace home keys and host-only keys such as `outputTranscript` stay. Known keys are shape-checked on both sides: `defaultMaxTurns` and `maxConcurrentForeground` are non-negative integers, `maxConcurrent` is a positive integer, `toolDescriptionMode` is a string, and `workflowsEnabled` is a JSON boolean. The merge refuses malformed or mis-shaped JSON with one error line and no write. A symlink at the home `subagents.json` is drift and `sync` unlinks the link and writes the merged file without touching its target.
 
-`_render_pi` parses and validates both tracked and home JSON plans and reads the launcher and permission policy before it writes any home file. A bad `settings.json`, `subagents.json`, or unreadable policy leaves the entire home unchanged, including rendered agents, prompts, skills, `AGENTS.md`, and `HARNESS.md`.
+`render_plan` reads every tracked source, validates both JSON merges, shape-checks subagents, reads the launcher and the permission policy, and checks the home's mapped parents and owned trees before `sync` writes any home file. A malformed source, wrong shape, unreadable file, missing required `pi/AGENTS.md`, source symlink, or symlinked owned home tree or mapped parent aborts with one error line and leaves the whole home unchanged, including rendered `AGENTS.md`, `HARNESS.md`, agents, prompts, and skills.
 
-`hosts/pi/bin/pi` is rendered with the token resolved and mode `0755`. It is a copy of the pi 1.10.0 managed launcher with `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` set only when unset, so an explicit caller value wins. On a pi upgrade, copy the new managed launcher over `hosts/pi/bin/pi` and keep those two defaults; the tracked file's header records the same rule. `sync` repairs a missing execute bit, and drift checks both the text and the bit. A missing tracked launcher source is skipped and leaves an existing home file as it was.
+`pi/bin/pi` is rendered with the token resolved and mode `0755`. It is a copy of the pi 1.10.0 managed launcher with `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` set only when unset, so an explicit caller value wins. On a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep those two defaults; the tracked file's header records the same rule. `sync` repairs a missing execute bit, and drift checks both the text and the bit. A missing tracked launcher source is skipped and leaves an existing home file untouched; it is not drift.
 
-`hosts/pi/pi-permissions.jsonc` is rendered as text to `~/.pi/agent/pi-permissions.jsonc` with the token resolved and comments kept; it is JSONC, not parsed or merged. A missing tracked source is skipped, leaves an existing home copy untouched, and is not drift.
+`pi/pi-permissions.jsonc` is rendered as text to `~/.pi/agent/pi-permissions.jsonc` with the token resolved and comments kept; it is JSONC, not parsed or merged. A missing tracked source is skipped, leaves an existing home copy untouched, and is not drift.
 
 ## Drift coverage
 
 `check`, `status`, and `drift()` check:
 
-- `AGENTS.md` against the contract render.
-- `HARNESS.md` against the resolved clone file, including a missing home copy and an orphan home copy when the clone has no `HARNESS.md`.
-- `settings.json` against the tracked merge probe.
-- `subagents.json` against the tracked merge probe.
+- `AGENTS.md` against the `pi/AGENTS.md` render.
+- `HARNESS.md` against `pi/HARNESS.md`, including a missing home copy and an orphan home copy or symlink when the source is absent.
+- every rendered `settings.json` and `subagents.json` merge against the home files.
 - `pi-permissions.jsonc` against the tracked policy text.
 - `bin/pi` against the tracked launcher text and its execute bit.
+- every expected entry under the rendered `agents/`, `prompts/`, and `skills/` trees, including its token-expanded content and source mode.
 
-Known partial scope: rendered `agents/`, `prompts/`, and `skills/` files are not checked. A hand edit there, or a removed source whose old file remains in the home, passes `check` and `status`. `HARNESS.md` under Open records this gap. Run `sync` after changing those sources, then `check`.
+Under the three owned trees, drift also reports orphan files and symlinks at their absolute home paths, plus any empty orphan directory as an absolute path with a trailing `/`. An empty owned-tree root with no source tree is an orphan directory; a missing expected home directory is also reported with a trailing `/` so `sync` creates it. An unexpected directory with entries is reported through its orphan entries. A symlink at a mapped leaf is drift. Report paths are sorted and deduplicated; file and symlink paths are absolute home paths, and directory paths end in `/`.
+
+`sync` removes orphan entries and unexpected directories in those trees, creates missing expected directories, writes the expected entries, and never follows a symlink.
+
+## Symlinks
+
+Symlinks are never followed. A symlink at any source path component under `pi/` (a mapped file, a parent directory such as `pi/bin`, an owned tree root, or any entry inside `pi/agents/`, `pi/prompts/`, or `pi/skills/`), a symlinked owned home tree (`~/.pi/agent/agents`, `prompts`, or `skills`), a symlinked expected directory inside a home tree, or a symlinked mapped parent directory aborts validation with one error line and no home write. A symlink at a mapped leaf such as `~/.pi/agent/AGENTS.md`, `~/.pi/agent/skills/<name>/<file>`, `settings.json`, or `subagents.json`, and an unexpected symlink anywhere inside an owned tree, is drift. `sync` unlinks the link itself and writes the expected regular entry, or leaves nothing when the entry is an orphan; the link's target is never changed.
 
 `sync` writes the home. `check` and `status` are read-only and never touch Git.
 
@@ -114,10 +127,12 @@ The test suite uses the same pattern: `node --test tests/state.test.mjs` spawns 
 
 - `AGENT_PI_HOME must be set when AGENT_STATE_TEST=1`: export a temporary `AGENT_PI_HOME` or unset `AGENT_STATE_TEST`.
 - `The clone at ... sits inside the home it renders`: move the clone beside the pi home and point `AGENT_STATE_DIR` at it.
-- `agent-state: the pi copy at <path> is stale. Run agent-state sync.`: run `sync`. When the stale path is `settings.json` or `subagents.json`, fix any error the next `check` names; when it is `bin/pi`, `sync` also restores mode 0755; when it is `pi-permissions.jsonc`, `sync` restores the tracked policy.
-- `<path> is not valid JSON`, `<path> is not a JSON object`, `<path> cannot be read`, or `settings.json \`<key>\` is not a JSON array`: fix the named file (`~/.pi/agent/settings.json`, `~/.pi/agent/subagents.json`, or the tracked subset). The renderer validates both JSON files before writing and leaves the whole home as it was.
+- `agent-state: the pi copy at <path> is stale. Run agent-state sync.`: run `sync`. For `settings.json` or `subagents.json`, fix any error the next `check` names; for `bin/pi`, `sync` restores mode 0755; for `pi-permissions.jsonc`, `sync` restores the tracked policy; for a path under `agents/`, `prompts/`, or `skills/`, `sync` rewrites the entry, replaces a leaf symlink, or removes the orphan.
+- `<path> is not valid JSON`, `<path> is not a JSON object`, `<path> cannot be read`, or `settings.json \`<key>\` is not a JSON array`: fix the named file (`~/.pi/agent/settings.json`, `~/.pi/agent/subagents.json`, or the tracked subset under `pi/`). The renderer validates the whole plan before writing and leaves the whole home as it was.
 - `subagents.json \`<key>\` must be ...`: fix the named tracked or home subagents file; known keys are shape-checked, and the whole home is left unchanged.
+- `<path> is missing. The pi contract is required.`: restore `pi/AGENTS.md` in the clone; `sync` refuses before any write while it is missing.
+- `agent-state: <path> is a symlink...`: a source symlink or a symlinked owned home tree or mapped parent directory blocks the render. Replace the source entry with a real file or directory, or remove the home symlink; a symlink at a leaf or an unexpected symlink inside an owned tree is drift and `sync` unlinks it without touching its target.
 - `not an agent-state checkout`: set `AGENT_STATE_DIR` to the clone root or clone `DragonL57/agent-state` beside the home.
-- `check` stays silent after a hand edit under `~/.pi/agent/agents/`, `prompts/`, or `skills/`: that tree is outside drift coverage. Run `sync`.
 - `agent-state: this checkout is N commit(s) behind origin`: run `/agent-state pull` or `python3 -I "$root/tools/state.py" pull` from a clean tree.
-- `hosts` prints `origin: not set`: add a remote with `/agent-state configure <clone-url>` or `git remote add origin <url>`.
+- `info` prints `origin: not set`: add a remote with `/agent-state configure <clone-url>` or `git remote add origin <url>`.
+- A hand-placed file under `~/.pi/agent/agents/`, `prompts/`, or `skills/` disappears after `sync`: those trees are renderer-owned. Keep local files outside them.

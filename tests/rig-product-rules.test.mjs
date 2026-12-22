@@ -82,7 +82,7 @@ test("the product rules gate scope and AI features", () => {
 		assert.ok(readmeReviewRow.includes(fragment), `README step 2 is missing: ${fragment}`);
 	}
 
-	const specReviewer = read("shared/agents/spec-reviewer.md");
+	const specReviewer = read("pi/agents/spec-reviewer.md");
 	const readLine = lineStarting(specReviewer, "Read ");
 	const productPath = "`{{AGENT_STATE}}/.rig/playbooks/product.md`";
 	assert.ok(readLine.includes(productPath), `the read line does not name ${productPath}`);
@@ -114,7 +114,7 @@ test("the product rules gate scope and AI features", () => {
 	}
 	assert.ok(s6Flat.includes("Follow product.md's severity model."), "S6 does not follow product.md's severity model");
 
-	const implementer = read("shared/agents/implementer.md");
+	const implementer = read("pi/agents/implementer.md");
 	const implementerRead = lineStarting(implementer, "1. Read ");
 	assert.ok(implementerRead.includes(".rig/playbooks/product.md"), "implementer item 1 does not name product.md");
 	assert.ok(
@@ -124,7 +124,7 @@ test("the product rules gate scope and AI features", () => {
 });
 
 test("the implementer defers comment wording to the contract", () => {
-	const implementer = flat(read("shared/agents/implementer.md"));
+	const implementer = flat(read("pi/agents/implementer.md"));
 	assert.ok(
 		implementer.includes("In comments, state the reason the code and tests cannot carry, as `AGENTS.md` says"),
 		"the implementer does not defer comment wording to AGENTS.md",

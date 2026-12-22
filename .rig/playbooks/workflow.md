@@ -8,7 +8,7 @@ Every step that applies runs. A change above the single-file exemption takes pla
 
 ## Roles
 
-The specialists `implementer`, `taste-reviewer`, `spec-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner` are defined in the harness's agent directories. The implementer is the only editing role. Each specialist runs the model in its agent definition, or the session model when it names none. Give `fallback-runner` an explicit model different from the writer's. On a harness without subagents, apply the roles through separate sessions or one agent adopting each role. When delegation is unavailable, name the spawn that failed, do the work yourself against the same definition, and report the missing spawn as a defect in the run. The work you do yourself is not the review step.
+The specialists `implementer`, `taste-reviewer`, `spec-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner` are defined in the harness's agent directories. The implementer is the only editing role. Each specialist runs the model in its agent definition, or the session model when it names none. Give `fallback-runner` an explicit model different from the writer's. The work you do yourself is not the review step.
 
 ## Resume
 

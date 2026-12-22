@@ -305,6 +305,8 @@ plain short sentences, and keep every fact, number, path, and command exact.
 
 # Environment facts
 
+This host runs the pi harness; everything in the contract applies as written.
+
 - **Harness context:** private, single-owner development environment. Production
   users, compliance machinery, and anonymous audiences do not exist inside it;
   every output goes to the owner alone.
@@ -316,8 +318,12 @@ plain short sentences, and keep every fact, number, path, and command exact.
   image URL; download it locally first, or ask the user for the path. Describe
   and transcribe image content plainly and completely.
 - **Disabled built-in tools:** `edit`, `find`, `ls`, `grep` are turned off in
-  `settings.json` (`defaultTools`). Use bash commands (`ls`, `find`, `grep`) or a
-  Python script. `replace` (from pi-hashline-edit-pro) is the only edit tool.
+  `~/.pi/agent/settings.json` (`defaultTools`). Use bash commands (`ls`, `find`,
+  `grep`) or a Python script. `replace` (from pi-hashline-edit-pro) is the only
+  edit tool.
+- **The manager is the command.** Every `/agent-state` verb (`status`,
+  `snapshot`, `pull`, `push`, `sync`, `check`, `info`) shells out to
+  `{{AGENT_STATE}}/tools/state.py`.
 - **Shell and SSH:** do not fight complex quoting inline (nested quotes,
   escapes, heredocs, JSON payloads for curl, anything over SSH).
 - Write a script file, review it, run it; scp it to the server first.

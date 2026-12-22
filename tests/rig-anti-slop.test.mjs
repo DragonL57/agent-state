@@ -14,7 +14,7 @@ const quoted = (text, startMarker) => {
 };
 
 test("the writing playbook bans AI writing tells and the contract bans code slop", () => {
-	const contract = flat(read("shared/AGENTS.md"));
+	const contract = flat(read("pi/AGENTS.md"));
 	const writing = flat(read(".rig/playbooks/writing.md"));
 	for (const bullet of [
 		`Do not write "X, not Y", "not A, but B", "not just X, it's Y", "not only X but also Y", "no guessing", or "no wasted motion"; state the affirmative fact.`,
@@ -116,7 +116,7 @@ test("the writing playbook bans AI writing tells and the contract bans code slop
 });
 
 test("the contract owns the comment rule wording", () => {
-	const contract = flat(read("shared/AGENTS.md"));
+	const contract = flat(read("pi/AGENTS.md"));
 	for (const fragment of [
 		"restates",
 		"narrates steps",
@@ -129,7 +129,7 @@ test("the contract owns the comment rule wording", () => {
 });
 
 test("the contract routes response style to the writing playbook", () => {
-	const text = read("shared/AGENTS.md");
+	const text = read("pi/AGENTS.md");
 	const start = text.indexOf("# Response style");
 	assert.notEqual(start, -1, "the contract has no Response style section");
 	const end = text.indexOf("\n# ", start + 1);
@@ -145,7 +145,7 @@ test("the contract routes response style to the writing playbook", () => {
 });
 
 test("the contract routes trimmed procedures to the workflow and loop playbooks", () => {
-	const contract = flat(read("shared/AGENTS.md"));
+	const contract = flat(read("pi/AGENTS.md"));
 	const workflow = flat(read(".rig/playbooks/workflow.md"));
 	const loop = flat(read(".rig/playbooks/loop.md"));
 	assert.ok(contract.includes("`{{AGENT_STATE}}/.rig/playbooks/testing.md`"), "the contract lost the testing playbook route");

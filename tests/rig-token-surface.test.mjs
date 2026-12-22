@@ -26,7 +26,7 @@ const excludes = (path) =>
 		.filter(Boolean);
 
 test("the tracked launcher supplies lean env defaults and keeps explicit values", () => {
-	const launcher = read("hosts/pi/bin/pi");
+	const launcher = read("pi/bin/pi");
 	assert.ok(launcher.includes("MCP_DIRECT_TOOLS=__none__"), "launcher does not default MCP direct tools off");
 	assert.ok(launcher.includes("PI_BG_FEATURES=process"), "launcher does not default background features to process");
 	assert.ok(launcher.includes("pi 1.10.0"), "launcher does not record its pi provenance");
@@ -82,7 +82,7 @@ test("the tracked launcher supplies lean env defaults and keeps explicit values"
 });
 
 test("the tracked settings and subagents files expose the lean surface", () => {
-	const settings = JSON.parse(read("hosts/pi/settings.json"));
+	const settings = JSON.parse(read("pi/settings.json"));
 	assert.deepEqual(settings.defaultTools, ["read", "bash", "write"]);
 	assert.ok(settings.packages.includes("npm:pi-mcp-adapter"));
 	assert.ok(settings.packages.includes("npm:@tintinweb/pi-subagents"));
@@ -90,7 +90,7 @@ test("the tracked settings and subagents files expose the lean surface", () => {
 	assert.ok(settings.extensions.includes("-builtin:codemode"));
 	assert.ok(settings.extensions.includes("-builtin:tool-search"));
 
-	const subagents = JSON.parse(read("hosts/pi/subagents.json"));
+	const subagents = JSON.parse(read("pi/subagents.json"));
 	assert.deepEqual(subagents, {
 		defaultMaxTurns: 20,
 		toolDescriptionMode: "compact",
@@ -102,13 +102,13 @@ test("the tracked settings and subagents files expose the lean surface", () => {
 
 test("role definitions exclude tool packages and keep hook extensions loaded", () => {
 	const readOnly = [
-		"shared/agents/spec-reviewer.md",
-		"shared/agents/taste-reviewer.md",
-		"shared/agents/test-reviewer.md",
-		"shared/agents/docs-reviewer.md",
-		"shared/agents/fallback-runner.md",
+		"pi/agents/spec-reviewer.md",
+		"pi/agents/taste-reviewer.md",
+		"pi/agents/test-reviewer.md",
+		"pi/agents/docs-reviewer.md",
+		"pi/agents/fallback-runner.md",
 	];
-	for (const path of [...readOnly, "shared/agents/implementer.md", "shared/agents/uiux-reviewer.md"]) {
+	for (const path of [...readOnly, "pi/agents/implementer.md", "pi/agents/uiux-reviewer.md"]) {
 		const fm = frontmatter(path);
 		assert.ok(!/^extensions:\s*false\s*$/m.test(fm), `${path} disables all hooks with extensions: false`);
 		assert.equal(field(fm, "extensions"), undefined, `${path} overrides extension loading`);
@@ -129,14 +129,14 @@ test("role definitions exclude tool packages and keep hook extensions loaded", (
 			assert.ok(list.includes(name), `${path} does not exclude ${name}`);
 		}
 	}
-	const implementer = excludes("shared/agents/implementer.md");
+	const implementer = excludes("pi/agents/implementer.md");
 	for (const name of ["pi-mcp-adapter", "pi-background-tasks", "rpiv-todo", "builtin:codemode", "builtin:tool-search"]) {
 		assert.ok(implementer.includes(name), `implementer.md does not exclude ${name}`);
 	}
 	assert.ok(!implementer.includes("pi-hashline-edit-pro"), "implementer.md must keep anchored edit tools");
 
-	const uiuxFm = frontmatter("shared/agents/uiux-reviewer.md");
-	const uiux = excludes("shared/agents/uiux-reviewer.md");
+	const uiuxFm = frontmatter("pi/agents/uiux-reviewer.md");
+	const uiux = excludes("pi/agents/uiux-reviewer.md");
 	for (const name of ["pi-background-tasks", "rpiv-todo", "pi-hashline-edit-pro", "builtin:codemode", "builtin:tool-search"]) {
 		assert.ok(uiux.includes(name), `uiux-reviewer.md does not exclude ${name}`);
 	}
@@ -147,7 +147,7 @@ test("role definitions exclude tool packages and keep hook extensions loaded", (
 });
 
 test("browser sessions use namespace proxies and name the cold-cache fallback", () => {
-	const text = flat(read("shared/skills/browser-sessions/SKILL.md"));
+	const text = flat(read("pi/skills/browser-sessions/SKILL.md"));
 	for (const phrase of [
 		"mcp__chrome_devtools",
 		"mcp__chrome_devtools_2",
@@ -206,7 +206,7 @@ test("parallel playbooks run feature streams with a counted cap and per-tree rev
 	);
 	assert.ok(workspaces.includes("destroy keeps its own go-ahead"), "workspaces.md dropped destroy's own go-ahead");
 
-	const contract = flat(read("shared/AGENTS.md"));
+	const contract = flat(read("pi/AGENTS.md"));
 	for (const phrase of [
 		"Feature streams are ready Backlog tasks that run together",
 		"Count implementers and reviewers together",
@@ -217,9 +217,16 @@ test("parallel playbooks run feature streams with a counted cap and per-tree rev
 		"one review round when the combined diff stays within the 400-line cap",
 		"one verdict per stream or tree",
 	]) {
-		assert.ok(contract.includes(phrase), `shared/AGENTS.md is missing: ${phrase}`);
+		assert.ok(contract.includes(phrase), `pi/AGENTS.md is missing: ${phrase}`);
 	}
 	for (const stale of ["Never run more than five subagents at the same time", "Work in waves", "Review the finished wave"]) {
-		assert.ok(!contract.includes(stale), `shared/AGENTS.md still has: ${stale}`);
+		assert.ok(!contract.includes(stale), `pi/AGENTS.md still has: ${stale}`);
+	}
+	for (const phrase of [
+		"This host runs the pi harness; everything in the contract applies as written.",
+		"~/.pi/agent/settings.json",
+		"Every `/agent-state` verb (`status`, `snapshot`, `pull`, `push`, `sync`, `check`, `info`) shells out to `{{AGENT_STATE}}/tools/state.py`.",
+	]) {
+		assert.ok(contract.includes(phrase), `pi/AGENTS.md is missing: ${phrase}`);
 	}
 });

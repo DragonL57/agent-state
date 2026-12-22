@@ -11,7 +11,7 @@ const skillDescription =
 	"Designs, audits, or revises an agentic system: its workflow, decision routing, roles, handoffs, context budget, autonomy boundaries, guardrails, review loop, and self-improvement loop. Use when building or changing a harness, an agent workflow, a multi-agent topology, or the rig that runs agents; when work stalls, loops, drops context, or ships unverified results; or when deciding whether a step needs fixed control flow or model judgment.";
 
 test("the contract makes straight-through work the default", () => {
-	const contract = flat(read("shared/AGENTS.md"));
+	const contract = flat(read("pi/AGENTS.md"));
 	for (const phrase of [
 		"Execute first, report after, once the plan is written and reviewed.",
 		"Gather before asking.",
@@ -22,7 +22,7 @@ test("the contract makes straight-through work the default", () => {
 		"Local Git actions Git hygiene allows need no grant.",
 		"Before changing the shape of this rig or another agentic system, load the",
 	]) {
-		assert.ok(contract.includes(phrase), `shared/AGENTS.md is missing: ${phrase}`);
+		assert.ok(contract.includes(phrase), `pi/AGENTS.md is missing: ${phrase}`);
 	}
 	for (const stale of [
 		"get approval before the first edit",
@@ -33,7 +33,7 @@ test("the contract makes straight-through work the default", () => {
 		"A verified change gets an",
 		"A verified change lands as one commit in this repository on the user's go-ahead, made with",
 	]) {
-		assert.ok(!contract.includes(stale), `shared/AGENTS.md still has: ${stale}`);
+		assert.ok(!contract.includes(stale), `pi/AGENTS.md still has: ${stale}`);
 	}
 });
 
@@ -135,7 +135,7 @@ test("review playbooks decide findings without checkpoints", () => {
 		assert.ok(!reviewing.includes(stale), `reviewing.md still has: ${stale}`);
 	}
 
-	const implementer = flat(read("shared/agents/implementer.md"));
+	const implementer = flat(read("pi/agents/implementer.md"));
 	assert.ok(
 		implementer.includes("follow `{{AGENT_STATE}}/.rig/playbooks/debugging.md`"),
 		"implementer.md does not route to the debugging playbook",
@@ -166,7 +166,7 @@ test("the observation playbook and README define the learning loop", () => {
 	}
 	for (const phrase of [
 		"A single unverified opinion stays open",
-		"Every edited path is outside the sensitive-path list in `HARNESS.md`",
+		"Every edited path is outside the sensitive-path list in `pi/HARNESS.md`",
 		"two failed fix attempts",
 		"one local commit",
 		"npm run check",
@@ -186,7 +186,7 @@ test("the observation playbook and README define the learning loop", () => {
 });
 
 test("the agentic-system-design skill has the required shape and is routed", () => {
-	const skillPath = "shared/skills/agentic-system-design/SKILL.md";
+	const skillPath = "pi/skills/agentic-system-design/SKILL.md";
 	assert.ok(existsSync(new URL(`../${skillPath}`, import.meta.url)), `${skillPath} does not exist`);
 	const skill = read(skillPath);
 	const frontmatter = skill.match(/^---\n([\s\S]*?)\n---/);
@@ -221,8 +221,8 @@ test("the agentic-system-design skill has the required shape and is routed", () 
 	const lineCount = skill.trimEnd().split("\n").length;
 	assert.ok(lineCount < 500, `SKILL.md is ${lineCount} lines, at or above 500`);
 
-	const patternsPath = "shared/skills/agentic-system-design/references/patterns.md";
-	const sourcesPath = "shared/skills/agentic-system-design/references/sources.md";
+	const patternsPath = "pi/skills/agentic-system-design/references/patterns.md";
+	const sourcesPath = "pi/skills/agentic-system-design/references/sources.md";
 	assert.ok(existsSync(new URL(`../${patternsPath}`, import.meta.url)), `${patternsPath} does not exist`);
 	assert.ok(existsSync(new URL(`../${sourcesPath}`, import.meta.url)), `${sourcesPath} does not exist`);
 	const patterns = read(patternsPath);
@@ -252,8 +252,8 @@ test("the agentic-system-design skill has the required shape and is routed", () 
 	}
 	for (const file of [
 		".rig/playbooks/workflow.md",
-		"shared/AGENTS.md",
-		"shared/skills/instruction-craft/SKILL.md",
+		"pi/AGENTS.md",
+		"pi/skills/instruction-craft/SKILL.md",
 		"README.md",
 	]) {
 		assert.ok(flat(read(file)).includes("agentic-system-design"), `${file} does not name agentic-system-design`);

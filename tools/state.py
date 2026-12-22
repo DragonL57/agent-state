@@ -5,10 +5,9 @@ The repository is the source. Each machine keeps one *clone* of it (its own
 branch is never used: everything lives on `main`) and renders the pi home from
 it:
 
-    ~/.pi/agent     pi's home; rendered from shared/ (AGENTS.md, HARNESS.md,
-                    agents, prompts and skills), plus hosts/pi additions
-                    (AGENTS.append.md, settings.json, subagents.json,
-                    pi-permissions.jsonc, bin/pi)
+    ~/.pi/agent     pi's home; rendered from pi/ (AGENTS.md, HARNESS.md, agents,
+                    prompts and skills, plus settings.json, subagents.json,
+                    pi-permissions.jsonc and bin/pi)
 Commands:
 
     pull      fetch and fast-forward this clone, then render the pi home
@@ -17,7 +16,7 @@ Commands:
     push      upload existing commits; never commits
     sync      render the pi home from the clone without touching git
     check     print one line per rendered file that drifted (hook payload)
-    hosts     print the pi home and where the clone lives
+    info      print the pi home and where the clone lives
 
 The design rule is the parent package's: no command both writes a commit and
 uploads it, and nothing runs Git from a lifecycle hook.
@@ -28,7 +27,7 @@ import argparse
 import json
 import os
 import re
-import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -37,7 +36,7 @@ from pathlib import Path
 REPO = "DragonL57/agent-state"
 DEFAULT_REMOTE = f"https://github.com/{REPO}.git"
 
-# Files and directories that belong to one machine, never to the shared tree.
+# Files and directories that belong to one machine, never to the tracked pi source tree.
 HOST_ONLY = (
     ".env",
     ".env.keys",
@@ -65,14 +64,12 @@ HOST_ONLY = (
 # without holding one.
 TEMPLATE_SUFFIXES = (".example", ".sample", ".template")
 
-# Portable parts of the tree, relative to the repo root.
+# Tracked pi source tree, relative to the repo root.
 # Filled from the resolved root, never read from the working directory: a
 # command may run from anywhere and still must render the same tree.
-SHARED = Path("shared")
-PI = Path("hosts/pi")
-# A host-only name there is the tracked portable subset, rendered into the
-# home's own file: a host's credentials are never tracked, but its command
-# wiring is.
+PI = Path("pi")
+# A tracked name there is the tracked subset rendered into the home's own file:
+# credentials are never tracked, but the command wiring is.
 SETTINGS = "settings.json"
 PI_ADDITIVE_SETTINGS = ("packages", "extensions")
 SUBAGENTS = "subagents.json"
@@ -81,12 +78,9 @@ PERMISSIONS = "pi-permissions.jsonc"
 
 
 def _bind(root: Path) -> None:
-    global SHARED, PI
-    SHARED, PI = root / "shared", root / "hosts" / "pi"
+    global PI
+    PI = root / "pi"
 
-
-def _dirs(path: Path) -> list[Path]:
-    return sorted(child for child in path.iterdir() if child.is_dir()) if path.is_dir() else []
 
 SECRET_KEY = re.compile(r"(?:api[-_]?key|token|secret|password|authorization)", re.I)
 # A lockfile's values are package names and version pairs, never a secret.
@@ -139,7 +133,7 @@ def state_root() -> Path:
 
 def is_state_root(path: Path) -> bool:
     return git_ok(path, "rev-parse", "--show-toplevel") and (
-        (path / "tools" / "state.py").exists() or (path / "shared").exists()
+        (path / "tools" / "state.py").exists() or (path / "pi").exists()
     )
 
 
@@ -163,8 +157,8 @@ def is_forbidden(path: str) -> bool:
     ignore rule misses; the fold is fail-safe. A directory entry also matches its
     bare path, so snapshot and push refuse a symlink at `observations/local`.
 
-    `settings.json` at the root is a host's file; `hosts/pi/settings.json` is the
-    tracked portable subset for the pi renderer.
+    `settings.json` at the root is a host's file; `pi/settings.json` is the
+    tracked subset for the pi renderer.
     """
     # Not `lstrip("./")`: it takes a character set, so it would eat the leading
     # dot of `.env` and `.last-cleanup` and never match them.
@@ -242,8 +236,62 @@ def inspect_json(root: Path) -> list[str]:
 
 # -------------------------------------------------------------------- renders
 
+class FileAction:
+    __slots__ = ("target", "content", "mode")
+
+    def __init__(self, target: Path, content: str | bytes, mode: int | None = None) -> None:
+        self.target = target
+        self.content = content
+        self.mode = mode
+
+
+class RemoveAction:
+    __slots__ = ("target",)
+
+    def __init__(self, target: Path) -> None:
+        self.target = target
+
+
+class MergeAction:
+    __slots__ = ("target", "current", "merged", "symlink")
+
+    def __init__(self, target: Path, current: dict, merged: dict, symlink: bool) -> None:
+        self.target = target
+        self.current = current
+        self.merged = merged
+        self.symlink = symlink
+
+
+class OwnedTree:
+    __slots__ = ("root", "files", "dirs")
+
+    def __init__(self, root: Path, files: dict[str, FileAction], dirs: set[str]) -> None:
+        self.root = root
+        self.files = files
+        self.dirs = dirs
+
+
+class RenderPlan:
+    __slots__ = ("files", "removes", "merges", "trees")
+
+    def __init__(
+        self,
+        files: list[FileAction],
+        removes: list[RemoveAction],
+        merges: list[MergeAction],
+        trees: list[OwnedTree],
+    ) -> None:
+        self.files = files
+        self.removes = removes
+        self.merges = merges
+        self.trees = trees
+
+
+TEXT_SUFFIXES = (".md", ".sh", ".py")
+
+
 def rewrite_paths(text: str, root: Path) -> str:
-    """The shared tree speaks in `{{AGENT_STATE}}`; it resolves to the clone, where the content lives."""
+    """The pi source speaks in `{{AGENT_STATE}}`; it resolves to the clone, where the content lives."""
     return text.replace("{{AGENT_STATE}}", str(root))
 
 
@@ -307,91 +355,402 @@ def _validate_subagents(path: Path, data: dict, tracked: bool) -> None:
             raise StateError(f"{path} `{key}` must be {expected}. {hint}")
 
 
-def _merge_json_sync(
-    tracked: Path,
-    target: Path,
-    root: Path,
-    additive: tuple[str, ...] = (),
-    check: Callable[[Path, dict, bool], None] | None = None,
-) -> tuple[dict, dict] | None:
-    """Parse both files and return `(current, merged)` without writing.
+def _check_source_path(source: Path) -> None:
+    """Refuse a symlink or non-directory parent on the read path under pi/."""
+    if source == PI or PI not in source.parents:
+        raise StateError(f"{source} is outside the tracked source tree {PI}. Fix the tracked source.")
+    current = PI
+    for part in source.relative_to(PI).parts:
+        current = current / part
+        if current.is_symlink():
+            raise StateError(f"{current} is a symlink. Fix the tracked source.")
+        if current != source and current.exists() and not current.is_dir():
+            raise StateError(f"{current} is not a directory. Fix the tracked source.")
 
-    None means the tracked file is absent. Additive keys append missing tracked
-    entries to the home list; every other tracked key replaces the home value.
-    `check` validates known shapes before either file is accepted.
-    """
-    subset = _read_json_object(tracked, root)
+
+def _source_text(path: Path, root: Path, *, required: bool) -> str | None:
+    """Read one tracked source text, rewriting the clone token; None when absent."""
+    _check_source_path(path)
+    if not path.exists():
+        if required:
+            raise StateError(f"{path} is missing. The pi contract is required.")
+        return None
+    if not path.is_file():
+        raise StateError(f"{path} is not a file. Fix the tracked source.")
+    try:
+        return rewrite_paths(path.read_text(), root)
+    except (OSError, UnicodeDecodeError) as error:
+        raise StateError(f"{path} cannot be read ({error}). Fix the tracked source.") from error
+
+
+def _source_file_action(target: Path, source: Path, root: Path, rewrite: bool) -> FileAction:
+    _check_source_path(source)
+    if not source.is_file():
+        raise StateError(f"{source} is not a file. Fix the tracked source.")
+    try:
+        if rewrite:
+            content: str | bytes = rewrite_paths(source.read_text(), root)
+        else:
+            content = source.read_bytes()
+    except (OSError, UnicodeDecodeError) as error:
+        raise StateError(f"{source} cannot be read ({error}). Fix the tracked source.") from error
+    return FileAction(target, content, stat.S_IMODE(source.lstat().st_mode))
+
+
+def _optional_text_action(
+    target: Path, source: Path, root: Path, mode: int | None = None
+) -> FileAction | None:
+    _check_source_path(source)
+    if not source.exists():
+        return None
+    if not source.is_file():
+        raise StateError(f"{source} is not a file. Fix the tracked source.")
+    text = _source_text(source, root, required=False)
+    assert text is not None
+    return FileAction(target, text, mode)
+
+
+def _merge_action(kind: str, home: Path, root: Path) -> MergeAction | None:
+    """Validate one tracked JSON merge and return its expected home state."""
+    source = PI / kind
+    target = home / kind
+    _check_source_path(source)
+    subset = _read_json_object(source, root)
     if subset is None:
         return None
+    if kind == SETTINGS:
+        additive: tuple[str, ...] = PI_ADDITIVE_SETTINGS
+        check: Callable[[Path, dict, bool], None] | None = None
+    elif kind == SUBAGENTS:
+        additive = ()
+        check = _validate_subagents
+    else:
+        raise StateError(f"unknown tracked JSON source: {kind}")
     if check is not None:
-        check(tracked, subset, True)
-    current = _read_json_object(target)
-    if current is None:
-        current = {}
-    elif check is not None:
-        check(target, current, False)
+        check(source, subset, True)
+    symlink = target.is_symlink()
+    if symlink:
+        current: dict = {}
+    else:
+        loaded = _read_json_object(target)
+        current = {} if loaded is None else loaded
+        if loaded is not None and check is not None:
+            check(target, current, False)
     merged = dict(current)
     for key, value in subset.items():
         if key in additive:
-            merged[key] = _merge_additive(target, tracked, merged, key, value)
+            merged[key] = _merge_additive(target, source, merged, key, value)
         else:
             merged[key] = value
-    return current, merged
+    return MergeAction(target, current, merged, symlink)
 
 
-def _write_json_sync(
-    target: Path, current: dict, merged: dict, mode: str = "write"
-) -> str:
-    """Commit a validated merge plan; `probe` only names the path that would change."""
-    if merged == current:
+def _reject_source_symlinks(path: Path) -> None:
+    for entry in sorted(path.iterdir(), key=lambda item: item.name):
+        if entry.is_symlink():
+            raise StateError(f"{entry} is a symlink. Fix the tracked source.")
+        if entry.is_dir():
+            _reject_source_symlinks(entry)
+
+
+def _owned_tree(name: str, home: Path, root: Path) -> OwnedTree:
+    source_root = PI / name
+    target_root = home / name
+    if source_root.is_symlink():
+        raise StateError(f"{source_root} is a symlink. Fix the tracked source.")
+    if not source_root.exists():
+        return OwnedTree(target_root, {}, set())
+    if not source_root.is_dir():
+        raise StateError(f"{source_root} is not a directory. Fix the tracked source.")
+    _reject_source_symlinks(source_root)
+    files: dict[str, FileAction] = {}
+    dirs = {""}
+    if name in ("agents", "prompts"):
+        for entry in sorted(source_root.iterdir(), key=lambda item: item.name):
+            if entry.is_dir() or not entry.name.endswith(".md"):
+                continue
+            files[entry.name] = _source_file_action(target_root / entry.name, entry, root, True)
+    else:
+        def visit(directory: Path, rel: str) -> None:
+            for entry in sorted(directory.iterdir(), key=lambda item: item.name):
+                entry_rel = entry.name if rel == "" else f"{rel}/{entry.name}"
+                if rel == "" and not entry.is_dir():
+                    continue
+                if entry.is_dir():
+                    dirs.add(entry_rel)
+                    visit(entry, entry_rel)
+                elif entry.is_file():
+                    rewrite = entry.suffix in TEXT_SUFFIXES
+                    files[entry_rel] = _source_file_action(
+                        target_root / entry_rel, entry, root, rewrite
+                    )
+                else:
+                    raise StateError(
+                        f"{entry} is not a regular file or directory. Fix the tracked source."
+                    )
+        visit(source_root, "")
+    return OwnedTree(target_root, files, dirs)
+
+
+def _validate_parent(home: Path, target: Path) -> None:
+    """A mapped target's parent chain inside the home must have no symlink or file."""
+    parent = target.parent
+    while parent != home:
+        if parent.is_symlink():
+            raise StateError(f"{parent} is a symlink. Remove it before sync.")
+        if parent.exists() and not parent.is_dir():
+            raise StateError(f"{parent} is not a directory. Fix it before sync.")
+        if home not in parent.parents:
+            raise StateError(f"{target} is outside the pi home {home}.")
+        parent = parent.parent
+
+
+def _validate_leaf(home: Path, target: Path) -> None:
+    _validate_parent(home, target)
+    if target.is_symlink():
+        return
+    if target.exists() and not target.is_file():
+        raise StateError(f"{target} is not a file. Fix it before sync.")
+
+
+def _validate_tree(home: Path, tree: OwnedTree) -> None:
+    root = tree.root
+    _validate_parent(home, root)
+    if root.is_symlink():
+        raise StateError(f"{root} is a symlink. Remove it before sync.")
+    if root.exists() and not root.is_dir():
+        raise StateError(f"{root} is not a directory. Fix it before sync.")
+    for rel in sorted(tree.dirs):
+        if rel == "":
+            continue
+        target = root / rel
+        _validate_parent(home, target)
+        if target.is_symlink():
+            raise StateError(f"{target} is a symlink. Remove it before sync.")
+        if target.exists() and not target.is_dir():
+            raise StateError(f"{target} is not a directory. Fix it before sync.")
+    for action in tree.files.values():
+        _validate_leaf(home, action.target)
+
+
+def render_plan(root: Path, home: Path) -> RenderPlan:
+    """Read every tracked source and validate the home before any write."""
+    root = root.resolve()
+    home = home.resolve()
+    if root == home or home in root.parents:
+        raise StateError(
+            f"The clone at {root} sits inside the home it renders ({home}). "
+            f"Clone beside the home (for example ~/agent-state) and point "
+            f"AGENT_STATE_DIR there."
+        )
+    if (root / "pi").is_symlink():
+        raise StateError(f"{root / 'pi'} is a symlink. Fix the tracked source.")
+    if not (root / "pi").is_dir():
+        raise StateError(f"{root / 'pi'} is not a directory. Fix the tracked source.")
+    _bind(root)
+    files: list[FileAction] = [FileAction(home / "AGENTS.md", pi_contract(root))]
+    removes: list[RemoveAction] = []
+    harness = _optional_text_action(home / "HARNESS.md", PI / "HARNESS.md", root)
+    if harness is None:
+        removes.append(RemoveAction(home / "HARNESS.md"))
+    else:
+        files.append(harness)
+    trees = [_owned_tree(name, home, root) for name in ("agents", "prompts", "skills")]
+    merges: list[MergeAction] = []
+    for kind in (SETTINGS, SUBAGENTS):
+        action = _merge_action(kind, home, root)
+        if action is not None:
+            merges.append(action)
+    launcher = _optional_text_action(home / LAUNCHER, PI / LAUNCHER, root, 0o755)
+    if launcher is not None:
+        files.append(launcher)
+    permissions = _optional_text_action(home / PERMISSIONS, PI / PERMISSIONS, root)
+    if permissions is not None:
+        files.append(permissions)
+    plan = RenderPlan(files, removes, merges, trees)
+    for action in files:
+        _validate_leaf(home, action.target)
+    for action in removes:
+        _validate_leaf(home, action.target)
+    for action in merges:
+        _validate_parent(home, action.target)
+    for tree in trees:
+        _validate_tree(home, tree)
+    return plan
+
+
+def _file_state(action: FileAction) -> tuple[bool, bool]:
+    """Whether the home entry matches the expected content and mode."""
+    target = action.target
+    if target.is_symlink() or not target.exists() or not target.is_file():
+        return False, False
+    try:
+        if isinstance(action.content, bytes):
+            same = target.read_bytes() == action.content
+        else:
+            same = target.read_text() == action.content
+    except (OSError, UnicodeDecodeError):
+        same = False
+    mode_same = action.mode is None or stat.S_IMODE(target.lstat().st_mode) == action.mode
+    return same, mode_same
+
+
+def _file_stale(action: FileAction) -> bool:
+    same, mode_same = _file_state(action)
+    return not (same and mode_same)
+
+
+def _merge_stale(action: MergeAction) -> bool:
+    return action.symlink or action.merged != action.current
+
+
+def _scan_orphans(
+    path: Path, rel: str, tree: OwnedTree, findings: list[Path | str]
+) -> None:
+    try:
+        entries = sorted(path.iterdir(), key=lambda item: item.name)
+    except OSError:
+        findings.append(f"{path}/")
+        return
+    if rel == "" and not entries and not tree.dirs:
+        findings.append(f"{path}/")
+        return
+    for entry in entries:
+        _scan_entry(entry, rel, tree, findings)
+
+
+def _scan_entry(
+    entry: Path, rel: str, tree: OwnedTree, findings: list[Path | str]
+) -> None:
+    entry_rel = entry.name if rel == "" else f"{rel}/{entry.name}"
+    try:
+        mode = entry.lstat().st_mode
+    except OSError:
+        findings.append(entry)
+        return
+    if stat.S_ISLNK(mode):
+        if entry_rel not in tree.files:
+            findings.append(entry)
+    elif stat.S_ISDIR(mode):
+        _scan_orphan_dir(entry, entry_rel, tree, findings)
+    elif entry_rel not in tree.files:
+        findings.append(entry)
+
+def _scan_orphan_dir(
+    entry: Path, rel: str, tree: OwnedTree, findings: list[Path | str]
+) -> None:
+    if rel in tree.dirs:
+        _scan_orphans(entry, rel, tree, findings)
+        return
+    try:
+        children = list(entry.iterdir())
+    except OSError:
+        findings.append(f"{entry}/")
+        return
+    if children:
+        _scan_orphans(entry, rel, tree, findings)
+    else:
+        findings.append(f"{entry}/")
+
+
+def _drift_tree(tree: OwnedTree) -> list[Path | str]:
+    findings: list[Path | str] = [
+        action.target for action in tree.files.values() if _file_stale(action)
+    ]
+    root = tree.root
+    if root.is_symlink():
+        return findings
+    if not root.exists():
+        if tree.dirs and not tree.files:
+            findings.append(f"{root}/")
+        return findings
+    if not root.is_dir():
+        findings.append(root)
+        return findings
+    for rel in sorted(rel for rel in tree.dirs if rel):
+        target = root / rel
+        if not target.exists() and not target.is_symlink():
+            findings.append(f"{target}/")
+    _scan_orphans(root, "", tree, findings)
+    return findings
+
+
+def _apply_file(action: FileAction) -> str:
+    target = action.target
+    same, mode_same = _file_state(action)
+    if same and mode_same:
         return ""
-    if mode == "write":
+    if target.is_symlink():
+        target.unlink()
+        same = False
+    if not same:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(merged, indent=2) + "\n")
+        if isinstance(action.content, bytes):
+            target.write_bytes(action.content)
+        else:
+            target.write_text(action.content)
+    if action.mode is not None:
+        os.chmod(target, action.mode)
     return str(target)
 
 
-def _json_plan(kind: str, home: Path, root: Path) -> tuple[dict, dict] | None:
-    """Validate one tracked JSON merge; None when its tracked source is absent."""
-    if kind == SETTINGS:
-        return _merge_json_sync(PI / SETTINGS, home / SETTINGS, root, PI_ADDITIVE_SETTINGS)
-    if kind == SUBAGENTS:
-        return _merge_json_sync(PI / SUBAGENTS, home / SUBAGENTS, root, (), _validate_subagents)
-    raise StateError(f"unknown tracked JSON source: {kind}")
-
-
-def pi_settings_sync(root: Path, home: Path, mode: str = "write") -> str:
-    """The tracked subset merged into the pi home's settings file.
-
-    The home's file holds the pi choices, and the render owns the keys the
-    subset names. Additive keys keep existing home entries and append the
-    tracked entries that are missing, so an install survives a sync.
-    A file that is not an object is refused rather than replaced: it holds the
-    user's configuration. `mode="probe"` answers which path the render would
-    change, or "" when the file already matches.
-    """
-    plan = _json_plan(SETTINGS, home, root)
-    if plan is None:
+def _apply_merge(action: MergeAction) -> str:
+    if not _merge_stale(action):
         return ""
-    current, merged = plan
-    return _write_json_sync(home / SETTINGS, current, merged, mode)
+    target = action.target
+    if action.symlink:
+        target.unlink()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(action.merged, indent=2) + "\n")
+    return str(target)
 
 
-def pi_subagents_sync(root: Path, home: Path, mode: str = "write") -> str:
-    """The tracked subagent settings merged into the pi home's `subagents.json`.
-
-    Known keys are shape-checked on both sides; host-only keys survive and
-    tracked keys replace. `mode="probe"` reports the path that would change.
-    """
-    target = home / SUBAGENTS
-    plan = _json_plan(SUBAGENTS, home, root)
-    if plan is None:
-        return ""
-    current, merged = plan
-    return _write_json_sync(target, current, merged, mode)
+def _remove_path(path: Path) -> None:
+    if not path.exists() and not path.is_symlink():
+        return
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
+        return
+    for child in sorted(path.iterdir(), key=lambda item: item.name):
+        _remove_path(child)
+    path.rmdir()
 
 
-# --------------------------------------------------------------------- homes
+def _prune_tree(tree: OwnedTree) -> None:
+    def visit(path: Path, rel: str) -> None:
+        for entry in sorted(path.iterdir(), key=lambda item: item.name):
+            entry_rel = entry.name if rel == "" else f"{rel}/{entry.name}"
+            if entry.is_symlink():
+                if entry_rel not in tree.files and entry_rel not in tree.dirs:
+                    entry.unlink()
+            elif entry.is_dir():
+                if entry_rel in tree.dirs:
+                    visit(entry, entry_rel)
+                else:
+                    _remove_path(entry)
+            elif entry_rel not in tree.files:
+                entry.unlink()
+
+    visit(tree.root, "")
+
+
+def _apply_tree(tree: OwnedTree) -> list[str]:
+    written: list[str] = []
+    if tree.dirs:
+        for rel in sorted(
+            tree.dirs, key=lambda item: (0 if item == "" else item.count("/") + 1, item)
+        ):
+            target = tree.root if rel == "" else tree.root / rel
+            target.mkdir(parents=True, exist_ok=True)
+        for action in tree.files.values():
+            path = _apply_file(action)
+            if path:
+                written.append(path)
+        _prune_tree(tree)
+    else:
+        _remove_path(tree.root)
+    return written
+
 
 def pi_home() -> Path:
     """The pi home this machine renders. AGENT_STATE_TEST=1 without
@@ -408,184 +767,64 @@ def pi_home() -> Path:
 
 
 def pi_contract(root: Path) -> str:
-    """shared/AGENTS.md with the pi environment rules appended."""
-    text = rewrite_paths((SHARED / "AGENTS.md").read_text(), root).rstrip() + "\n"
-    append = PI / "AGENTS.append.md"
-    if append.exists():
-        extra = rewrite_paths(append.read_text(), root).strip()
-        if extra:
-            text += "\n" + extra + "\n"
-    return text
+    """The pi contract from pi/AGENTS.md with tokens resolved."""
+    text = _source_text(PI / "AGENTS.md", root, required=True)
+    assert text is not None
+    return text.rstrip() + "\n"
 
 
-def check_homes(root: Path) -> None:
-    """A clone nested inside the pi home it renders would overwrite its own sources."""
-    home = pi_home()
-    if root == home or home in root.parents:
-        raise StateError(
-            f"The clone at {root} sits inside the home it renders ({home}). "
-            f"Clone beside the home (for example ~/agent-state) and point "
-            f"AGENT_STATE_DIR there."
-        )
-
-
-def _harness_text(root: Path) -> str | None:
-    """HARNESS.md beside the contract, with the token resolved, or None when the clone has none."""
-    source = root / "HARNESS.md"
-    return rewrite_paths(source.read_text(), root) if source.exists() else None
-
-
-def pi_launcher_text(root: Path) -> str | None:
-    """The tracked launcher, with the token resolved, or None when absent."""
-    source = PI / LAUNCHER
-    return rewrite_paths(source.read_text(), root) if source.exists() else None
-
-
-def pi_permissions_text(root: Path) -> str | None:
-    """The tracked permission policy text, with the token resolved, or None when absent."""
-    source = PI / PERMISSIONS
-    return rewrite_paths(source.read_text(), root) if source.exists() else None
-
-
-def _render_harness(root: Path, home: Path, written: list[str]) -> None:
-    """The contract tells the agent to read HARNESS.md beside it, so it is rendered too."""
-    target = home / "HARNESS.md"
-    text = _harness_text(root)
-    if text is None:
-        # The clone dropped it, so a copy left in the home is this renderer's orphan.
-        if target.exists():
-            target.unlink()
-        return
-    target.write_text(text)
-    written.append(str(target))
-
-
-def _drift_harness(home: Path, expected: str | None) -> list[Path]:
-    """HARNESS.md beside the contract: stale, missing, or left behind by a dropped source."""
-    target = home / "HARNESS.md"
-    if expected is None:
-        return [target] if target.exists() else []
-    return _drift_file(target, expected)
-
-
-def _drift_launcher(home: Path, expected: str | None) -> list[Path]:
-    """The launcher's text and execute bit; a missing source is skipped like other renders."""
-    if expected is None:
-        return []
-    target = home / LAUNCHER
-    stale = _drift_file(target, expected)
-    if stale:
-        return stale
-    return [] if os.access(target, os.X_OK) else [target]
-
-
-def _render_launcher(home: Path, text: str, written: list[str]) -> None:
-    target = home / LAUNCHER
-    target.parent.mkdir(parents=True, exist_ok=True)
-    stale = _drift_file(target, text)
-    if stale:
-        if target.exists():
-            os.chmod(target, 0o755)
-        target.write_text(text)
-    os.chmod(target, 0o755)
-    written.append(str(target))
-
-
-def _render_pi(root: Path, home: Path, written: list[str]) -> None:
-    # Validate both JSON merges and read the launcher and policy before touching the
-    # home, so a bad tracked file leaves the previous render intact.
-    plans = (
-        (home / SETTINGS, _json_plan(SETTINGS, home, root)),
-        (home / SUBAGENTS, _json_plan(SUBAGENTS, home, root)),
-    )
-    launcher = pi_launcher_text(root)
-    permissions = pi_permissions_text(root)
-    home.mkdir(parents=True, exist_ok=True)
-    pairs: list[tuple[Path, Path]] = []
-    for src in sorted((SHARED / "agents").glob("*.md")):
-        pairs.append((src, home / "agents" / src.name))
-    for src in sorted((SHARED / "prompts").glob("*.md")):
-        pairs.append((src, home / "prompts" / src.name))
-    for src in _dirs(SHARED / "skills"):
-        pairs.append((src, home / "skills" / src.name))
-    for src, dst in pairs:
-        if src.is_dir():
-            dst.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(src, dst, dirs_exist_ok=True)
-        elif src.exists():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(rewrite_paths(src.read_text(), root))
-        else:
-            continue
-        written.append(str(dst))
-    (home / "AGENTS.md").write_text(pi_contract(root))
-    written.append(str(home / "AGENTS.md"))
-    _render_harness(root, home, written)
-    for target, plan in plans:
-        if plan is None:
-            continue
-        current, merged = plan
-        changed = _write_json_sync(target, current, merged)
-        if changed:
-            written.append(changed)
-    if launcher is not None:
-        _render_launcher(home, launcher, written)
-    if permissions is not None:
-        target = home / PERMISSIONS
-        target.write_text(permissions)
-        written.append(str(target))
-    # Text files inside a copied skill keep the token otherwise.
-    skill_files = (home / "skills").rglob("*") if (home / "skills").exists() else []
-    for path in skill_files:
-        if path.is_file() and path.suffix in (".md", ".sh", ".py"):
-            original = path.read_text()
-            rewritten = rewrite_paths(original, root)
-            if rewritten != original:
-                path.write_text(rewritten)
 
 
 def render_pi(root: Path, home: Path) -> list[str]:
     """Render every tracked pi source from `root` into `home` and return written paths.
 
-    The source roots bind to `root` and tracked JSON is validated before any write,
-    so a bad tracked file leaves `home` unchanged.
+    Sources, JSON merges, shape checks, and symlinks are validated before any write,
+    so a bad tracked file or home tree leaves `home` unchanged.
     """
-    root = root.resolve()
-    home = home.resolve()
-    _bind(root)
+    plan = render_plan(root, home)
     written: list[str] = []
-    _render_pi(root, home, written)
+    for action in plan.files:
+        path = _apply_file(action)
+        if path:
+            written.append(path)
+    for action in plan.removes:
+        if action.target.is_symlink() or action.target.exists():
+            action.target.unlink()
+    for action in plan.merges:
+        path = _apply_merge(action)
+        if path:
+            written.append(path)
+    for tree in plan.trees:
+        written.extend(_apply_tree(tree))
     return written
 
-def _drift_file(path: Path, expected: str) -> list[Path]:
-    """One rendered file: missing, unreadable, or different from its render."""
-    try:
-        actual = path.read_text()
-    except (OSError, UnicodeDecodeError):
-        return [path]
-    return [] if actual == expected else [path]
 
+def drift(root: Path) -> Iterator[Path | str]:
+    """Which rendered pi entries differ from what the clone would write. Read-only, git-free.
 
-def drift(root: Path) -> Iterator[Path]:
-    """Which rendered pi files differ from what the clone would write. Read-only, git-free.
-
-    A generator, so a source the renderer refuses surfaces as one finding after
-    the ones already collected instead of replacing them.
+    Validation runs on the first iteration; callers turn a refusal into one line.
     """
-    check_homes(root)
     home = pi_home()
-    yield from _drift_file(home / "AGENTS.md", pi_contract(root))
-    yield from _drift_harness(home, _harness_text(root))
-    stale_settings = pi_settings_sync(root, home, mode="probe")
-    if stale_settings:
-        yield Path(stale_settings)
-    stale_subagents = pi_subagents_sync(root, home, mode="probe")
-    if stale_subagents:
-        yield Path(stale_subagents)
-    yield from _drift_launcher(home, pi_launcher_text(root))
-    permissions = pi_permissions_text(root)
-    if permissions is not None:
-        yield from _drift_file(home / PERMISSIONS, permissions)
+    plan = render_plan(root, home)
+    findings: list[Path | str] = []
+    for action in plan.files:
+        if _file_stale(action):
+            findings.append(action.target)
+    for action in plan.removes:
+        if action.target.exists() or action.target.is_symlink():
+            findings.append(action.target)
+    for action in plan.merges:
+        if _merge_stale(action):
+            findings.append(action.target)
+    for tree in plan.trees:
+        findings.extend(_drift_tree(tree))
+    seen: set[str] = set()
+    for item in sorted(findings, key=str):
+        key = str(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        yield item
 
 # ------------------------------------------------------------------- commands
 
@@ -606,9 +845,7 @@ def cmd_pull(root: Path) -> str:
 
 
 def cmd_sync(root: Path) -> str:
-    check_homes(root)
-    written: list[str] = []
-    _render_pi(root, pi_home(), written)
+    written = render_pi(root, pi_home())
     return f"Rendered {len(written)} files into: pi."
 
 
@@ -622,7 +859,7 @@ def cmd_status(root: Path) -> str:
     try:
         for path in drift(root):
             summary.append(f"drifted (pi): {path}")
-    except StateError as error:
+    except (StateError, OSError) as error:
         # The git summary above is still worth printing.
         summary.append(f"cannot render: {error}")
     return "\n".join(summary)
@@ -705,15 +942,14 @@ def cmd_check(root: Path) -> str:
     return "\n".join(lines)
 
 
-def cmd_hosts(root: Path) -> str:
-    lines = [f"state:  {root}", "hosts:  pi", f"{'pi:':7} {pi_home()}"]
+def cmd_info(root: Path) -> str:
+    lines = [f"state:  {root}", f"pi:     {pi_home()}"]
     lines.append(f"origin: {git(root, 'remote', 'get-url', 'origin', check=False).strip() or 'not set'}")
     return "\n".join(lines)
 
-
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agent-state", description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["pull", "status", "snapshot", "push", "sync", "check", "hosts"])
+    parser.add_argument("command", choices=["pull", "status", "snapshot", "push", "sync", "check", "info"])
     parser.add_argument("message", nargs="*", help="snapshot commit message")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
@@ -743,7 +979,7 @@ def main(argv: list[str]) -> int:
         elif args.command == "push":
             out = cmd_push(root)
         else:
-            out = cmd_hosts(root)
+            out = cmd_info(root)
     except (StateError, OSError) as error:
         print(f"agent-state: {error}", file=sys.stderr)
         return 1
