@@ -4,7 +4,7 @@ Use this playbook to plan, delegate, and close implementation. The orchestrator'
 
 Paths written as `{{AGENT_STATE}}/...` in this playbook and other playbooks name the clone root; these files are read in place, not rendered.
 
-Every step that applies runs. A change above the single-file exemption takes plan review and the review step; a single-file change under the exemption takes no reviewer and still writes the plan, starting from its defaults when it has 2+ steps. A change whose review step did not run is reported as a defect in the run.
+Every step that applies runs. A change above the single-file exemption takes plan review and the review step; a single-file change under the exemption takes no reviewer, unless the security route sends it to `spec-reviewer` on the security checklist, and still writes the plan, starting from its defaults when it has 2+ steps. A change whose review step did not run is reported as a defect in the run.
 
 ## Roles
 
@@ -35,6 +35,7 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
      - a bug fix or a failure whose cause is unknown: `{{AGENT_STATE}}/.rig/playbooks/debugging.md`;
      - shipping code or tests: `{{AGENT_STATE}}/.rig/playbooks/testing.md`;
      - a slice that runs a server, database, or other stack, or a task that changes workspaces: `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`;
+     - a change that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix: `{{AGENT_STATE}}/.rig/playbooks/security.md`;
      - editing any instruction file: load the `instruction-craft` skill before drafting the wording;
      - changing this harness or another agentic system: its workflow, decision routing, agent roles, context handoff, autonomy boundaries, guardrails, review loop, or learning loop: load the `agentic-system-design` skill;
      - the user asks whether something works in the running app, or the change touches a feature in the target app's feature map: load the `verify-app` skill; when `verify/features.tsv` or `verify/drive.py` is absent, the plan adds them to the change.

@@ -13,7 +13,7 @@ Do not commit, push, tag, branch, or touch files outside your named scope. The o
 
 Before writing:
 
-1. Read the contract in `AGENTS.md` at the harness home and any `AGENTS.md` in the repository root. It defines the code style you must produce, and its priority order is binding. Read `{{AGENT_STATE}}/.rig/playbooks/design.md` and `{{AGENT_STATE}}/.rig/playbooks/testing.md`; read the playbooks the reviewed plan routes for the files you edit: `{{AGENT_STATE}}/.rig/playbooks/ui.md`, `{{AGENT_STATE}}/.rig/playbooks/architecture.md`, `{{AGENT_STATE}}/.rig/playbooks/product.md`, `{{AGENT_STATE}}/.rig/playbooks/docs.md`, `{{AGENT_STATE}}/.rig/playbooks/writing.md`, or `{{AGENT_STATE}}/.rig/playbooks/debugging.md`.
+1. Read the contract in `AGENTS.md` at the harness home and any `AGENTS.md` in the repository root. It defines the code style you must produce, and its priority order is binding. Read `{{AGENT_STATE}}/.rig/playbooks/design.md` and `{{AGENT_STATE}}/.rig/playbooks/testing.md`; read the playbooks the reviewed plan routes for the files you edit: `{{AGENT_STATE}}/.rig/playbooks/ui.md`, `{{AGENT_STATE}}/.rig/playbooks/architecture.md`, `{{AGENT_STATE}}/.rig/playbooks/security.md`, `{{AGENT_STATE}}/.rig/playbooks/product.md`, `{{AGENT_STATE}}/.rig/playbooks/docs.md`, `{{AGENT_STATE}}/.rig/playbooks/writing.md`, or `{{AGENT_STATE}}/.rig/playbooks/debugging.md`.
 2. Inspect the first edit and its verification.
 3. Read the mapped files the remaining steps need. Open another file only when a direct dependency requires it.
 

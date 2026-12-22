@@ -127,8 +127,11 @@ owner only.
   blocking rule, or a budget or plateau stop. At a stop, name the obstacle, the
   options, and the exact next action.
 - **One file, 30 changed lines or fewer: write it alone.** Use no implementer
-  and send no plan, diff, or message to a reviewer; report it as the
-  single-file exemption.
+  and send no plan, diff, or message to a reviewer, except a change that touches
+  authentication, authorization, secrets, untrusted input, network exposure,
+  crypto, personal data, or a new dependency, hardens or exposes a host, or is
+  a security fix, which goes to `spec-reviewer` on the security checklist.
+  Report a change with no reviewer as the single-file exemption.
 - **Delegate only a slice that can run beside another.** Plan the change as
   slices that name their files; two slices with no common file run at the same
   time. When a change has no parallel slice, the main session writes it. When

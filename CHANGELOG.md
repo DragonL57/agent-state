@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-53 Add a security playbook and route security-sensitive changes
+
+- `.rig/playbooks/security.md` condenses the security sources into one severity sentence, a five-line trust-boundary sketch, and twelve red flags, ending with the on-demand sources for work beyond a change.
+- `workflow.md` step 1 routes authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, and new dependencies to the playbook; `review.md` step 1 sends those changes, including a single-file change, to `spec-reviewer`; `shared/agents/spec-reviewer.md` gains S7 and reads the playbook; `shared/agents/implementer.md` reads it when routed.
+- `shared/AGENTS.md` sends a security-touching one-file change to `spec-reviewer` on the security checklist; `README.md` lists the playbook; `tests/rig-security-rules.test.mjs` pins the playbook text, the route, S7, and the carve-out; decision-4 records the S7 and trigger-list choices.
+
 ### TASK-52 Trim the contract, tighten handoffs, and make pi checks deterministic
 
 - `shared/AGENTS.md` keeps invariants, routing, and pinned rules; response style moves intact to `.rig/playbooks/writing.md` behind one pointer, and workflow procedures (todo hygiene, reload recovery, phase order, the grant gate, the loop trail, and background-job rules) move to `.rig/playbooks/workflow.md`. The contract shrinks from 37,070 to 25,291 characters.
