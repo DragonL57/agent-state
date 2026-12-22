@@ -119,6 +119,9 @@ Design and ship every state of every list, form, and data view: empty, loading, 
 - Keep the typed value when validation fails and move focus to the first invalid field; no error before the user types or leaves a field.
 - A long-running action shows real stage or progress and stays cancellable or navigable; no fake progress bar and no blocking spinner for a multi-step job.
 - Label generated content, show the input or source it came from, and let the user edit or reject it.
+- A control shows its busy or pressed state when its action starts.
+- A skeleton reserves the layout the loaded content will occupy.
+- An optimistic update reconciles with the server and rolls back visibly on failure; no false success.
 
 ## Copy
 

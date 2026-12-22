@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-57 Add browser and device performance rules to the performance and UI playbooks
+
+- `.rig/playbooks/performance.md` adds browser and device budgets (75th-percentile page loads with LCP 2.5 s, INP 200 ms, CLS 0.1; 100 ms feedback, 50 ms main-thread task, 16.7 ms frame; native cold and warm start to first frame) and five red flags for main-thread stalls, client request waterfalls, layout shift, eager media, and retained or hidden work.
+- `.rig/playbooks/ui.md` adds immediate busy feedback, layout-reserving skeletons, and optimistic rollback to the States rules.
+- `backlog/decisions/decision-6` records the added defaults, override rule, and source names.
+- Tests `tests/rig-performance-rules.test.mjs` and `tests/rig-ui-rules.test.mjs` pin the added rules inside their sections.
+
 ### TASK-56 Add a performance playbook and route performance-sensitive work
 
 - `.rig/playbooks/performance.md` defines the trigger, severity sentence, seven-line sketch, six measurement steps, eleven red flags with checks, and default evidence gates (7 runs per side, extend once to 21, 3% minimum gain, 15% maximum memory growth).

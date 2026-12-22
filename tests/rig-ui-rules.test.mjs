@@ -6,6 +6,14 @@ import test from "node:test";
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const flat = (text) => text.replace(/\s+/g, " ");
 const lineStarting = (text, prefix) => text.split("\n").find((line) => line.startsWith(prefix));
+const levelTwoSection = (text, heading) => {
+	const marker = `\n${heading}\n`;
+	const start = text.indexOf(marker);
+	assert.ok(start !== -1, `the section heading is missing: ${heading}`);
+	const bodyStart = start + marker.length;
+	const end = text.indexOf("\n## ", bodyStart);
+	return text.slice(bodyStart, end === -1 ? undefined : end);
+};
 const frontmatter = (text) => {
 	const parts = text.split("---");
 	assert.ok(parts.length >= 3, "the file has no frontmatter block");
@@ -213,5 +221,16 @@ test("the interface rules ban the common AI defaults", () => {
 			!rules.toLowerCase().includes(word.toLowerCase()),
 			`ui.md restates a shared hype word: ${word}`,
 		);
+	}
+});
+
+test("the interface rules pin the performance states inside the States section", () => {
+	const states = flat(levelTwoSection(read(".rig/playbooks/ui.md"), "## States"));
+	for (const rule of [
+		"- A control shows its busy or pressed state when its action starts.",
+		"- A skeleton reserves the layout the loaded content will occupy.",
+		"- An optimistic update reconciles with the server and rolls back visibly on failure; no false success.",
+	]) {
+		assert.ok(states.includes(rule), `the UI state rule is missing: ${rule}`);
 	}
 });
