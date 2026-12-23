@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@orchestrator'
 created_date: '2026-12-23T12:26:15Z'
-updated_date: '2026-12-23T13:59:47Z'
+updated_date: '2026-12-23T14:18:47Z'
 labels:
   - rig
   - mcp
@@ -28,7 +28,7 @@ Two Pi sessions that use the chrome-devtools MCP collide on one fixed Chrome pro
 - [x] #2 Tests in tests/chrome-devtools-mcp.test.mjs cover target selection, Windows path conversion, isolation args, tool discovery, and missing-tool errors; npm run check passes.
 - [x] #3 The browser-sessions skill and uiux-reviewer describe one isolated browser per session, target routing, PI_CHROME_TARGET override, and no instance claim; tests/rig-token-surface.test.mjs pins the new text; decision-10 records the choice and CHANGELOG.md carries the TASK-61 entry.
 - [x] #4 Two concurrent MCP servers launched through the wrapper on this host each open their own Windows Chrome and answer a browser tool call without the already-running error.
-- [x] #5 One local commit starts with TASK-61; host-local ~/.pi/agent/mcp.json points chrome-devtools at the launcher with lifecycle lazy-keep-alive.
+- [x] #5 One local commit starts with TASK-61; host-local ~/.pi/agent/mcp.json points chrome-devtools at the launcher with no args, and host-local ~/.pi/agent/mcp-adapter.json sets lifecycle lazy-keep-alive.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -61,17 +61,24 @@ Two Pi sessions that use the `chrome-devtools` MCP currently collide on one fixe
 
 ## Host config (host-local, not committed)
 
-Unit A edits `~/.pi/agent/mcp.json` (host-local, never staged) to point the existing `chrome-devtools` server at the rendered launcher and keep the browser alive for the Pi session:
+Unit A edits the host-local Pi config `~/.pi/agent/mcp.json` (never staged) to point the existing `chrome-devtools` server at the rendered launcher with no `args`, and creates host-local `~/.pi/agent/mcp-adapter.json` (never staged) to set the adapter-only `lifecycle: lazy-keep-alive`, because pi-mcp-adapter ignores adapter-only keys in Pi's `mcp.json`:
 
 ```json
 "chrome-devtools": {
   "command": "~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs",
-  "description": "Chrome DevTools in one isolated browser per session: Windows Chrome on WSL, native Linux Chrome otherwise.",
-  "lifecycle": "lazy-keep-alive"
+  "description": "Chrome DevTools in one isolated browser per session: Windows Chrome on WSL, native Linux Chrome otherwise."
 }
 ```
 
-The entry has no `args`. The `~` in `command` expands to the home directory in `pi-mcp-adapter`. `lazy-keep-alive` starts the server on the first browser call and stops the adapter's idle shutdown, so one isolated browser lasts the Pi session. The file stays host-local, so the same entry must be applied on other hosts after sync.
+```json
+"mcpServers": {
+  "chrome-devtools": {
+    "lifecycle": "lazy-keep-alive"
+  }
+}
+```
+
+The `~` in `command` expands to the home directory in `pi-mcp-adapter`. `lazy-keep-alive` starts the server on the first browser call and stops the adapter's idle shutdown, so one isolated browser lasts the Pi session. Both files stay host-local, so the same entries must be applied on other hosts after sync.
 
 ## Interpretation and defaults
 
@@ -105,7 +112,7 @@ Fan-out: A, B in one message.
 ## Unit A: launcher, tests, and host config (implementer)
 
 1. `pi/skills/browser-sessions/assets/chrome-devtools-mcp.mjs`: write the file with `#!/usr/bin/env node` on line 1 and run `chmod +x` on it. Implement the exported helpers and `main()` guard described in Launcher shape with Node built-ins only (`node:child_process`, `node:fs`, `node:os`, `node:path`, `node:url`). Discovery reads the real filesystem; the only injectable values are the data parameters listed in Launcher shape. `linuxToWindowsPath` is exported and called directly by the Windows launch builder. The Windows launch command is the mounted Windows node executable path; its arguments are the converted Windows entry script and the server args. The Linux launch command is `process.execPath`; its arguments are the Linux entry script and the server args. Handle child `error` and signal-death exit status as Launcher shape states. Verify no `--userDataDir` appears anywhere in the built arguments and `--isolated` always does.
-2. `~/.pi/agent/mcp.json`: replace the `chrome-devtools` entry with the Host config snippet (`command`, `description`, `lifecycle`, no `args`), keep `llm-wiki` unchanged, leave the file unstaged, and read it back.
+2. Host-local config: replace the `chrome-devtools` entry in `~/.pi/agent/mcp.json` with the command/description snippet (no `args`, no `lifecycle`), keep `llm-wiki` unchanged, and leave the file unstaged; create `~/.pi/agent/mcp-adapter.json` with the `mcpServers.chrome-devtools.lifecycle` override and leave it unstaged; read both back.
 3. `tests/chrome-devtools-mcp.test.mjs`: cover with temporary fixture directories and `node:test`:
    - `auto` on WSL selects `windows`; `auto` on native Linux selects `linux`; explicit `PI_CHROME_TARGET=linux` on WSL and `windows` on non-WSL override it; an unknown value throws and names `auto, windows, linux`; WSL detection with `WSL_DISTRO_NAME` unset and procVersion `Linux version 6.18.58.1-microsoft-standard-WSL2` returns true; a non-Microsoft procVersion returns false.
    - Windows discovery resolves the fixture node, entry, and Chrome; `buildWindowsLaunch` converts `/mnt/c` paths and builds `[entry, "--headless=false", "--isolated", "--executablePath=<chrome>"]`; Linux launch resolves the fixture entry and Chrome, uses `execPath`, and builds the same isolated args. Assert neither launch has `userDataDir` anywhere.
@@ -129,10 +136,10 @@ Fan-out: A, B in one message.
 - Plan gate: `python3 -I tools/riglog.py check-plan TASK-61` exits 0.
 - Render check: `python3 -I tools/state.py sync` and `python3 -I tools/state.py check` exit 0; `test -x ~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` passes.
 - Runtime probe on this host: spawn two `chrome-devtools` MCP servers through the rendered launcher at once, initialize both, and call a browser tool (`new_page` for `about:blank` then `list_pages`) in each; both calls succeed with separate browsers and no already-running error. Stop both servers and report their exit and cleanup.
-- Host config read-back: `~/.pi/agent/mcp.json` has the entry in Host config with no `args` and stays unstaged; the local commit contains only tracked files, includes `backlog/tasks/task-61 ...md` and decision-10, and its subject starts with `TASK-61`.
+- Host config read-back: `~/.pi/agent/mcp.json` has the launcher command and description with no `args` and no `lifecycle`, `~/.pi/agent/mcp-adapter.json` has `chrome-devtools.lifecycle: lazy-keep-alive`, and both stay unstaged; the local commit contains only tracked files, includes `backlog/tasks/task-61 ...md` and decision-10, and its subject starts with `TASK-61`.
 - Observation: the open browser UI review observation stays open with the Step 9 note that TASK-61 closes its profile-collision cause but not its proposed `ui.md` geometry rule.
 
-Done when: `npm run check && python3 -I tools/state.py check && python3 -I tools/riglog.py check-plan TASK-61 && test -x "$HOME/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs" && node -e 'const s=JSON.parse(require("fs").readFileSync(process.env.HOME+"/.pi/agent/mcp.json","utf8")).mcpServers["chrome-devtools"]; if (s.command!=="~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs" || s.lifecycle!=="lazy-keep-alive" || s.args!==undefined) process.exit(1)'`
+Done when: `npm run check && python3 -I tools/state.py check && python3 -I tools/riglog.py check-plan TASK-61 && test -x "$HOME/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs" && node -e 'const fs=require("fs"); const m=JSON.parse(fs.readFileSync(process.env.HOME+"/.pi/agent/mcp.json","utf8")).mcpServers["chrome-devtools"]; const a=JSON.parse(fs.readFileSync(process.env.HOME+"/.pi/agent/mcp-adapter.json","utf8")).mcpServers["chrome-devtools"]; if (m.command!=="~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs" || m.args!==undefined || m.lifecycle!==undefined || a.lifecycle!=="lazy-keep-alive") process.exit(1)'`
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -166,10 +173,15 @@ Done when: `npm run check && python3 -I tools/state.py check && python3 -I tools
 - Performance: the plan sketch's baseline, hot path, timing, interval, memory, and speedup are UNVERIFIED; no performance claim is made; the runtime probe covers functional startup and stop only.
 - Observation: `observe.py brief` reported 3 open, oldest 1 day, review due: no; the browser UI review observation stays open by plan default.
 - All 5 acceptance criteria were checked against the code, tests, read-backs, and runtime probe; task status is Done.
+
+## Host config correction (2026-12-23)
+- The user reported the reload warning `~/.pi/agent/mcp.json: Ignored settings ... "chrome-devtools": lifecycle`. pi-mcp-adapter translates Pi `mcp.json` and ignores adapter-only keys such as `lifecycle`.
+- Host fix: removed `lifecycle` from host-local `~/.pi/agent/mcp.json` and created host-local `~/.pi/agent/mcp-adapter.json` with `mcpServers.chrome-devtools.lifecycle = lazy-keep-alive`; `pi-mcp-adapter doctor --json` reports `chrome-devtools` ok with 37 tools and `llm-wiki` ok with 18.
+- Updated decision-10, CHANGELOG, AC #5, plan Host config, Unit A step 2, host read-back, and Done when to name both host-local files. Follow-up commit subject starts TASK-61.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-TASK-61 adds a Node ESM chrome-devtools launcher that gives each Pi session one isolated browser with host-detected Windows-on-WSL or native Linux target and PI_CHROME_TARGET override; updates the skill, uiux-reviewer, decision-10, changelog, tests, and host-local mcp.json; verified by 294 passing tests, state/plan checks, and a two-concurrent-browser probe.
+TASK-61 adds a Node ESM chrome-devtools launcher that gives each Pi session one isolated browser with host-detected Windows-on-WSL or native Linux target and PI_CHROME_TARGET override; updates the skill, uiux-reviewer, decision-10, changelog, tests, and host-local mcp.json/mcp-adapter.json; verified by 294 passing tests, state/plan checks, a two-concurrent-browser probe, and pi-mcp-adapter doctor.
 <!-- SECTION:FINAL_SUMMARY:END -->

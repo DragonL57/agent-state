@@ -12,7 +12,7 @@
 ### TASK-61 Give each Pi session an isolated chrome-devtools browser with host-detected target
 
 - `pi/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` adds a Node ESM launcher that starts `chrome-devtools-mcp` with `--headless=false`, `--isolated`, and `--executablePath=<chrome path>` and never `--userDataDir`, so each Pi session opens one isolated Chrome; it selects Windows Chrome under WSL and native Linux Chrome otherwise, converts `/mnt/<drive>/...` paths for the Windows node, and lets `PI_CHROME_TARGET=windows` or `PI_CHROME_TARGET=linux` override one session.
-- Host-local `~/.pi/agent/mcp.json` points `chrome-devtools` at `~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` with lifecycle `lazy-keep-alive` and no `args`; the file stays unstaged and the entry is applied on other hosts after sync.
+- Host-local `~/.pi/agent/mcp.json` points `chrome-devtools` at `~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` with no `args`, and host-local `~/.pi/agent/mcp-adapter.json` sets its adapter-only `lifecycle` to `lazy-keep-alive`; both files stay unstaged and the entries are applied on other hosts after sync.
 - `pi/skills/browser-sessions/SKILL.md` and `pi/agents/uiux-reviewer.md` replace the instance claim procedure with one isolated browser per session, the launcher path, target routing, and `PI_CHROME_TARGET`; `tests/rig-token-surface.test.mjs` pins the new text and absences, and `tests/chrome-devtools-mcp.test.mjs` covers target selection, path conversion, discovery order, isolation args, and missing-tool errors.
 - `backlog/decisions/decision-10` records the isolation and host-detected target choice and its alternatives and consequences.
 
