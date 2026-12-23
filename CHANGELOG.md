@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-59 Raise default compaction threshold to 30% and configure the compaction model from settings
+
+- `extensions/pi-compact-at/` raises the built-in default threshold from 20% to 30% of the active model context window used, so a 1M model compacts at 300,000 tokens; percent/token resolution, ranges, and the 50,000-token floor are unchanged. Default-naming hints, completions, and error descriptions derive from the default; `README.md` and `docs/design.md` record 30%, and decision `decision-1` records the 166,667-token floor breakpoint and points to decision `decision-8`.
+- Host-local `@lll9p/pi-better-compaction` config `~/.pi/agent/extensions/pi-better-compaction/config.json` selects `commandcode/deepseek/deepseek-v4.1-flash-fast` with `compactionThinkingLevel` `high` and `responsesCompactApis` `[]`; the package source is unchanged; README documents the path, keys, thinking levels, native Responses tradeoff, and untracked no-sync behavior, and `docs/design.md` records the host-local path and no-sync behavior. Decision `decision-8` records the choice.
+- Tests in `tests/compact-at.test.mjs` update default-derived expectations for 300,000 tokens on 1M, native reserve 700001, and the 30% trigger, and keep pure-math tests for explicit percentages.
+
 ### TASK-58 Fan out parallel units and cut the serial delegation path
 
 - `.rig/playbooks/parallel.md` replaces slices with units (one behavior with its code, tests, and docs in one agent) and adds the three fan-out moments launched in one message, the isolation ladder, the eight-active-subagent cap, the self-contained brief, the baseline and global verification gate, and tail handling; worktree units spawn with `Agent(isolation: "worktree")` and integrate by owned files from their branch.

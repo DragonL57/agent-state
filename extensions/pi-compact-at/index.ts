@@ -252,8 +252,9 @@ function usageText(usage: ContextUsage | undefined): string {
 	return `${tokens} (${formatPercent(percent)}%)`;
 }
 
-const ARGUMENT_COMPLETIONS = ["status", "default", "off", "global", "20%", "250k", "1.5m"];
-const GLOBAL_VALUES = ["default", "off", "20%", "250k", "1.5m"];
+const DEFAULT_LABEL = formatThreshold(DEFAULT_THRESHOLD);
+const ARGUMENT_COMPLETIONS = ["status", "default", "off", "global", DEFAULT_LABEL, "250k", "1.5m"];
+const GLOBAL_VALUES = ["default", "off", DEFAULT_LABEL, "250k", "1.5m"];
 
 function argumentCompletions(prefix: string) {
 	const trimmed = prefix.trimStart();
@@ -417,7 +418,7 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 			const parsed = parseThreshold(rest);
 			if (!parsed.ok) {
 				ctx.ui.notify(
-					`Invalid global threshold "${rest}": ${parsed.error}. Use 20%, 250k, 250000, 1.5m, off, or default (20%).`,
+					`Invalid global threshold "${rest}": ${parsed.error}. Use ${DEFAULT_LABEL}, 250k, 250000, 1.5m, off, or default (${DEFAULT_LABEL}).`,
 					"warning",
 				);
 				return;
@@ -563,7 +564,7 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("compact-at", {
-		description: "Early compaction threshold: status, 20%, 250k, off, default, or global <value|off|default>",
+		description: `Early compaction threshold: status, ${DEFAULT_LABEL}, 250k, off, default, or global <value|off|default>`,
 		getArgumentCompletions: argumentCompletions,
 		handler: async (args, ctx) => {
 			const trimmed = args.trim();
@@ -589,7 +590,7 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 			const parsed = parseThreshold(trimmed);
 			if (!parsed.ok) {
 				ctx.ui.notify(
-					`Invalid /compact-at argument "${trimmed}": ${parsed.error}. Use status, 20%, 250k, 250000, off, default, or global <value|off|default>; global default writes 20%.`,
+					`Invalid /compact-at argument "${trimmed}": ${parsed.error}. Use status, ${DEFAULT_LABEL}, 250k, 250000, off, default, or global <value|off|default>; global default writes ${DEFAULT_LABEL}.`,
 					"warning",
 				);
 				return;

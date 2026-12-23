@@ -8,7 +8,7 @@ export type Choice =
 	| { kind: "threshold"; threshold: Threshold };
 
 export const CHOICE_CUSTOM_TYPE = "pi-compact-at:choice";
-export const DEFAULT_THRESHOLD: Threshold = { kind: "percent", percent: 20 };
+export const DEFAULT_THRESHOLD: Threshold = { kind: "percent", percent: 30 };
 export const MIN_THRESHOLD_TOKENS = 50_000;
 export const MAX_THRESHOLD_TOKENS = 10_000_000;
 export const FUTILE_LIMIT = 2;
@@ -30,7 +30,7 @@ function percentIssue(value: number): string | null {
 function tokenIssue(value: number): string | null {
 	if (!Number.isSafeInteger(value)) return "token count must be a whole number";
 	if (value < MIN_THRESHOLD_TOKENS || value > MAX_THRESHOLD_TOKENS) {
-		return `token count must be from ${formatTokens(MIN_THRESHOLD_TOKENS)} to ${formatTokens(MAX_THRESHOLD_TOKENS)}; use 20% for a percent`;
+		return `token count must be from ${formatTokens(MIN_THRESHOLD_TOKENS)} to ${formatTokens(MAX_THRESHOLD_TOKENS)}; use ${formatThreshold(DEFAULT_THRESHOLD)} for a percent`;
 	}
 	return null;
 }
@@ -56,7 +56,7 @@ export function parseThreshold(input: unknown): ParseThresholdResult {
 
 	if (/^\d+$/.test(input)) return validateTokens(Number(input));
 
-	return { ok: false, error: "use 20%, 250k, 1.5m, or off" };
+	return { ok: false, error: `use ${formatThreshold(DEFAULT_THRESHOLD)}, 250k, 1.5m, or off` };
 }
 
 function validateTokens(value: number): ParseThresholdResult {

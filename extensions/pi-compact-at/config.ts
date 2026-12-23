@@ -29,10 +29,10 @@ export function errorMessage(error: unknown): string {
 }
 
 function invalidProblem(path: string, detail: string): string {
-	return `${path} ${detail}. Edit or delete it: the file takes one key, "default", set to 20%, 250k, 1.5m, or off.`;
+	return `${path} ${detail}. Edit or delete it: the file takes one key, "default", set to ${formatThreshold(DEFAULT_THRESHOLD)}, 250k, 1.5m, or off.`;
 }
 
-/** Read the one-key config file; a missing file or {} yields the built-in 20% default. */
+/** Read the one-key config file; a missing file or {} yields the built-in default. */
 export function readDefault(path: string): ReadDefaultResult {
 	let raw: string;
 	try {

@@ -181,7 +181,7 @@ test("parseThreshold accepts percents from 1 to 99 with decimals and rejects edg
 	if (!rangeError.ok) {
 		assert.match(rangeError.error, /50k/);
 		assert.match(rangeError.error, /10M/);
-		assert.match(rangeError.error, /20%/);
+		assert.match(rangeError.error, /30%/);
 	}
 	for (const input of ["0%", "0.5%", "100%", "99.9%", "-5%", "abc%", ""]) {
 		assert.equal(parseThreshold(input).ok, false, input);
@@ -207,6 +207,7 @@ test("parseThreshold accepts token counts from 50k to 10m inclusive and off", ()
 
 test("thresholdTokens resolves percents against the window with a 50,000 floor", () => {
 	assert.equal(thresholdTokens({ kind: "percent", percent: 20 }, 1_000_000), 200_000);
+	assert.equal(thresholdTokens(DEFAULT_THRESHOLD, 1_000_000), 300_000);
 	assert.equal(thresholdTokens({ kind: "percent", percent: 20.5 }, 1_000_000), 205_000);
 	assert.equal(thresholdTokens({ kind: "percent", percent: 64.1 }, 100_000), 64_100);
 	assert.equal(thresholdTokens({ kind: "percent", percent: 20 }, 100_000), 50_000);
@@ -229,6 +230,7 @@ test("formatTokens and formatThreshold use compact token units", () => {
 	assert.equal(formatTokens(10_000_000), "10M");
 	assert.equal(formatThreshold(null), "off");
 	assert.equal(formatThreshold({ kind: "percent", percent: 20 }), "20%");
+	assert.equal(formatThreshold(DEFAULT_THRESHOLD), "30%");
 	assert.equal(formatThreshold({ kind: "percent", percent: 20.5 }), "20.5%");
 	assert.equal(formatThreshold({ kind: "tokens", tokens: 250_000 }), "250k");
 	assert.equal(formatThreshold({ kind: "tokens", tokens: 1_500_000 }), "1.5M");
@@ -369,7 +371,7 @@ test("writeDefault writes one-key JSON with a newline at mode 0600 atomically", 
 		assert.equal(statSync(path).mode & 0o777, 0o600);
 
 		assert.deepEqual(writeDefault(path, DEFAULT_THRESHOLD), { ok: true });
-		assert.equal(readFileSync(path, "utf8"), '{\n  "default": "20%"\n}\n');
+		assert.equal(readFileSync(path, "utf8"), '{\n  "default": "30%"\n}\n');
 		assert.equal(statSync(path).mode & 0o777, 0o600);
 		assert.deepEqual(readdirSync(dir), ["pi-compact-at.json"]);
 	});
@@ -447,7 +449,7 @@ test("session_start falls back to the default choice when entries are corrupt or
 		});
 		await harness.emit({ type: "session_start" });
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^threshold: 20% \(source: default\)$/m);
+		assert.match(lastInfo(harness), /^threshold: 30% \(source: default\)$/m);
 	});
 });
 
@@ -465,28 +467,28 @@ test("compact-at default clears a persisted session override on resume", async (
 			data: { kind: "default" },
 		});
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^threshold: 20% \(source: default\)$/m);
+		assert.match(lastInfo(harness), /^threshold: 30% \(source: default\)$/m);
 
 		const resumed = createHarness({ branch, entries: [], usage: usage(100_000, 1_000_000, 10) });
 		await resumed.emit({ type: "session_start" });
 		await resumed.run("status");
-		assert.match(lastInfo(resumed), /^threshold: 20% \(source: default\)$/m);
+		assert.match(lastInfo(resumed), /^threshold: 30% \(source: default\)$/m);
 	});
 });
 
-test("agent_settled compacts at 20% of the context window used", async () => {
+test("agent_settled compacts at 30% of the context window used", async () => {
 	await withAgentDir(async () => {
-		const harness = createHarness({ usage: usage(199_999, 1_000_000, 19.9999) });
+		const harness = createHarness({ usage: usage(299_999, 1_000_000, 29.9999) });
 		await harness.emit({ type: "session_start" });
 		await harness.emit({ type: "agent_settled", aborted: false });
-		assert.equal(harness.compactCalls.length, 0, "below 20% does not compact");
+		assert.equal(harness.compactCalls.length, 0, "below 30% does not compact");
 
-		harness.state.usage = usage(200_000, 1_000_000, 20);
+		harness.state.usage = usage(300_000, 1_000_000, 30);
 		await harness.emit({ type: "agent_settled", aborted: false });
 		assert.equal(harness.compactCalls.length, 1);
 		assert.equal(typeof harness.compactCalls[0].onComplete, "function");
 		assert.equal(typeof harness.compactCalls[0].onError, "function");
-		assert.ok(harness.notifications.some((item) => item.type === "info" && /compacting at 200k tokens/.test(item.message)));
+		assert.ok(harness.notifications.some((item) => item.type === "info" && /compacting at 300k tokens/.test(item.message)));
 		const notificationCount = harness.notifications.length;
 		harness.compactCalls[0].onComplete();
 		assert.equal(harness.notifications.length, notificationCount + 1);
@@ -642,7 +644,7 @@ test("status and settled evaluation see a changed config default without a watch
 		const harness = createHarness({ usage: usage(100_000, 1_000_000, 10) });
 		await harness.emit({ type: "session_start" });
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^threshold: 20% \(source: default\)$/m);
+		assert.match(lastInfo(harness), /^threshold: 30% \(source: default\)$/m);
 
 		writeDefault(configPath(), { kind: "tokens", tokens: 250_000 });
 		await harness.run("status");
@@ -677,21 +679,22 @@ test("a broken config warns once per distinct problem, stays untouched, and keep
 		const path = configPath();
 		const broken = '{\n  "defaultLimit": 250000\n}\n';
 		writeFileSync(path, broken);
-		const harness = createHarness({ usage: usage(200_000, 1_000_000, 20) });
+		const harness = createHarness({ usage: usage(300_000, 1_000_000, 30) });
 		await harness.emit({ type: "session_start" });
 		assert.equal(warnings(harness).length, 1);
 		assert.match(warnings(harness)[0].message, /Edit or delete it/);
 		assert.match(warnings(harness)[0].message, /one key, "default"/);
+		assert.match(warnings(harness)[0].message, /set to 30%/);
 
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^threshold: 20% \(source: default\)$/m);
-		assert.match(lastInfo(harness), /^config: invalid \(using last valid 20%\):/m);
+		assert.match(lastInfo(harness), /^threshold: 30% \(source: default\)$/m);
+		assert.match(lastInfo(harness), /^config: invalid \(using last valid 30%\):/m);
 		assert.match(lastInfo(harness), /unknown keys: defaultLimit/);
 		await harness.run("status");
 		assert.equal(warnings(harness).length, 1, "the same problem warns once");
 
 		await harness.emit({ type: "agent_settled", aborted: false });
-		assert.equal(harness.compactCalls.length, 1, "the last good default of 20% still triggers at 200k");
+		assert.equal(harness.compactCalls.length, 1, "the last good default of 30% still triggers at 300k");
 		assert.equal(warnings(harness).length, 1);
 		assert.equal(readFileSync(path, "utf8"), broken);
 
@@ -740,8 +743,8 @@ test("explicit global query reports a broken config and warns on each request", 
 		assert.match(warnings(harness).at(-1).message, /unknown keys: defaultLimit/);
 		assert.match(warnings(harness).at(-1).message, /Edit or delete it/);
 		const info = lastInfo(harness);
-		assert.match(info, /^Global default: 20% \(source: default, last valid\)$/m);
-		assert.match(info, /^config: invalid \(using last valid 20%\):/m);
+		assert.match(info, /^Global default: 30% \(source: default, last valid\)$/m);
+		assert.match(info, /^config: invalid \(using last valid 30%\):/m);
 		assert.equal(readFileSync(path, "utf8"), broken);
 	});
 });
@@ -754,8 +757,8 @@ test("compact-at commands set session choices, write config, and report status f
 
 		await harness.run("");
 		const initial = lastInfo(harness);
-		assert.match(initial, /^threshold: 20% \(source: default\)$/m);
-		assert.match(initial, /^resolved: 200k on a 1M window$/m);
+		assert.match(initial, /^threshold: 30% \(source: default\)$/m);
+		assert.match(initial, /^resolved: 300k on a 1M window$/m);
 		assert.match(initial, /^usage: 100k tokens \(10%\)$/m);
 		assert.match(initial, /^state: ready$/m);
 		await harness.run("status");
@@ -786,13 +789,13 @@ test("compact-at commands set session choices, write config, and report status f
 
 		await harness.run("default");
 		assert.deepEqual(harness.appended.at(-1).data, { kind: "default" });
-		assert.match(lastInfo(harness), /^Session threshold set to default: 20% \(resolved 200k on a 1M window\)/);
+		assert.match(lastInfo(harness), /^Session threshold set to default: 30% \(resolved 300k on a 1M window\)/);
 		assert.match(lastInfo(harness), /Applies at the next settled run/);
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^threshold: 20% \(source: default\)$/m);
+		assert.match(lastInfo(harness), /^threshold: 30% \(source: default\)$/m);
 
 		await harness.run("global");
-		assert.match(lastInfo(harness), /^Global default: 20% \(source: default\)$/m);
+		assert.match(lastInfo(harness), /^Global default: 30% \(source: default\)$/m);
 
 		await harness.run("global 250k");
 		assert.equal(readFileSync(path, "utf8"), '{\n  "default": "250k"\n}\n');
@@ -808,9 +811,9 @@ test("compact-at commands set session choices, write config, and report status f
 		assert.match(lastInfo(harness), /^threshold: off \(source: config\)$/m);
 
 		await harness.run("global default");
-		assert.equal(readFileSync(path, "utf8"), '{\n  "default": "20%"\n}\n');
+		assert.equal(readFileSync(path, "utf8"), '{\n  "default": "30%"\n}\n');
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^threshold: 20% \(source: config\)$/m);
+		assert.match(lastInfo(harness), /^threshold: 30% \(source: config\)$/m);
 	});
 });
 
@@ -840,11 +843,15 @@ test("invalid compact-at input warns and changes nothing", async () => {
 		await harness.run("abc");
 		assert.match(lastNotification(harness).message, /status/);
 		assert.match(lastNotification(harness).message, /default/);
+		assert.match(lastNotification(harness).message, /use 30%/);
+		assert.match(lastNotification(harness).message, /global default writes 30%/);
 		assert.match(lastNotification(harness).message, /global/);
 		await harness.run("20");
 		assert.match(lastNotification(harness).message, /50k/);
 		assert.match(lastNotification(harness).message, /10M/);
-		assert.match(lastNotification(harness).message, /20%/);
+		assert.match(lastNotification(harness).message, /30%/);
+		await harness.run("global nope");
+		assert.match(lastNotification(harness).message, /default \(30%\)/);
 		assert.equal(harness.appended.length, appendedBefore);
 		assert.equal(readFileSync(path, "utf8"), before);
 		await harness.run("status");
@@ -883,12 +890,16 @@ test("compact-at argument completions cover subcommands and global values", asyn
 		const harness = createHarness();
 		const command = harness.commands.get("compact-at");
 		assert.ok(command);
+		assert.match(command.description, /30%/);
+		assert.doesNotMatch(command.description, /20%/);
 		assert.equal(typeof command.getArgumentCompletions, "function");
 		const values = (prefix) => command.getArgumentCompletions(prefix)?.map((item) => item.value) ?? [];
 		assert.deepEqual(values("st"), ["status"]);
 		assert.deepEqual(values("gl"), ["global"]);
-		assert.deepEqual(values("global "), ["global default", "global off", "global 20%", "global 250k", "global 1.5m"]);
-		assert.deepEqual(values("global 2"), ["global 20%", "global 250k"]);
+		assert.deepEqual(values("global "), ["global default", "global off", "global 30%", "global 250k", "global 1.5m"]);
+		assert.deepEqual(values("global 2"), ["global 250k"]);
+		assert.deepEqual(values("global 3"), ["global 30%"]);
+		assert.deepEqual(values("3"), ["30%"]);
 		assert.equal(command.getArgumentCompletions("nope"), null);
 	});
 });
@@ -909,6 +920,7 @@ test("compact-at off disables compaction until default is restored", async () =>
 
 test("reserveTokensFor matches pi shouldCompact at >= limit and rejects invalid windows", () => {
 	assert.equal(reserveTokensFor({ kind: "percent", percent: 20 }, 1_000_000), 800_001);
+	assert.equal(reserveTokensFor(DEFAULT_THRESHOLD, 1_000_000), 700_001);
 	assert.equal(reserveTokensFor({ kind: "tokens", tokens: 250_000 }, 1_000_000), 750_001);
 	assert.equal(reserveTokensFor({ kind: "tokens", tokens: 1_500_000 }, 1_000_000), 0);
 	assert.equal(reserveTokensFor(null, 1_000_000), null);
@@ -1121,17 +1133,17 @@ test("session_start syncs the native threshold, commands reload, and status repo
 		const harness = createHarness({ model, usage: usage(100_000, 1_000_000, 10) });
 		await harness.emit({ type: "session_start" });
 		assert.deepEqual(JSON.parse(readFileSync(nativeSettingsPath(), "utf8")), {
-			compaction: { modelOverrides: { "test/model": { reserveTokens: 800_001 } } },
+			compaction: { modelOverrides: { "test/model": { reserveTokens: 700_001 } } },
 		});
 		assert.deepEqual(JSON.parse(readFileSync(nativeStatePath(), "utf8")), {
-			models: { "test/model": { previous: null, applied: 800_001 } },
+			models: { "test/model": { previous: null, applied: 700_001 } },
 		});
 		assert.equal(harness.reloadCalls.length, 0);
 		assert.match(lastInfo(harness), /wrote native compaction threshold for test\/model/);
 		assert.match(lastInfo(harness), /\/reload/);
 
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^native: pending \/reload \(file has 800001 for test\/model; run \/reload when idle to activate mid-run compaction\)$/m);
+		assert.match(lastInfo(harness), /^native: pending \/reload \(file has 700001 for test\/model; run \/reload when idle to activate mid-run compaction\)$/m);
 
 		await harness.run("250k");
 		assert.deepEqual(JSON.parse(readFileSync(nativeSettingsPath(), "utf8")), {
@@ -1156,7 +1168,7 @@ test("session_start syncs the native threshold, commands reload, and status repo
 
 		await harness.run("default");
 		assert.deepEqual(JSON.parse(readFileSync(nativeSettingsPath(), "utf8")), {
-			compaction: { modelOverrides: { "test/model": { reserveTokens: 800_001 } } },
+			compaction: { modelOverrides: { "test/model": { reserveTokens: 700_001 } } },
 		});
 		assert.equal(harness.reloadCalls.length, 3);
 	});
@@ -1169,7 +1181,7 @@ test("status reports pending reload when the native file differs", async () => {
 		await harness.emit({ type: "session_start" });
 		writeFileSync(nativeSettingsPath(), "{}\n");
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^native: pending \/reload \(file has none, needs 800001 for test\/model; run \/compact-at 20% to resync\)$/m);
+		assert.match(lastInfo(harness), /^native: pending \/reload \(file has none, needs 700001 for test\/model; run \/compact-at 30% to resync\)$/m);
 	});
 });
 
@@ -1183,8 +1195,8 @@ test("model_select writes the new model's native override and off restores all m
 		assert.deepEqual(JSON.parse(readFileSync(nativeSettingsPath(), "utf8")), {
 			compaction: {
 				modelOverrides: {
-					"test/model": { reserveTokens: 800_001 },
-					"test/model2": { reserveTokens: 400_001 },
+					"test/model": { reserveTokens: 700_001 },
+					"test/model2": { reserveTokens: 350_001 },
 				},
 			},
 		});
@@ -1500,7 +1512,7 @@ test("session_start on reload clears pending native reload without rewriting", a
 		await harness.emit({ type: "session_start", reason: "reload" });
 		assert.equal(harness.notifications.length, notificationsBefore);
 		await harness.run("status");
-		assert.match(lastInfo(harness), /^native: applied \(reserve 800001 for test\/model\)$/m);
+		assert.match(lastInfo(harness), /^native: applied \(reserve 700001 for test\/model\)$/m);
 	});
 });
 
