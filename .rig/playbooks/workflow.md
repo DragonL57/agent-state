@@ -6,6 +6,32 @@ Paths written as `{{AGENT_STATE}}/...` in this playbook and other playbooks name
 
 Every step that applies runs. A change above the single-file exemption takes plan review and the review step; a single-file change under the exemption takes no reviewer, unless the security route sends it to `spec-reviewer` on the security checklist, and still writes the plan, starting from its defaults when it has 2+ steps. A change whose review step did not run is reported as a defect in the run.
 
+## The run graph
+
+The workflow is a directed graph. Resume is the entry node and writes no mark. One node is each numbered step 1 through 9, in fixed order; no node is skipped, merged, or added except the single-file exemption in `AGENTS.md`. Each node runs once per pass and writes its artifact and its mark. A budgeted loop edge (plan review to plan, review must-fix to implementer) re-enters only its owning node within its two-round budget; the observation upgrade to policy stops at two failed fix attempts. A gate failure return repeats only to fix the failed check. Every gate is a command or read-back whose output is the edge: a failed check returns to the node that owns the fix.
+
+The branch edges are:
+
+- Step 1 (plan) check-plan gate: passes to step 2, or returns to step 1.
+- Step 2 (plan-review): a must-fix verdict returns to step 1, or proceeds to step 3.
+- Step 3 (proceed) records `proceed` on the normal path, or `mark stop` at a stop condition.
+- Step 4 (invariants): goes to step 5.
+- Step 5 (dispatch) implementer-check gate: passes to step 6, or a failed check returns to the node that owns the fix.
+- Step 6 (review): a must-fix verdict returns to step 5, or proceeds to step 7.
+- Step 7 (verify): a failed check returns to the node that owns the fix, or proceeds to step 8.
+- Step 8 (handoff): goes to step 9.
+- Step 9 (commit): finishes the run.
+
+When the repository has `backlog/`, step 1 completes only when `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" check-plan <TASK-id>` exits 0. Without `backlog/`, step 1 keeps the plan and its `### Graph` block in the task note and skips the gate.
+
+Each node writes one ledger mark with `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark <phase> --task <TASK-id>`: `plan` for step 1, `plan-review` for step 2, `proceed` for step 3's normal path, `invariants` for step 4, `dispatch` for step 5, `review` for step 6, `verify` for step 7, `handoff` for step 8, `commit` for step 9, and `stop` for step 3 at a stop condition.
+
+Three loop edges carry a budget:
+
+- Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.
+- Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.
+- Observation upgrade to policy: the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` stops at two failed fix attempts on the same edit, as that playbook states.
+
 ## Roles
 
 The specialists `implementer`, `taste-reviewer`, `spec-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner` are defined in the harness's agent directories. The implementer is the only editing role. Each specialist runs the model in its agent definition, or the session model when it names none. Give `fallback-runner` an explicit model different from the writer's. The work you do yourself is not the review step.
@@ -55,15 +81,39 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
    - **Write the steps inside each unit.** A step names one file and one edit. A unit's steps run in the order the unit lists its files.
 
    End the plan with its `Fan-out:` line, in the form `Fan-out: F first; A, B, C after F in one message`. When no unit waits, write `Fan-out: A, B, C in one message`. When the work does not split, write `Fan-out: one unit, because <the one file or key>`. When two or more ready units run serially, the line names why in one clause.
+
+   The plan carries the mandatory `### Graph` block below, and step 1 runs the check-plan gate stated in `## The run graph`. The `Fan-out:` line sits after the closing fence, outside the fenced `rig-graph` block.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark plan --task <TASK-id>`
 2. **Review the plan.** Send the plan to `spec-reviewer` before any code exists, except for a single-file change under the exemption. Send it to `taste-reviewer` when the plan carries an architecture sketch or a code-shape choice the user will see. Send it to `uiux-reviewer` when the plan touches anything `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 gives that reviewer. Set the budget from `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3. Fix what they find and continue without a user approval gate; report what you rejected and why in the final report.
-3. **Resolve blockers and proceed.** Build on the reviewed plan. Apply each plan default and each reviewer's user decision with a safe default, record the choice in the task notes, and continue. When a user-only answer with no safe default blocks the next edit, ask the whole set once in one numbered message with a recommended answer per question, and stop only for that answer. Where no stop condition in `AGENTS.md` holds, do not wait at a checkpoint; start the next step.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark plan-review --task <TASK-id>`
+3. **Resolve blockers and proceed.** Build on the reviewed plan. Apply each plan default and each reviewer's user decision with a safe default, record the choice in the task notes, and continue. When a user-only answer with no safe default blocks the next edit, ask the whole set once in one numbered message with a recommended answer per question, and stop only for that answer. Where no stop condition in `AGENTS.md` holds, do not wait at a checkpoint; start the next step, and record the normal-path mark:
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark proceed --task <TASK-id>`
+
+   At a stop condition in `AGENTS.md`, record `mark stop` as the alternative:
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark stop --task <TASK-id>`
 4. **Write the invariants as failing tests** for shipping code, and watch them fail, following `{{AGENT_STATE}}/.rig/playbooks/testing.md`. When a check fails for a reason the plan does not name, follow `{{AGENT_STATE}}/.rig/playbooks/debugging.md`.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark invariants --task <TASK-id>`
 5. **Hand off to the implementer** for a delegated change. The failing tests are the verified first edit that proves the approach. Give it the reviewed plan; a map of the relevant files and what matters in each; rejected approaches and why; the landed first edit and its verification; the remaining steps and their checks. Spawn every ready unit of a task and every ready feature stream in one message, following `{{AGENT_STATE}}/.rig/playbooks/parallel.md`; name each unit's owned files, isolation, and turn budget in the brief. A serial single implementer is the exception the plan justifies in one clause.
 
    Run `{{AGENT_STATE}}/.rig/playbooks/parallel.md` when several Backlog tasks are ready, and start feature streams for the ready tasks within the active-subagent cap in `AGENTS.md`.
 
    When a stream needs a running stack, name every workspace the batch needs in the current-turn go-ahead request, create its workspace before spawning the implementer, commit step 4's failing tests on the workspace branch, and put the workspace path, URL, and check command in the brief, following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark dispatch --task <TASK-id>`
 6. **Review** using `{{AGENT_STATE}}/.rig/playbooks/review.md`. Review each landed unit or stream while others keep running; launch every reviewer of a round in one message, and launch under-cap split batches concurrently, per `{{AGENT_STATE}}/.rig/playbooks/review.md`. A single stream takes its own round; a batch takes one round only when its combined diff stays within the 400-line cap, with one verdict per stream or tree.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark review --task <TASK-id>`
 7. **Verify and stop.** Read the diff, run proportionate checks, and trace the affected path when needed. Run the build, lint, typecheck, and test checks the repository documents or the change needs. When one is missing or disabled, follow `{{AGENT_STATE}}/.rig/playbooks/testing.md`. When the plan routes `{{AGENT_STATE}}/.rig/playbooks/performance.md`, run its performance check and report the before and after numbers with the interval or spread and the memory reading; report a claim with no such measurement as unverified. Report the real output, a failure included. For a fan-out, run the global baseline check over the whole changed set before the combined-tree check, following `{{AGENT_STATE}}/.rig/playbooks/parallel.md`. When the plan has a `Done when` line, mark each clause of it met or not met against the check output, and end the report with one line naming what the checks did not cover. When the user asks whether a feature works in the running app, load the `verify-app` skill. When a check fails for a reason the plan does not name, follow `{{AGENT_STATE}}/.rig/playbooks/debugging.md`. A loop run verifies once, at the end, on the best kept commit (`{{AGENT_STATE}}/.rig/playbooks/loop.md`). Run a check; do not sit through it. Do not wait out a long real period (timer, cron, timeout, retry backoff) to prove it works: copy the artifact with a short period, or read the scheduler's computed next elapse, then delete the copy. A test that would block for minutes is a test to redesign. Once current criteria and checks pass, remove dispensable work and stop. Run a command in the foreground with `bash` when the next step needs its output; use `bg_run` with `timeoutSeconds` 600, or 7200 for a server or watcher, when it can hang. Do not start a `fusion_*` workflow unless the user asks for a multi-model workflow. Before reporting done, use `bg_kill` to stop any running server, watcher, or other task you started. When a task fails, times out, or is killed, report its real terminal state. Group related files or guesses into one child; every child spends tokens.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark verify --task <TASK-id>`
 8. **Hand off the session state** where the next session will find it: the task notes, which hold the plan, acceptance criteria, verification evidence, and final summary. Do this once the change is verified.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark handoff --task <TASK-id>`
 9. **Learn and commit once.** After the spec is done, reviewed, and verified, run the retrospective in `{{AGENT_STATE}}/.rig/playbooks/observations.md`: fix in this change any correction or stale line that is within scope; write one open observation for each lesson the change does not fix. Run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief` (when it is unset, use the clone path the contract names) and note when `review due: yes`. Update the project knowledge file in the same commit when the work changed how the project works, as the `project-knowledge` skill says. Land the work as one local commit without asking, made with `git commit` or `agent-state snapshot`; push, merge, or another gated git action stays on the user's explicit go-ahead. Work on a workspace branch commits there per `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`. An automatic upgrade also commits its resolution moves, as `{{AGENT_STATE}}/.rig/playbooks/observations.md` says. After that commit, unless this change is itself an automatic upgrade, run the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` for the clearest open observation the gate allows, or drain the queue when `brief` reported `review due: yes`. Report `observations: none` when no entry was written or resolved; otherwise name each entered or resolved observation.
+
+   `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark commit --task <TASK-id>`

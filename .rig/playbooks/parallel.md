@@ -118,24 +118,23 @@ Hand any leftover work to an `implementer` and integrate: read each diff, run ch
 
 ## The plan that makes parallel work
 
-Example shape for the three passes in `{{AGENT_STATE}}/.rig/playbooks/workflow.md` step 1:
+The plan keeps the three passes from workflow step 1 and carries the unit graph under a `### Graph` heading and one fenced `rig-graph` block. Each nonblank line is one unit in the fixed key order:
 
 ```text
-Files
-  src/enum.ts          +2 cases
-  src/reader.ts        handles the two cases
-  src/writer.ts        emits them
-  tests/fixtures/r.ts  fixtures the reader needs
-  tests/fixtures/w.ts  fixtures the writer needs
-  docs/schema.md       the new cases
+<ID> | files=<comma-separated paths> | waits=<none|comma-separated ids> | check=<command> | isolation=<shared|worktree|workspace> | turns=<positive int>
+```
 
-Units
-  F  foundation   src/enum.ts                          check: npm test        shared checkout  50 turns
-  A  read path    src/reader.ts, tests/fixtures/r.ts   waits: F               worktree         50 turns
-  B  write path   src/writer.ts, tests/fixtures/w.ts   waits: F               worktree         50 turns
-  C  docs         docs/schema.md                       waits: none            shared checkout  30 turns
+Short example:
+
+```rig-graph
+F | files=src/enum.ts | waits=none | check=npm test | isolation=shared | turns=50
+A | files=src/reader.ts,tests/fixtures/r.ts | waits=F | check=npm test | isolation=worktree | turns=50
+B | files=src/writer.ts,tests/fixtures/w.ts | waits=F | check=npm test | isolation=worktree | turns=50
+C | files=docs/schema.md | waits=F | check=npm test | isolation=shared | turns=30
+```
 
 Fan-out: F first; A, B, C after F in one message.
-```
+
+The `Fan-out:` line follows the closing fence, outside the fenced `rig-graph` block. It lists every unit ID in a wait-consistent order, with a waited-on unit first; a single-unit plan may use the `Fan-out: one unit, because <the one file or key>` form from workflow step 1 instead. Units own disjoint files, waits name only defined units or none, isolation is one of `shared`, `worktree`, or `workspace`, and a check value never contains ` | `.
 
 Each ready task keeps its own plan and `Fan-out:` line. A batch is the set of ready tasks whose streams run together; it names each task's tree, files, and check before any spawn.

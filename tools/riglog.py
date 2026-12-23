@@ -1,0 +1,1294 @@
+#!/usr/bin/env python3
+"""riglog: host-local workflow marks, plan graph checks, and pi session metrics.
+
+Commands:
+
+    mark       append one phase mark to the ledger
+    check-plan validate a task's ### Graph rig-graph plan block
+    report     report session and ledger speed metrics
+    brief      print a one-line speed summary
+    graph      print the task graph as Mermaid or JSON
+    check      validate every ledger line
+
+The ledger is host-local at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger,
+else ~/.local/state/rig/ledger, with events in events.jsonl. Session JSONL
+files are read only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import stat
+import statistics
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+PHASES = (
+    "plan",
+    "plan-review",
+    "proceed",
+    "invariants",
+    "dispatch",
+    "review",
+    "verify",
+    "handoff",
+    "commit",
+    "stop",
+)
+STATUSES = ("ok", "fail")
+ISOLATIONS = ("shared", "worktree", "workspace")
+EXPECTED_KEYS = ("files", "waits", "check", "isolation", "turns")
+TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite", "reasoning")
+COUNTED_TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite")
+LEDGER_KEYS = frozenset(
+    ("schema", "event", "ts", "phase", "task", "unit", "status", "note")
+)
+NOTE_LIMIT = 4096
+DEFAULT_LIMIT = 20
+BRIEF_DAYS = 14
+TASK_ID = re.compile(r"^TASK-\d+$")
+UNIT_ID = re.compile(r"^[A-Z][A-Z0-9]*$")
+GRAPH_HEADING = re.compile(r"^###\s+Graph\s*$")
+GRAPH_SECTION_END = re.compile(r"^#{1,3}\s")
+GRAPH_OPEN = re.compile(r"^\s*```rig-graph\s*$")
+GRAPH_CLOSE = re.compile(r"^\s*```\s*$")
+FANOUT_LINE = re.compile(r"^\s*Fan-out:\s*(.*)$")
+FANOUT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]*(?![A-Za-z0-9])")
+SINGLE_UNIT_FANOUT = re.compile(r"^one unit,\s*because\s+\S")
+MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
+
+REPORT_COLUMNS = (
+    ("id", 36, "<"),
+    ("start", 24, "<"),
+    ("end", 24, "<"),
+    ("wall_s", 8, ">"),
+    ("turns", 6, ">"),
+    ("calls", 6, ">"),
+    ("tool_s", 8, ">"),
+    ("tokens", 8, ">"),
+    ("cost", 8, ">"),
+    ("compactions", 11, ">"),
+    ("agents", None, "<"),
+)
+
+
+class RiglogError(Exception):
+    """A problem reported on stderr and exit status 2."""
+
+
+def ledger_dir() -> Path:
+    override = os.environ.get("RIG_LOG_DIR")
+    if override:
+        return Path(override)
+    state_home = os.environ.get("XDG_STATE_HOME")
+    if state_home:
+        return Path(state_home) / "rig" / "ledger"
+    return Path.home() / ".local" / "state" / "rig" / "ledger"
+
+
+def ledger_file() -> Path:
+    return ledger_dir() / "events.jsonl"
+
+
+def default_sessions_dir() -> Path:
+    cwd = str(Path.cwd())
+    slug = cwd[1:] if cwd.startswith("/") else cwd
+    slug = slug.replace("/", "-")
+    return Path.home() / ".pi" / "agent" / "sessions" / f"--{slug}--"
+
+
+def _reject_constant(value: str):
+    raise ValueError(f"{value} is not valid JSON")
+
+
+def loads_strict(text: str) -> object:
+    return json.loads(text, parse_constant=_reject_constant)
+
+
+def json_error_detail(error: ValueError) -> str:
+    return error.msg if isinstance(error, json.JSONDecodeError) else str(error)
+
+
+def parse_ts(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if "T" not in text and " " not in text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def format_ts(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def is_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def number(value: object) -> int | float:
+    return value if is_number(value) else 0
+
+
+def counted_tokens(session: dict) -> int | float:
+    return sum(session["tokens"].get(field, 0) for field in COUNTED_TOKEN_FIELDS)
+
+
+def median_wall_minutes(sessions: list[dict]) -> int | float:
+    if not sessions:
+        return 0
+    return round(statistics.median([session["wall_seconds"] / 60.0 for session in sessions]), 3)
+
+
+def validate_record(record: object) -> list[str]:
+    if not isinstance(record, dict):
+        return ["expected one JSON object per line"]
+    problems: list[str] = []
+    schema = record.get("schema")
+    if type(schema) is not int or schema != 1:
+        problems.append("schema must be 1")
+    if record.get("event") != "mark":
+        problems.append('event must be "mark"')
+    for key in ("ts", "phase", "task"):
+        if key not in record:
+            problems.append(f"missing required field {key}")
+    if "phase" in record:
+        phase = record.get("phase")
+        if not isinstance(phase, str) or phase not in PHASES:
+            problems.append(
+                f"phase {phase!r} is not one of {', '.join(PHASES)}; use a listed phase"
+            )
+    if "ts" in record:
+        ts = record.get("ts")
+        if parse_ts(ts) is None:
+            problems.append(f"ts {ts!r} is not an ISO timestamp; write a UTC ISO-8601 value")
+    if "task" in record:
+        task = record.get("task")
+        if not isinstance(task, str) or not task.strip():
+            problems.append("task must be a non-empty string such as TASK-60")
+    if "unit" in record:
+        unit = record.get("unit")
+        if not isinstance(unit, str) or not unit.strip():
+            problems.append("unit must be a non-empty string")
+    if "status" in record:
+        status = record.get("status")
+        if not isinstance(status, str) or status not in STATUSES:
+            problems.append(f"status {status!r} must be ok or fail")
+    if "note" in record:
+        note = record.get("note")
+        if not isinstance(note, str):
+            problems.append("note must be a string")
+        elif len(note) > NOTE_LIMIT:
+            problems.append(f"note is {len(note)} characters; keep it at {NOTE_LIMIT} or fewer")
+    extra = sorted(key for key in record if key not in LEDGER_KEYS)
+    if extra:
+        problems.append(
+            f"unknown field {', '.join(extra)}; use only schema, event, ts, phase, task, unit, status, note"
+        )
+    return problems
+
+
+def ledger_check_regular(path: Path, info: os.stat_result) -> None:
+    if not stat.S_ISREG(info.st_mode):
+        raise RiglogError(
+            f"ledger events path is not a regular file: {path}; fix RIG_LOG_DIR or remove the path"
+        )
+
+
+def read_ledger() -> tuple[list[dict], list[str]]:
+    events = ledger_file()
+    try:
+        info = events.stat()
+    except FileNotFoundError:
+        return [], []
+    except OSError as error:
+        raise RiglogError(
+            f"cannot read ledger {events}: {error}; check permissions or set RIG_LOG_DIR"
+        ) from None
+    ledger_check_regular(events, info)
+    records: list[dict] = []
+    problems: list[str] = []
+    try:
+        with events.open("r", encoding="utf-8") as handle:
+            for index, raw in enumerate(handle, 1):
+                line = raw.rstrip("\r\n")
+                if not line.strip():
+                    problems.append(f"line {index}: empty line; write one JSON object per line")
+                    continue
+                try:
+                    record = loads_strict(line)
+                except ValueError as error:
+                    problems.append(
+                        f"line {index}: invalid JSON ({json_error_detail(error)}); "
+                        "write one JSON object per line with json.dumps"
+                    )
+                    continue
+                issues = validate_record(record)
+                if issues:
+                    for issue in issues:
+                        problems.append(f"line {index}: {issue}")
+                    continue
+                records.append(record)
+    except FileNotFoundError:
+        return [], []
+    except UnicodeDecodeError:
+        raise RiglogError(
+            f"ledger is not UTF-8: {events}; rewrite events.jsonl as UTF-8"
+        ) from None
+    except OSError as error:
+        raise RiglogError(
+            f"cannot read ledger {events}: {error}; check permissions or set RIG_LOG_DIR"
+        ) from None
+    return records, problems
+
+
+def require_ledger() -> list[dict]:
+    records, problems = read_ledger()
+    if problems:
+        raise RiglogError(
+            f"{problems[0]}; run `python3 -I tools/riglog.py check` to list all ledger problems"
+        )
+    return records
+
+
+def cmd_mark(args: argparse.Namespace) -> int:
+    if args.phase not in PHASES:
+        raise RiglogError(
+            f"unknown phase {args.phase!r}; use one of: {', '.join(PHASES)}"
+        )
+    if args.status is not None and args.status not in STATUSES:
+        raise RiglogError(
+            f"unknown status {args.status!r}; use {', '.join(STATUSES)}"
+        )
+    if args.note is not None and len(args.note) > NOTE_LIMIT:
+        raise RiglogError(
+            f"--note is {len(args.note)} characters; keep it at {NOTE_LIMIT} or fewer"
+        )
+    task = args.task.strip() if isinstance(args.task, str) else ""
+    if not TASK_ID.fullmatch(task):
+        raise RiglogError(
+            f"--task {args.task!r} is not a task id of the form TASK-N; "
+            "pass digits after TASK-, for example TASK-60"
+        )
+
+    unit = None
+    if args.unit is not None:
+        unit = args.unit.strip() if isinstance(args.unit, str) else ""
+        if not unit:
+            raise RiglogError(
+                f"--unit {args.unit!r} must be a non-empty string; pass a unit id such as A"
+            )
+    record: dict = {
+        "schema": 1,
+        "event": "mark",
+        "ts": format_ts(now_utc()),
+        "phase": args.phase,
+        "task": task,
+    }
+    if unit is not None:
+        record["unit"] = unit
+    if args.status is not None:
+        record["status"] = args.status
+    if args.note is not None:
+        record["note"] = args.note
+    line = json.dumps(record, allow_nan=False)
+    directory = ledger_dir()
+    events = ledger_file()
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        prefix = ""
+        try:
+            info = events.stat()
+        except FileNotFoundError:
+            info = None
+        if info is not None:
+            ledger_check_regular(events, info)
+        with events.open("a+b") as handle:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() > 0:
+                handle.seek(-1, os.SEEK_END)
+                if handle.read(1) != b"\n":
+                    prefix = "\n"
+                handle.seek(0, os.SEEK_END)
+            handle.write((prefix + line + "\n").encode("utf-8"))
+    except RiglogError:
+        raise
+    except OSError as error:
+        raise RiglogError(
+            f"cannot append to ledger {events}: {error}; set RIG_LOG_DIR to a writable directory"
+        ) from None
+    print(line)
+    return 0
+
+
+def frontmatter_id(text: str) -> str | None:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return None
+        match = re.match(r"^id:\s*(.+?)\s*$", line)
+        if match:
+            value = match.group(1).strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            return value
+    return None
+
+
+def load_task(repo: Path, task_id: str) -> tuple[Path, str]:
+    tasks = repo / "backlog" / "tasks"
+    try:
+        info = tasks.stat()
+    except FileNotFoundError:
+        raise RiglogError(
+            f"no backlog/tasks directory at {tasks}; run from a repository root with backlog/tasks"
+        ) from None
+    except OSError as error:
+        raise RiglogError(
+            f"cannot read backlog/tasks directory {tasks}: {error}; check permissions"
+        ) from None
+    if not stat.S_ISDIR(info.st_mode):
+        raise RiglogError(
+            f"backlog/tasks is not a directory at {tasks}; run from a repository root with backlog/tasks"
+        )
+    try:
+        paths = sorted(tasks.iterdir())
+    except OSError as error:
+        raise RiglogError(
+            f"cannot list task directory {tasks}: {error}; check permissions"
+        ) from None
+    for path in paths:
+        if path.suffix != ".md":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raise RiglogError(
+                f"task file is not UTF-8: {path}; rewrite it as UTF-8"
+            ) from None
+        except OSError as error:
+            raise RiglogError(
+                f"cannot read task file {path}: {error}; check permissions and that it is a regular file"
+            ) from None
+        if frontmatter_id(text) == task_id:
+            return path, text
+    raise RiglogError(
+        f"no task under {tasks} has frontmatter id {task_id}; pass an existing TASK-N"
+    )
+
+
+def find_graph_block(text: str) -> tuple[bool, list[str] | None, str | None]:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if GRAPH_HEADING.match(line):
+            start = index
+            break
+    if start is None:
+        return False, None, None
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if GRAPH_SECTION_END.match(lines[index]):
+            end = index
+            break
+    section = lines[start + 1 : end]
+    open_index = None
+    for index, line in enumerate(section):
+        if GRAPH_OPEN.match(line):
+            open_index = index
+            break
+    if open_index is None:
+        return True, None, "no fenced rig-graph block"
+    body: list[str] = []
+    for line in section[open_index + 1 :]:
+        if GRAPH_CLOSE.match(line):
+            return True, body, None
+        body.append(line)
+    return True, None, "unterminated rig-graph block"
+
+
+def find_fanout(text: str) -> tuple[bool, str]:
+    found = False
+    value = ""
+    for line in text.splitlines():
+        match = FANOUT_LINE.match(line)
+        if match:
+            found = True
+            value = match.group(1)
+    return found, value
+
+
+def parse_unit_line(line: str) -> tuple[str, dict[str, str], list[str]]:
+    parts = [part.strip() for part in line.split(" | ")]
+    label = (parts[0].strip() if parts else "") or "(missing id)"
+    prefix = f"unit {label}"
+    fields: dict[str, str] = {}
+    problems: list[str] = []
+    rest = parts[1:]
+
+    def reject_segment(key: str, pos: int, segment: str) -> None:
+        marker = key + "="
+        if any(item.startswith(marker) for item in rest[pos:]):
+            found = segment.split("=", 1)[0]
+            problems.append(
+                f"{prefix}: keys must appear in fixed order files, waits, check, isolation, turns; "
+                f"found {found}= where {key}= belongs; reorder the fields"
+            )
+        else:
+            problems.append(
+                f"{prefix}: expected {key}= at field {pos + 2} in fixed order; "
+                "write files, waits, check, isolation, turns"
+            )
+
+    index = 0
+    for pos, key in enumerate(EXPECTED_KEYS):
+        if index >= len(rest):
+            problems.append(
+                f"{prefix}: missing {key}= field; write all five fields in fixed order files, waits, check, isolation, turns"
+            )
+            return label, fields, problems
+        segment = rest[index]
+        marker = key + "="
+        if key == "check":
+            if not segment.startswith(marker):
+                reject_segment(key, pos, segment)
+                return label, fields, problems
+            check_parts: list[str] = []
+            while index < len(rest) and not rest[index].startswith("isolation="):
+                candidate = rest[index]
+                if any(
+                    candidate.startswith(name + "=")
+                    for name in EXPECTED_KEYS
+                    if name != "check"
+                ):
+                    reject_segment("isolation", pos + 1, candidate)
+                    return label, fields, problems
+                check_parts.append(candidate)
+                index += 1
+            if len(check_parts) > 1:
+                problems.append(
+                    f"{prefix}: check must not contain ' | '; use a command without ' | '"
+                )
+                return label, fields, problems
+            fields["check"] = check_parts[0][len(marker) :]
+            continue
+        if not segment.startswith(marker):
+            reject_segment(key, pos, segment)
+            return label, fields, problems
+        fields[key] = segment[len(marker) :]
+        index += 1
+    if index < len(rest):
+        problems.append(
+            f"{prefix}: unexpected extra field {rest[index]!r}; keep exactly files, waits, check, isolation, turns"
+        )
+    return label, fields, problems
+
+
+def parse_positive_int(value: str) -> int | None:
+    if not re.fullmatch(r"\d+", value):
+        return None
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None
+    return parsed if parsed > 0 else None
+
+
+def parse_unit_fields(label: str, fields: dict[str, str]) -> tuple[dict, list[str]]:
+    prefix = f"unit {label}"
+    problems: list[str] = []
+    files_value = fields.get("files", "")
+    files: list[str] = []
+    if not files_value.strip():
+        problems.append(f"{prefix}: files is empty; list at least one comma-separated path")
+    else:
+        pieces = [piece.strip() for piece in files_value.split(",")]
+        if any(not piece for piece in pieces):
+            problems.append(
+                f"{prefix}: files has an empty path; list comma-separated paths without gaps"
+            )
+        files = [piece for piece in pieces if piece]
+
+    waits_value = fields.get("waits", "").strip()
+    waits: list[str] = []
+    if waits_value and waits_value != "none":
+        pieces = [piece.strip() for piece in waits_value.split(",")]
+        if any(not piece for piece in pieces):
+            problems.append(
+                f"{prefix}: waits has an empty unit id; list comma-separated unit IDs or none"
+            )
+        waits = [piece for piece in pieces if piece]
+    elif not waits_value:
+        problems.append(f"{prefix}: waits is empty; use none or comma-separated unit IDs")
+
+    check_value = fields.get("check", "").strip()
+    if not check_value:
+        problems.append(f"{prefix}: check is empty; name the command that verifies the unit")
+
+    isolation_value = fields.get("isolation", "").strip()
+    if isolation_value not in ISOLATIONS:
+        problems.append(
+            f"{prefix}: isolation {isolation_value or '(empty)'!r} must be shared, worktree, or workspace; pick one"
+        )
+
+    turns_value = fields.get("turns", "").strip()
+    turns = parse_positive_int(turns_value)
+    if turns is None:
+        problems.append(
+            f"{prefix}: turns {turns_value!r} must be a positive integer; set turns to a number above 0"
+        )
+
+    unit = {
+        "id": label,
+        "files": files,
+        "waits": waits,
+        "check": check_value,
+        "isolation": isolation_value,
+        "turns": turns if turns is not None else 0,
+    }
+    return unit, problems
+
+
+def build_units(
+    task_id: str, block: list[str]
+) -> tuple[list[dict], dict[str, dict], list[str]]:
+    raw_lines = [line for line in block if line.strip()]
+    if not raw_lines:
+        return [], {}, [
+            f"{task_id}: the rig-graph block has no units; add at least one unit line in the five-field format"
+        ]
+    problems: list[str] = []
+    entries: list[tuple[str, dict[str, str]]] = []
+    for raw in raw_lines:
+        label, fields, parse_issues = parse_unit_line(raw)
+        if parse_issues:
+            problems.extend(parse_issues)
+            continue
+        entries.append((label, fields))
+    units: list[dict] = []
+    seen: dict[str, dict] = {}
+    for label, fields in entries:
+        prefix = f"unit {label}"
+        unique = False
+        if not UNIT_ID.fullmatch(label):
+            problems.append(
+                f"{prefix}: id must match [A-Z][A-Z0-9]* (one uppercase letter, then uppercase letters or digits); rename the unit"
+            )
+        elif label in seen:
+            problems.append(
+                f"{prefix}: duplicate unit id; give each unit a unique ID"
+            )
+        else:
+            unique = True
+        unit, field_problems = parse_unit_fields(label, fields)
+        problems.extend(field_problems)
+        unit["unique"] = unique
+        units.append(unit)
+        if unique:
+            seen[label] = unit
+    return units, seen, problems
+
+
+def check_waits(units: list[dict], seen: dict[str, dict]) -> list[str]:
+    problems: list[str] = []
+    for unit in units:
+        if not unit["unique"]:
+            continue
+        label = unit["id"]
+        for wait in unit["waits"]:
+            if wait == label:
+                problems.append(
+                    f"unit {label}: waits on itself; remove {label} from waits or set waits=none"
+                )
+            elif wait not in seen:
+                problems.append(
+                    f"unit {label}: waits on unknown unit {wait}; name only defined units or none"
+                )
+    return problems
+
+
+def check_file_owners(units: list[dict]) -> list[str]:
+    owners: dict[str, str] = {}
+    problems: list[str] = []
+    for unit in units:
+        if not unit["unique"]:
+            continue
+        label = unit["id"]
+        for path in unit["files"]:
+            owner = owners.get(path)
+            if owner is None:
+                owners[path] = label
+            elif owner != label:
+                problems.append(
+                    f"unit {label}: file {path} is already owned by unit {owner}; give each unit disjoint files"
+                )
+    return problems
+
+
+def wait_edges(units: list[dict], seen: dict[str, dict]) -> dict[str, list[str]]:
+    edges: dict[str, list[str]] = {label: [] for label in seen}
+    for unit in units:
+        if not unit["unique"]:
+            continue
+        label = unit["id"]
+        for wait in unit["waits"]:
+            if wait in seen and wait != label:
+                edges[label].append(wait)
+    return edges
+
+
+def find_cycles(edges: dict[str, list[str]]) -> list[list[str]]:
+    color = {label: 0 for label in edges}
+    path: list[str] = []
+    cycles: list[list[str]] = []
+    for start in sorted(edges):
+        if color[start] != 0:
+            continue
+        color[start] = 1
+        path.append(start)
+        stack: list[tuple[str, int]] = [(start, 0)]
+        while stack:
+            node, index = stack[-1]
+            neighbors = edges.get(node, [])
+            if index >= len(neighbors):
+                stack.pop()
+                path.pop()
+                color[node] = 2
+                continue
+            neighbor = neighbors[index]
+            stack[-1] = (node, index + 1)
+            if neighbor not in color:
+                continue
+            if color[neighbor] == 0:
+                color[neighbor] = 1
+                stack.append((neighbor, 0))
+                path.append(neighbor)
+            elif color[neighbor] == 1:
+                start_index = path.index(neighbor)
+                cycles.append(path[start_index:] + [neighbor])
+    return cycles
+
+
+def check_cycles(units: list[dict], seen: dict[str, dict]) -> list[str]:
+    edges = wait_edges(units, seen)
+    problems: list[str] = []
+    reported: set[frozenset[str]] = set()
+    for cycle in find_cycles(edges):
+        key = frozenset(cycle)
+        if key in reported:
+            continue
+        reported.add(key)
+        names = ", unit ".join(cycle[:-1])
+        path = " -> ".join(cycle)
+        problems.append(
+            f"unit {names}: waits form a cycle {path}; remove one wait edge to break the cycle"
+        )
+    return problems
+
+
+def single_unit_fanout_applies(units: list[dict], seen: dict[str, dict], text: str) -> bool:
+    if not SINGLE_UNIT_FANOUT.match(text.strip()):
+        return False
+    if len(units) != 1 or len(seen) != 1:
+        return False
+    return not units[0]["waits"]
+
+
+def check_fanout(
+    task_id: str, units: list[dict], seen: dict[str, dict], text: str
+) -> list[str]:
+    has_fanout, fanout_text = find_fanout(text)
+    if not has_fanout:
+        return [
+            f'{task_id}: missing Fan-out: line; add a line starting with "Fan-out: " listing every unit ID in wait order'
+        ]
+    if single_unit_fanout_applies(units, seen, fanout_text):
+        return []
+    problems: list[str] = []
+    first: dict[str, int] = {}
+    for position, token in enumerate(FANOUT_ID.findall(fanout_text)):
+        if token not in first:
+            first[token] = position
+    for unit in units:
+        if not unit["unique"]:
+            continue
+        label = unit["id"]
+        if label not in first:
+            problems.append(
+                f"unit {label}: missing from the Fan-out: line; add it in wait-consistent order"
+            )
+    for unit in units:
+        if not unit["unique"]:
+            continue
+        label = unit["id"]
+        if label not in first:
+            continue
+        for wait in unit["waits"]:
+            if wait not in seen or wait == label or wait not in first:
+                continue
+            if first[wait] >= first[label]:
+                problems.append(
+                    f"unit {label}: appears before waited-on unit {wait} in the Fan-out: line; list {wait} before {label}"
+                )
+    return problems
+
+
+def parse_plan_graph(task_id: str, text: str) -> tuple[list[dict], list[str]]:
+    found, block, block_error = find_graph_block(text)
+    if not found:
+        return [], [
+            f"{task_id}: missing ### Graph heading; add a ### Graph section with a fenced rig-graph block"
+        ]
+    if block_error:
+        return [], [
+            f"{task_id}: {block_error}; add one fenced rig-graph block under ### Graph"
+        ]
+    if block is None:
+        return [], [
+            f"{task_id}: no fenced rig-graph block; add one fenced rig-graph block under ### Graph"
+        ]
+    units, seen, problems = build_units(task_id, block)
+    problems.extend(check_waits(units, seen))
+    problems.extend(check_file_owners(units))
+    problems.extend(check_cycles(units, seen))
+    problems.extend(check_fanout(task_id, units, seen, text))
+    clean = [
+        {
+            "id": unit["id"],
+            "files": unit["files"],
+            "waits": unit["waits"],
+            "check": unit["check"],
+            "isolation": unit["isolation"],
+            "turns": unit["turns"],
+        }
+        for unit in units
+    ]
+    return clean, problems
+
+
+def evaluate_plan(task_id: str, text: str) -> list[str]:
+    _units, problems = parse_plan_graph(task_id, text)
+    return problems
+
+
+def cmd_check_plan(args: argparse.Namespace) -> int:
+    repo = Path.cwd()
+    _path, text = load_task(repo, args.task)
+    problems = evaluate_plan(args.task, text)
+    if problems:
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        return 1
+    return 0
+
+
+def resolve_sessions(args: argparse.Namespace) -> tuple[Path, bool]:
+    if args.sessions:
+        directory = Path(args.sessions)
+        if not directory.is_dir():
+            raise RiglogError(
+                f"sessions directory does not exist: {directory}; pass --sessions with an existing directory"
+            )
+        return directory, False
+    directory = default_sessions_dir()
+    return directory, not directory.is_dir()
+
+
+def timestamp_of(obj: dict) -> tuple[datetime | None, str | None]:
+    raw_ts = obj.get("timestamp") if isinstance(obj.get("timestamp"), str) else None
+    dt = parse_ts(raw_ts) if raw_ts is not None else None
+    if dt is not None:
+        return dt, raw_ts
+    message = obj.get("message")
+    if isinstance(message, dict):
+        nested = message.get("timestamp")
+        # pi message lines also carry an epoch-millisecond timestamp.
+        if is_number(nested):
+            try:
+                dt = datetime.fromtimestamp(nested / 1000.0, timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                dt = None
+    return dt, None
+
+
+def new_metrics() -> dict:
+    return {
+        "tokens": {field: 0 for field in TOKEN_FIELDS},
+        "assistant_turns": 0,
+        "tool_calls": 0,
+        "tool_ms": 0.0,
+        "cost": 0.0,
+        "compactions": 0,
+        "agent_counts": {},
+    }
+
+
+def add_usage(metrics: dict, usage: object) -> None:
+    if not isinstance(usage, dict):
+        return
+    for field in TOKEN_FIELDS:
+        metrics["tokens"][field] += number(usage.get(field))
+    cost_obj = usage.get("cost")
+    if isinstance(cost_obj, dict):
+        metrics["cost"] += number(cost_obj.get("total"))
+
+
+def add_tool_call(metrics: dict, block: dict) -> None:
+    metrics["tool_calls"] += 1
+    if block.get("name") != "Agent":
+        return
+    subtype = "unknown"
+    arguments = block.get("arguments")
+    if isinstance(arguments, dict):
+        raw_sub = arguments.get("subagent_type")
+        if isinstance(raw_sub, str) and raw_sub.strip():
+            subtype = raw_sub
+    counts = metrics["agent_counts"]
+    counts[subtype] = counts.get(subtype, 0) + 1
+
+
+def add_assistant_message(metrics: dict, message: dict) -> None:
+    metrics["assistant_turns"] += 1
+    add_usage(metrics, message.get("usage"))
+    content = message.get("content")
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "toolCall":
+            add_tool_call(metrics, block)
+
+
+def add_tool_result(metrics: dict, message: dict, obj: dict) -> None:
+    duration = message.get("durationMs")
+    if not is_number(duration):
+        duration = obj.get("durationMs")
+    if is_number(duration):
+        metrics["tool_ms"] += float(duration)
+
+
+def add_session_event(metrics: dict, obj: dict) -> None:
+    kind = obj.get("type")
+    if kind == "compaction":
+        metrics["compactions"] += 1
+        return
+    if kind != "message":
+        return
+    message = obj.get("message")
+    if not isinstance(message, dict):
+        return
+    role = message.get("role")
+    if role == "assistant":
+        add_assistant_message(metrics, message)
+    elif role == "toolResult":
+        add_tool_result(metrics, message, obj)
+
+
+def parse_session_file(
+    path: Path,
+) -> tuple[str, dict | None, datetime | None, int]:
+    metrics = new_metrics()
+    header: dict | None = None
+    header_start_dt: datetime | None = None
+    header_start_raw: str | None = None
+    earliest_event: tuple[datetime, str | None] | None = None
+    end_dt: datetime | None = None
+    end_raw: str | None = None
+    bad = 0
+    try:
+        with path.open("rb") as handle:
+            for raw_line in handle:
+                try:
+                    line = raw_line.decode("utf-8")
+                except UnicodeDecodeError:
+                    bad += 1
+                    continue
+                if not line.strip():
+                    continue
+                try:
+                    obj = loads_strict(line)
+                except ValueError:
+                    bad += 1
+                    continue
+                if not isinstance(obj, dict):
+                    bad += 1
+                    continue
+                if header is None and obj.get("type") == "session":
+                    header = obj
+                    raw_header = header.get("timestamp")
+                    header_start_dt = parse_ts(raw_header)
+                    header_start_raw = (
+                        raw_header
+                        if isinstance(raw_header, str) and header_start_dt is not None
+                        else None
+                    )
+                    if header.get("parentSession"):
+                        return "child", None, header_start_dt, bad
+                dt, raw_ts = timestamp_of(obj)
+                if dt is not None:
+                    if earliest_event is None or dt < earliest_event[0]:
+                        earliest_event = (dt, raw_ts)
+                    if end_dt is None or dt > end_dt:
+                        end_dt = dt
+                        end_raw = raw_ts if raw_ts is not None else format_ts(dt)
+                add_session_event(metrics, obj)
+    except OSError as error:
+        raise RiglogError(f"cannot read session file {path}: {error}") from None
+
+    if header is None:
+        return "bad", None, None, bad + 1
+
+    start_dt = header_start_dt
+    start_raw = header_start_raw
+    if start_dt is None and earliest_event is not None:
+        start_dt, raw = earliest_event
+        start_raw = raw if raw is not None else format_ts(start_dt)
+    if end_dt is None:
+        end_dt = start_dt
+        end_raw = start_raw if isinstance(start_raw, str) else None
+    if start_dt is None:
+        start_dt = end_dt
+
+    session_id = header.get("id")
+    if not isinstance(session_id, str) or not session_id:
+        session_id = path.stem
+    cwd = header.get("cwd")
+    if not isinstance(cwd, str):
+        cwd = ""
+
+    wall = 0.0
+    if start_dt is not None and end_dt is not None:
+        wall = round(max(0.0, (end_dt - start_dt).total_seconds()), 3)
+    start_text = (
+        start_raw
+        if isinstance(start_raw, str)
+        else (format_ts(start_dt) if start_dt is not None else "")
+    )
+    end_text = (
+        end_raw
+        if isinstance(end_raw, str)
+        else (format_ts(end_dt) if end_dt is not None else "")
+    )
+    session = {
+        "id": session_id,
+        "cwd": cwd,
+        "start": start_text,
+        "end": end_text,
+        "wall_seconds": wall,
+        "assistant_turns": metrics["assistant_turns"],
+        "tool_calls": metrics["tool_calls"],
+        "tool_seconds": round(metrics["tool_ms"] / 1000.0, 3),
+        "tokens": metrics["tokens"],
+        "cost": round(metrics["cost"], 6),
+        "compactions": metrics["compactions"],
+        "agent_calls": {
+            key: metrics["agent_counts"][key]
+            for key in sorted(metrics["agent_counts"])
+        },
+        "bad_lines": bad,
+    }
+    return "top", session, start_dt, bad
+
+
+def scan_sessions(
+    directory: Path, missing: bool
+) -> tuple[list[tuple[dict, datetime]], list[datetime | None], int]:
+    if missing:
+        return [], [], 0
+    try:
+        files = sorted(path for path in directory.rglob("*.jsonl") if path.is_file())
+    except OSError as error:
+        raise RiglogError(
+            f"cannot list sessions directory {directory}: {error}; check permissions"
+        ) from None
+    top: list[tuple[dict, datetime]] = []
+    children: list[datetime | None] = []
+    skipped = 0
+    for path in files:
+        kind, session, start_dt, bad = parse_session_file(path)
+        skipped += bad
+        if kind == "child":
+            children.append(start_dt)
+        elif kind == "top" and session is not None:
+            start_key = start_dt or MIN_UTC
+            top.append((session, start_key))
+    return top, children, skipped
+
+
+def group_marks(records: list[dict]) -> dict:
+    grouped: dict[str, list[dict]] = {}
+    for record in records:
+        grouped.setdefault(record["task"], []).append(record)
+    result: dict[str, dict] = {}
+    for task in sorted(grouped):
+        events = sorted(
+            ((parse_ts(item["ts"]), item) for item in grouped[task]),
+            key=lambda pair: pair[0],
+        )
+        phases = [item["phase"] for _dt, item in events]
+        plan_dt = None
+        commit_dt = None
+        for dt, item in events:
+            if item["phase"] == "plan" and plan_dt is None:
+                plan_dt = dt
+            if item["phase"] == "commit" and plan_dt is not None:
+                commit_dt = dt
+        elapsed = None
+        if plan_dt is not None and commit_dt is not None:
+            elapsed = round(max(0.0, (commit_dt - plan_dt).total_seconds()), 3)
+        result[task] = {"phases": phases, "elapsed_seconds": elapsed}
+    return result
+
+
+def format_report_row(cells: list[object]) -> str:
+    parts: list[str] = []
+    for (_label, width, align), cell in zip(REPORT_COLUMNS, cells):
+        text = str(cell)
+        if width is not None:
+            text = text.rjust(width) if align == ">" else text.ljust(width)
+        parts.append(text)
+    return " ".join(parts).rstrip()
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    directory, missing = resolve_sessions(args)
+    limit = DEFAULT_LIMIT if args.limit is None else args.limit
+    if limit <= 0:
+        raise RiglogError(
+            f"--limit must be a positive integer; got {limit}"
+        )
+    records = require_ledger()
+    top, children, skipped = scan_sessions(directory, missing)
+    top.sort(key=lambda item: (item[1], item[0]["id"]))
+    selected = top[-limit:] if top else []
+    sessions = [session for session, _key in selected]
+    all_sessions = [session for session, _key in top]
+    marks = group_marks(records)
+    if args.json:
+        print(
+            json.dumps(
+                {"sessions": sessions, "child_sessions": len(children), "marks": marks},
+                allow_nan=False,
+            )
+        )
+        if missing:
+            print(f"sessions: {directory} (missing)", file=sys.stderr)
+        return 0
+
+    if missing:
+        print(
+            f"sessions: {directory} (missing; 0 top-level, {len(children)} child, {skipped} skipped line(s))"
+        )
+    else:
+        print(
+            f"sessions: {directory} ({len(top)} top-level, {len(children)} child, {skipped} skipped line(s))"
+        )
+    print(f"median wall: {median_wall_minutes(all_sessions)} min")
+    print(format_report_row([label for label, _width, _align in REPORT_COLUMNS]))
+    for session in sessions:
+        agents = (
+            ",".join(f"{key}={value}" for key, value in session["agent_calls"].items())
+            or "-"
+        )
+        print(
+            format_report_row(
+                [
+                    session["id"],
+                    session["start"],
+                    session["end"],
+                    session["wall_seconds"],
+                    session["assistant_turns"],
+                    session["tool_calls"],
+                    session["tool_seconds"],
+                    counted_tokens(session),
+                    session["cost"],
+                    session["compactions"],
+                    agents,
+                ]
+            )
+        )
+    if marks:
+        print(f"marks: {len(marks)} task(s)")
+        for task, group in marks.items():
+            elapsed = (
+                "n/a"
+                if group["elapsed_seconds"] is None
+                else f"{group['elapsed_seconds']}s"
+            )
+            print(
+                f"  {task}  phases: {' -> '.join(group['phases'])}  elapsed: {elapsed}"
+            )
+    else:
+        print("marks: 0 task(s)")
+    return 0
+
+
+def cmd_brief(args: argparse.Namespace) -> int:
+    directory, missing = resolve_sessions(args)
+    records = require_ledger()
+    top, children, _skipped = scan_sessions(directory, missing)
+    cutoff = now_utc() - timedelta(days=BRIEF_DAYS)
+    recent = [session for session, start_dt in top if start_dt >= cutoff]
+    recent_children = [
+        start_dt for start_dt in children if start_dt is not None and start_dt >= cutoff
+    ]
+    tasks = {record["task"] for record in records}
+    median_minutes = median_wall_minutes(recent)
+    tokens_total = sum(counted_tokens(session) for session in recent)
+    cost_total = round(sum(session["cost"] for session in recent), 6)
+    payload = {
+        "marks": len(records),
+        "sessions": len(recent),
+        "child_sessions": len(recent_children),
+        "tasks": len(tasks),
+        "median_wall_minutes": median_minutes,
+        "tokens": tokens_total,
+        "cost": cost_total,
+        "ledger": str(ledger_dir()),
+    }
+    if args.json:
+        print(json.dumps(payload, allow_nan=False))
+        if missing:
+            print(f"sessions: {directory} (missing)", file=sys.stderr)
+        return 0
+    line = (
+        f"riglog: {payload['marks']} mark(s), {payload['sessions']} session(s) in {BRIEF_DAYS}d, "
+        f"{payload['child_sessions']} child session(s) in {BRIEF_DAYS}d, {payload['tasks']} task(s), "
+        f"median {payload['median_wall_minutes']} min, {payload['tokens']} tokens, "
+        f"cost {payload['cost']}; ledger: {payload['ledger']}"
+    )
+    if missing:
+        line += f"; sessions: {directory} (missing)"
+    print(line)
+    return 0
+
+
+def cmd_graph(args: argparse.Namespace) -> int:
+    repo = Path.cwd()
+    _path, text = load_task(repo, args.task)
+    records = require_ledger()
+    units, problems = parse_plan_graph(args.task, text)
+    if problems:
+        raise RiglogError(
+            f"invalid plan graph: {problems[0]}; run check-plan {args.task} for details"
+        )
+    task_marks = sorted(
+        (record for record in records if record["task"] == args.task),
+        key=lambda record: parse_ts(record["ts"]) or MIN_UTC,
+    )
+    known = {unit["id"] for unit in units}
+    edges = [
+        {"from": wait, "to": unit["id"]}
+        for unit in units
+        for wait in unit["waits"]
+        if wait in known and wait != unit["id"]
+    ]
+    if args.json:
+        print(
+            json.dumps(
+                {"units": units, "edges": edges, "marks": task_marks},
+                allow_nan=False,
+            )
+        )
+        return 0
+    lines = ["```mermaid", "flowchart LR"]
+    for index, record in enumerate(task_marks):
+        label = " ".join(f"{record['task']} {record['phase']}".split()).replace('"', "'")
+        lines.append(f'  mark{index}["{label}"]')
+    for index in range(len(task_marks) - 1):
+        lines.append(f"  mark{index} --> mark{index + 1}")
+    for unit in units:
+        unit_id = unit["id"]
+        lines.append(f'  {unit_id}["{unit_id}"]')
+    for edge in edges:
+        lines.append(f"  {edge['from']} --> {edge['to']}")
+    lines.append("```")
+    print("\n".join(lines))
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    records, problems = read_ledger()
+    if problems:
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        return 1
+    print(f"ledger: {len(records)} event(s), 0 problem(s)")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="riglog", description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    mark = commands.add_parser("mark", help="append one phase mark to the ledger")
+    mark.add_argument("phase")
+    mark.add_argument("--task", required=True)
+    mark.add_argument("--unit")
+    mark.add_argument("--status")
+    mark.add_argument("--note")
+
+    check_plan = commands.add_parser(
+        "check-plan", help="validate a task's ### Graph rig-graph block"
+    )
+    check_plan.add_argument("task")
+
+    report = commands.add_parser("report", help="report session and ledger metrics")
+    report.add_argument("--json", action="store_true")
+    report.add_argument("--sessions", metavar="DIR")
+    report.add_argument("--limit", type=int)
+
+    brief = commands.add_parser("brief", help="print a one-line speed summary")
+    brief.add_argument("--json", action="store_true")
+    brief.add_argument("--sessions", metavar="DIR")
+
+    graph = commands.add_parser(
+        "graph", help="print the task graph as Mermaid or JSON"
+    )
+    graph.add_argument("--task", required=True)
+    graph.add_argument("--json", action="store_true")
+
+    commands.add_parser("check", help="validate every ledger line")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "mark":
+            return cmd_mark(args)
+        if args.command == "check-plan":
+            return cmd_check_plan(args)
+        if args.command == "report":
+            return cmd_report(args)
+        if args.command == "brief":
+            return cmd_brief(args)
+        if args.command == "graph":
+            return cmd_graph(args)
+        return cmd_check(args)
+    except (RiglogError, OSError, UnicodeDecodeError, ValueError, OverflowError) as error:
+        print(f"riglog: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

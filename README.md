@@ -39,6 +39,62 @@ Backlog owns the work item. Task notes and the final summary carry session state
 
 Playbooks stay in the clone and are read in place. Rendered contracts, agents, prompts, and skills reach them through `{{AGENT_STATE}}`, which resolves to the clone root; playbooks carry the same token for paths in the clone. Only the pi-facing files are written into `~/.pi/agent`. `docs/rendering.md` owns rendering details.
 
+## The rig as a graph
+
+The rig is an agentic computation graph: a run is a path through fixed nodes, and the policy around it changes only through a gated upgrade. Both drawings below are Mermaid.
+
+- **Node:** one workflow step or one planned unit.
+- **Edge:** the handoff from one node to the next.
+- **Gate:** a command or read-back whose output picks the edge.
+- **Scheduler:** the orchestrator session that picks the next ready node and records each mark.
+- **Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges.
+
+`.rig/playbooks/workflow.md` owns the binding procedure, and `tools/riglog.py` records one mark per node in the host-local ledger.
+
+The run graph starts at Resume and ends at one local commit or a stop condition. The plan-review loop re-enters step 1 for at most two rounds, the review must-fix loop re-enters the implementer for at most two rounds, and a failed check returns to the node that owns the fix.
+
+```mermaid
+flowchart TD
+    R["Resume: no mark"] --> S1["1 Plan"]
+    S1 --> G1{"check-plan gate"}
+    G1 -->|"pass"| S2["2 Review the plan"]
+    G1 -->|"fail: return to plan"| S1
+    S2 --> G2{"plan review verdict"}
+    G2 -->|"must-fix: back to plan, max 2 rounds"| S1
+    G2 -->|"clean"| S3["3 Resolve blockers and proceed"]
+    S3 -->|"normal path: mark proceed"| S4["4 Write failing invariants"]
+    S3 -->|"stop condition: mark stop"| STOP["Stop to user"]
+    S4 --> S5["5 Hand off to implementer"]
+    S5 --> G3{"implementer-check gate"}
+    G3 -->|"fail: rework unit"| S5
+    G3 -->|"pass"| S6["6 Review"]
+    S6 --> G4{"review verdict"}
+    G4 -->|"must-fix: back to implementer, max 2 rounds"| S5
+    G4 -->|"clean"| S7["7 Verify and stop"]
+    S7 --> G5{"verify checks"}
+    G5 -->|"fail: plan defect"| S1
+    G5 -->|"fail: invariant defect"| S4
+    G5 -->|"fail: implementer defect"| S5
+    G5 -->|"pass"| S8["8 Hand off session state"]
+    S8 --> S9["9 Learn and commit once"]
+    S9 --> DONE["Done: one local commit"]
+    STOP --> USER["User"]
+```
+
+The policy graph shows where policy edits come from. Ledger marks and observation records reach the automatic upgrade gate. A gate that allows one cluster of observations with the same target updates one existing playbook, agent, skill, doc, or focused check; a contract change stays at the stop condition. The next run reads the updated policy, and the observation loop stops at two failed fix attempts.
+
+```mermaid
+flowchart LR
+    LEDGER["Host-local ledger events.jsonl"] --> REPORT["riglog report and brief"]
+    OBS["Observation records"] --> OBSBRIEF["observe.py brief"]
+    REPORT --> GATE{"Automatic upgrade gate"}
+    OBSBRIEF --> GATE
+    GATE -->|"allowed: one cluster of the same target"| POLICY["Policy: playbooks, agents, skills, docs, checks"]
+    GATE -->|"blocked, contract change, or two failed fix attempts: leave open"| OBS
+    POLICY -->|"read on Resume"| RUN["Run graph: Resume to commit"]
+    RUN -->|"each node writes a mark"| LEDGER
+```
+
 ## The rig workflow
 
 The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run. The workflow has no approval gate for reversible steps; its only stops are the stop conditions in pi/AGENTS.md under Workflow, and step 3 applies them.
@@ -184,6 +240,7 @@ extensions/pi-compact-at/ early compaction: core.ts, config.ts, native.ts, and i
 extensions/websearch/ web search through Exa: core.ts and index.ts
 tools/state.py       the manager
 tools/observe.py     the observation store: new, list, check, brief, resolve
+tools/riglog.py      the run ledger: mark, check-plan, report, brief, graph, check; ledger directory at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger, else ~/.local/state/rig/ledger, holding events.jsonl; deleting the ledger directory shown by brief resets the record
 tools/workspace.py   the workspace manager: create, list, status, destroy, gc
 tools/measure_surface.py the tracked-only request-surface measurement: tools and character counts
 tests/               tests for the manager, observation store, rig rules, and extension

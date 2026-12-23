@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-60 View the rig as a graph with Mermaid and enforce the graph workflow
+
+- `README.md` adds `## The rig as a graph` with node, edge, gate, scheduler, and loop definitions, a `flowchart TD` run graph and a `flowchart LR` policy graph drawn in Mermaid, and a `tools/riglog.py` layout row with its commands, host-local ledger path, and deletion rule; `.rig/playbooks/workflow.md` adds `## The run graph`, the fixed node and edge rules, the check-plan gate with its no-backlog branch, the ten mark phases, the three loop budgets, and one `riglog.py mark` line per step; `.rig/playbooks/parallel.md` replaces the Files/Units example with the `### Graph` `rig-graph` block format and its disjoint-file, waits, check, and wait-consistent Fan-out rules.
+- `tools/riglog.py` adds the stdlib-only `mark`, `check-plan`, `report`, `brief`, `graph`, and `check` commands over a host-local `events.jsonl` ledger at `$RIG_LOG_DIR`, else `$XDG_STATE_HOME/rig/ledger`, else `~/.local/state/rig/ledger`; it reads pi session JSONL files without copying them, validates the plan graph at step 1, and reports per-session and per-task speed metrics.
+- `backlog/decisions/decision-9` records the graph view, the mark phases and loop budgets, the host-local ledger and its deletion, the `### Graph` format, and the rejected alternatives.
+- Tests `tests/rig-graph.test.mjs` pin the README section, Mermaid blocks, layout row, workflow run graph, parallel plan block, and decision-9 file; `tests/riglog.test.mjs` covers the ledger tool.
+
 ### TASK-59 Raise default compaction threshold to 30% and configure the compaction model from settings
 
 - `extensions/pi-compact-at/` raises the built-in default threshold from 20% to 30% of the active model context window used, so a 1M model compacts at 300,000 tokens; percent/token resolution, ranges, and the 50,000-token floor are unchanged. Default-naming hints, completions, and error descriptions derive from the default; `README.md` and `docs/design.md` record 30%, and decision `decision-1` records the 166,667-token floor breakpoint and points to decision `decision-8`.

@@ -1,0 +1,1732 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+
+const RIGLOG = new URL("../tools/riglog.py", import.meta.url).pathname;
+const TASK_FILE = "task-60 - Fixture.md";
+const DEFAULT_BLOCK = [
+	"A | files=src/a.py,tests/a.test.mjs | waits=none | check=node --test tests/a.test.mjs | isolation=shared | turns=50",
+	"B | files=src/b.py | waits=A | check=node --test tests/b.test.mjs | isolation=worktree | turns=30",
+].join("\n");
+const DEFAULT_FANOUT = "Fan-out: A, B in one message.";
+
+function taskText({
+	heading = true,
+	block = DEFAULT_BLOCK,
+	fanout = DEFAULT_FANOUT,
+	closeFence = true,
+} = {}) {
+	const lines = [
+		"---",
+		"id: TASK-60",
+		"title: Graph fixture",
+		"status: In Progress",
+		"---",
+		"",
+		"## Description",
+		"Fixture task.",
+		"",
+		"## Implementation Plan",
+		"",
+	];
+	if (heading) {
+		lines.push("### Graph");
+	}
+	if (block !== null) {
+		lines.push("```rig-graph", block);
+		if (closeFence) {
+			lines.push("```");
+		}
+	}
+	if (fanout !== null) {
+		lines.push(fanout);
+	}
+	lines.push("", "## Unit A", "1. Do it.");
+	return `${lines.join("\n")}\n`;
+}
+
+function writeTask(root, options = {}) {
+	const path = join(root, "backlog", "tasks", TASK_FILE);
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, taskText(options));
+}
+
+function iso(ms) {
+	return new Date(ms).toISOString();
+}
+
+function sessionLines({ id, startMs, cwd = "/tmp/repo", parentSession = null }) {
+	const header = {
+		type: "session",
+		version: 3,
+		id,
+		timestamp: iso(startMs),
+		cwd,
+	};
+	if (parentSession) {
+		header.parentSession = parentSession;
+	}
+	const user = {
+		type: "message",
+		id: `${id}-user`,
+		timestamp: iso(startMs + 4000),
+		message: {
+			role: "user",
+			content: [{ type: "text", text: "go" }],
+			timestamp: startMs + 4000,
+		},
+	};
+	const assistant = {
+		type: "message",
+		id: `${id}-assistant`,
+		timestamp: iso(startMs + 10000),
+		message: {
+			role: "assistant",
+			content: [
+				{ type: "text", text: "working" },
+				{
+					type: "toolCall",
+					id: `${id}-call`,
+					name: "Agent",
+					arguments: { subagent_type: "implementer", prompt: "x" },
+				},
+			],
+			usage: {
+				input: 100,
+				output: 20,
+				cacheRead: 5,
+				cacheWrite: 3,
+				reasoning: 2,
+				cost: { total: 0.25 },
+			},
+			timestamp: startMs + 10000,
+		},
+	};
+	const toolResult = {
+		type: "message",
+		id: `${id}-tool`,
+		timestamp: iso(startMs + 20000),
+		message: {
+			role: "toolResult",
+			toolCallId: `${id}-call`,
+			toolName: "Agent",
+			content: [],
+			durationMs: 1500,
+			timestamp: startMs + 20000,
+		},
+	};
+	const compaction = {
+		type: "compaction",
+		id: `${id}-compaction`,
+		timestamp: iso(startMs + 60000),
+		summary: "compact",
+		tokensBefore: 130,
+	};
+	return [header, user, assistant, toolResult, compaction];
+}
+
+function simpleSessionLines({
+	id,
+	startMs,
+	wallMs = 60000,
+	usage = null,
+	cost = null,
+	cwd = "/tmp/repo",
+	parentSession = null,
+	content = null,
+}) {
+	const header = {
+		type: "session",
+		version: 3,
+		id,
+		timestamp: iso(startMs),
+		cwd,
+	};
+	if (parentSession) {
+		header.parentSession = parentSession;
+	}
+	const usagePayload =
+		usage === null
+			? undefined
+			: cost === null
+				? usage
+				: { ...usage, cost: { total: cost } };
+	const assistant = {
+		type: "message",
+		id: `${id}-assistant`,
+		timestamp: iso(startMs + wallMs),
+		message: {
+			role: "assistant",
+			content: content ?? [{ type: "text", text: "ok" }],
+			...(usagePayload === undefined ? {} : { usage: usagePayload }),
+			timestamp: startMs + wallMs,
+		},
+	};
+	return [header, assistant];
+}
+
+function writeSession(directory, relativePath, lines) {
+	const path = join(directory, relativePath);
+	mkdirSync(dirname(path), { recursive: true });
+	const content = lines
+		.map((line) => (typeof line === "string" ? line : JSON.stringify(line)))
+		.join("\n");
+	writeFileSync(path, `${content}\n`);
+	return path;
+}
+
+function writeLedgerRaw(env, lines) {
+	mkdirSync(env.ledgerDir, { recursive: true });
+	const content = lines
+		.map((line) => (typeof line === "string" ? line : JSON.stringify(line)))
+		.join("\n");
+	writeFileSync(join(env.ledgerDir, "events.jsonl"), `${content}\n`);
+}
+
+function sampleLedger() {
+	return [
+		{
+			schema: 1,
+			event: "mark",
+			ts: "2026-12-22T10:00:00Z",
+			phase: "plan",
+			task: "TASK-60",
+		},
+		{
+			schema: 1,
+			event: "mark",
+			ts: "2026-12-22T10:01:00Z",
+			phase: "commit",
+			task: "TASK-60",
+		},
+	];
+}
+
+function setup() {
+	const root = mkdtempSync(join(tmpdir(), "riglog-"));
+	const ledgerDir = join(root, "state", "ledger");
+	const sessionsDir = join(root, "sessions");
+	const homeDir = join(root, "home");
+	mkdirSync(homeDir, { recursive: true });
+	writeTask(root);
+	const startMs = Date.now() - 5 * 60 * 1000;
+	writeSession(sessionsDir, "project/top.jsonl", sessionLines({ id: "sess-top", startMs }));
+	writeSession(
+		sessionsDir,
+		"project/child.jsonl",
+		sessionLines({
+			id: "sess-child",
+			startMs: startMs + 1000,
+			parentSession: join(sessionsDir, "project", "top.jsonl"),
+		}),
+	);
+	return { root, ledgerDir, sessionsDir, homeDir, startMs };
+}
+
+function run(env, args, envExtra = {}) {
+	const environment = {
+		...process.env,
+		RIG_LOG_DIR: env.ledgerDir,
+		HOME: env.homeDir,
+	};
+	for (const [key, value] of Object.entries(envExtra)) {
+		if (value === undefined) {
+			delete environment[key];
+		} else {
+			environment[key] = value;
+		}
+	}
+	return spawnSync("python3", ["-I", RIGLOG, ...args], {
+		cwd: env.root,
+		env: environment,
+		encoding: "utf8",
+	});
+}
+
+test("mark appends a ledger line and check passes", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+	assert.equal(existsSync(events), false);
+
+	const marked = run(env, [
+		"mark",
+		"plan",
+		"--task",
+		"TASK-60",
+		"--unit",
+		"B",
+		"--status",
+		"ok",
+		"--note",
+		"ready",
+	]);
+	assert.equal(marked.status, 0, marked.stderr);
+	const record = JSON.parse(marked.stdout);
+	assert.equal(record.schema, 1);
+	assert.equal(record.event, "mark");
+	assert.equal(record.phase, "plan");
+	assert.equal(record.task, "TASK-60");
+	assert.equal(record.unit, "B");
+	assert.equal(record.status, "ok");
+	assert.equal(record.note, "ready");
+	assert.match(record.ts, /^\d{4}-\d{2}-\d{2}T.*Z$/);
+	assert.equal(Number.isNaN(Date.parse(record.ts)), false);
+
+	const written = readFileSync(events, "utf8").trim();
+	assert.equal(written, marked.stdout.trim());
+	assert.deepEqual(JSON.parse(written), record);
+
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /ledger: 1 event\(s\), 0 problem\(s\)/);
+});
+
+test("mark refuses empty or blank --unit without changing the ledger", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+
+	for (const unitValue of ["", "   "]) {
+		const bad = run(env, [
+			"mark",
+			"plan",
+			"--task",
+			"TASK-60",
+			"--unit",
+			unitValue,
+		]);
+		assert.equal(bad.status, 2, bad.stderr);
+		assert.match(bad.stderr, /--unit/);
+		assert.match(bad.stderr, /non-empty string/);
+		assert.doesNotMatch(bad.stderr, /Traceback/);
+		assert.equal(bad.stdout, "");
+	}
+	assert.equal(existsSync(events), false);
+
+	writeLedgerRaw(env, sampleLedger());
+	const before = readFileSync(events, "utf8");
+	const blank = run(env, ["mark", "plan", "--task", "TASK-60", "--unit", " "]);
+	assert.equal(blank.status, 2, blank.stderr);
+	assert.match(blank.stderr, /--unit/);
+	assert.match(blank.stderr, /non-empty string/);
+	assert.doesNotMatch(blank.stderr, /Traceback/);
+	assert.equal(readFileSync(events, "utf8"), before);
+
+	const valid = run(env, ["mark", "plan", "--task", "TASK-60", "--unit", " B "]);
+	assert.equal(valid.status, 0, valid.stderr);
+	assert.equal(JSON.parse(valid.stdout).unit, "B");
+	const appended = readFileSync(events, "utf8").trim().split("\n");
+	assert.equal(appended.length, 3);
+	assert.equal(JSON.parse(appended[2]).unit, "B");
+});
+
+test("mark refuses an unknown phase, unknown status, and oversized note", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+
+	const phase = run(env, ["mark", "bogus", "--task", "TASK-60"]);
+	assert.equal(phase.status, 2);
+	assert.match(phase.stderr, /unknown phase 'bogus'/);
+	assert.match(phase.stderr, /plan/);
+	assert.doesNotMatch(phase.stderr, /Traceback/);
+
+	const status = run(env, ["mark", "plan", "--task", "TASK-60", "--status", "maybe"]);
+	assert.equal(status.status, 2);
+	assert.match(status.stderr, /unknown status 'maybe'/);
+	assert.match(status.stderr, /ok/);
+	assert.doesNotMatch(status.stderr, /Traceback/);
+
+	const oversized = run(env, [
+		"mark",
+		"plan",
+		"--task",
+		"TASK-60",
+		"--note",
+		"x".repeat(4097),
+	]);
+	assert.equal(oversized.status, 2);
+	assert.match(oversized.stderr, /4097/);
+	assert.match(oversized.stderr, /4096/);
+	assert.doesNotMatch(oversized.stderr, /Traceback/);
+	assert.equal(existsSync(events), false);
+
+	const atLimit = run(env, [
+		"mark",
+		"plan",
+		"--task",
+		"TASK-60",
+		"--note",
+		"y".repeat(4096),
+	]);
+	assert.equal(atLimit.status, 0, atLimit.stderr);
+	assert.equal(JSON.parse(atLimit.stdout).note.length, 4096);
+});
+
+test("ledger resolves through XDG_STATE_HOME and the home directory", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const xdg = join(env.root, "xdg");
+
+	const viaXdg = run(env, ["mark", "plan", "--task", "TASK-60"], {
+		RIG_LOG_DIR: undefined,
+		XDG_STATE_HOME: xdg,
+	});
+	assert.equal(viaXdg.status, 0, viaXdg.stderr);
+	const xdgLedger = join(xdg, "rig", "ledger", "events.jsonl");
+	assert.equal(existsSync(xdgLedger), true);
+	const xdgCheck = run(env, ["check"], {
+		RIG_LOG_DIR: undefined,
+		XDG_STATE_HOME: xdg,
+	});
+	assert.equal(xdgCheck.status, 0, xdgCheck.stderr);
+	assert.match(xdgCheck.stdout, /1 event\(s\)/);
+
+	const viaHome = run(env, ["mark", "plan", "--task", "TASK-60"], {
+		RIG_LOG_DIR: undefined,
+		XDG_STATE_HOME: undefined,
+	});
+	assert.equal(viaHome.status, 0, viaHome.stderr);
+	const homeLedger = join(
+		env.homeDir,
+		".local",
+		"state",
+		"rig",
+		"ledger",
+		"events.jsonl",
+	);
+	assert.equal(existsSync(homeLedger), true);
+});
+
+test("check-plan accepts the fixture graph", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+});
+
+test("check-plan exits 2 when backlog/tasks or the task is missing", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	const missingTask = run(env, ["check-plan", "TASK-99"]);
+	assert.equal(missingTask.status, 2);
+	assert.match(missingTask.stderr, /TASK-99/);
+	assert.match(missingTask.stderr, /backlog\/tasks/);
+	assert.doesNotMatch(missingTask.stderr, /Traceback/);
+
+	rmSync(join(env.root, "backlog"), { recursive: true, force: true });
+	const missingDir = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(missingDir.status, 2);
+	assert.match(missingDir.stderr, /backlog\/tasks/);
+	assert.doesNotMatch(missingDir.stderr, /Traceback/);
+});
+
+test("check-plan rejects every invalid graph rule class", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	const unit = (id, files, waits, check, isolation, turns) =>
+		`${id} | files=${files} | waits=${waits} | check=${check} | isolation=${isolation} | turns=${turns}`;
+	const cases = [
+		{
+			name: "missing Graph",
+			options: { heading: false, block: null },
+			expect: [/missing ### Graph/, /TASK-60/],
+		},
+		{
+			name: "duplicate ID",
+			options: {
+				block: [
+					unit("A", "src/a.py", "none", "node a", "shared", 5),
+					unit("A", "src/b.py", "none", "node b", "shared", 5),
+				].join("\n"),
+			},
+			expect: [/duplicate unit id/, /unit A/],
+		},
+		{
+			name: "invalid ID",
+			options: {
+				block: unit("a", "src/a.py", "none", "node a", "shared", 5),
+				fanout: "Fan-out: a in one message.",
+			},
+			expect: [/id must match/, /unit a/],
+		},
+		{
+			name: "empty files",
+			options: { block: unit("A", "", "none", "node a", "shared", 5) },
+			expect: [/files is empty/, /unit A/],
+		},
+		{
+			name: "missing key",
+			options: {
+				block: "A | files=src/a.py | waits=none | check=node a | isolation=shared",
+			},
+			expect: [/missing turns= field/, /unit A/],
+		},
+		{
+			name: "reordered keys",
+			options: {
+				block:
+					"A | waits=none | files=src/a.py | check=node a | isolation=shared | turns=5",
+			},
+			expect: [/keys must appear in fixed order/, /unit A/],
+		},
+		{
+			name: "unknown wait",
+			options: { block: unit("A", "src/a.py", "Z", "node a", "shared", 5) },
+			expect: [/unknown unit Z/, /unit A/],
+		},
+		{
+			name: "cycle",
+			options: {
+				block: [
+					unit("A", "src/a.py", "B", "node a", "shared", 5),
+					unit("B", "src/b.py", "A", "node b", "shared", 5),
+				].join("\n"),
+			},
+			expect: [/waits form a cycle/, /unit A/],
+		},
+		{
+			name: "shared file",
+			options: {
+				block: [
+					unit("A", "src/a.py", "none", "node a", "shared", 5),
+					unit("B", "src/a.py", "A", "node b", "shared", 5),
+				].join("\n"),
+			},
+			expect: [/already owned by unit A/, /unit B/, /src\/a\.py/],
+		},
+		{
+			name: "bad isolation",
+			options: { block: unit("A", "src/a.py", "none", "node a", "container", 5) },
+			expect: [/isolation 'container'/, /shared, worktree, or workspace/, /unit A/],
+		},
+		{
+			name: "zero turns",
+			options: { block: unit("A", "src/a.py", "none", "node a", "shared", 0) },
+			expect: [/positive integer/, /unit A/],
+		},
+		{
+			name: "empty check",
+			options: { block: unit("A", "src/a.py", "none", "", "shared", 5) },
+			expect: [/check is empty/, /unit A/],
+		},
+		{
+			name: "check with pipe",
+			options: {
+				block: unit("A", "src/a.py", "none", "echo x | grep x", "shared", 5),
+			},
+			expect: [/check must not contain ' \| '/, /unit A/],
+		},
+		{
+			name: "missing Fan-out",
+			options: { fanout: null },
+			expect: [/missing Fan-out: line/, /TASK-60/],
+		},
+		{
+			name: "Fan-out order contradicting waits",
+			options: { fanout: "Fan-out: B, A in one message." },
+			expect: [/appears before waited-on unit A/, /unit B/],
+		},
+		{
+			name: "missing unit in Fan-out",
+			options: { fanout: "Fan-out: A in one message." },
+			expect: [/missing from the Fan-out: line/, /unit B/],
+		},
+		{
+			name: "heading with no fenced block",
+			options: { heading: true, block: null },
+			expect: [/no fenced rig-graph block/, /TASK-60/],
+		},
+		{
+			name: "unterminated fence",
+			options: { block: DEFAULT_BLOCK, fanout: null, closeFence: false },
+			expect: [/unterminated rig-graph block/, /TASK-60/],
+		},
+		{
+			name: "empty rig-graph block",
+			options: { block: "" },
+			expect: [/no units/, /TASK-60/],
+		},
+		{
+			name: "empty waits",
+			options: { block: unit("A", "src/a.py", "", "node a", "shared", 5) },
+			expect: [/waits is empty/, /unit A/],
+		},
+		{
+			name: "empty unit id segment in waits",
+			options: { block: unit("A", "src/a.py", "A,,B", "node a", "shared", 5) },
+			expect: [/waits has an empty unit id/, /unit A/],
+		},
+		{
+			name: "missing isolation",
+			options: {
+				block: "A | files=src/a.py | waits=none | check=node a | turns=5",
+			},
+			expect: [/isolation=/, /unit A/],
+		},
+		{
+			name: "empty path segment in files",
+			options: {
+				block: unit("A", "src/a.py,,src/b.py", "none", "node a", "shared", 5),
+			},
+			expect: [/files has an empty path/, /unit A/],
+		},
+		{
+			name: "self wait",
+			options: {
+				block: unit("A", "src/a.py", "A", "node a", "shared", 5),
+				fanout: "Fan-out: A in one message.",
+			},
+			expect: [/waits on itself/, /unit A/],
+		},
+		{
+			name: "extra field after turns",
+			options: {
+				block: `${unit("A", "src/a.py", "none", "node a", "shared", 5)} | extra=1`,
+			},
+			expect: [/unexpected extra field/, /unit A/],
+		},
+		{
+			name: "expected check at field 4",
+			options: {
+				block: "A | files=src/a.py | waits=none | isolation=shared | turns=5",
+			},
+			expect: [/expected check= at field 4/, /unit A/],
+		},
+		{
+			name: "huge digit turns",
+			options: {
+				block: unit("A", "src/a.py", "none", "node a", "shared", "9".repeat(5000)),
+			},
+			expect: [/positive integer/, /unit A/],
+		},
+		{
+			name: "first Fan-out line trap",
+			options: {
+				fanout: "Fan-out: A, B in one message.\nFan-out: B, A trap.",
+			},
+			expect: [/appears before waited-on unit A/, /unit B/],
+		},
+		{
+			name: "single unit Fan-out lists wrong ID",
+			options: {
+				block: unit("A", "src/a.py", "none", "node a", "shared", 5),
+				fanout: "Fan-out: B in one message.",
+			},
+			expect: [/missing from the Fan-out: line/, /unit A/],
+		},
+	];
+
+	for (const entry of cases) {
+		writeTask(env.root, entry.options);
+		const result = run(env, ["check-plan", "TASK-60"]);
+		assert.equal(result.status, 1, `${entry.name}: ${result.stderr}`);
+		for (const pattern of entry.expect) {
+			assert.match(result.stderr, pattern, `${entry.name}: ${result.stderr}`);
+		}
+		assert.doesNotMatch(result.stderr, /Traceback/, entry.name);
+	}
+});
+
+test("report --json prints session metrics, excludes children, and groups marks", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+
+	const result = run(env, ["report", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.deepEqual(Object.keys(data).sort(), ["child_sessions", "marks", "sessions"]);
+	assert.equal(data.child_sessions, 1);
+	assert.equal(data.sessions.length, 1);
+
+	const session = data.sessions[0];
+	assert.equal(session.id, "sess-top");
+	assert.equal(session.cwd, "/tmp/repo");
+	assert.equal(session.start, iso(env.startMs));
+	assert.equal(session.end, iso(env.startMs + 60000));
+	assert.equal(session.wall_seconds, 60);
+	assert.equal(session.assistant_turns, 1);
+	assert.equal(session.tool_calls, 1);
+	assert.equal(session.tool_seconds, 1.5);
+	assert.deepEqual(session.tokens, {
+		input: 100,
+		output: 20,
+		cacheRead: 5,
+		cacheWrite: 3,
+		reasoning: 2,
+	});
+	assert.equal(session.cost, 0.25);
+	assert.equal(session.compactions, 1);
+	assert.deepEqual(session.agent_calls, { implementer: 1 });
+	assert.equal(session.bad_lines, 0);
+
+	assert.deepEqual(data.marks, {
+		"TASK-60": { phases: ["plan", "commit"], elapsed_seconds: 60 },
+	});
+
+	const human = run(env, ["report", "--sessions", env.sessionsDir]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /sess-top/);
+	assert.match(human.stdout, /1 top-level, 1 child, 0 skipped line/);
+	assert.match(human.stdout, /TASK-60\s+phases: plan -> commit/);
+});
+
+test("report skips and counts unparseable JSONL lines", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+	const top = join(env.sessionsDir, "project", "top.jsonl");
+	writeFileSync(top, `${readFileSync(top, "utf8")}not json\n123\n\n`);
+
+	const result = run(env, ["report", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.equal(data.sessions.length, 1);
+	assert.equal(data.sessions[0].bad_lines, 2);
+	assert.equal(data.sessions[0].wall_seconds, 60);
+	assert.equal(data.sessions[0].assistant_turns, 1);
+
+	const human = run(env, ["report", "--sessions", env.sessionsDir]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /2 skipped line\(s\)/);
+});
+
+test("report counts invalid UTF-8 lines and still detects child headers", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+	const dir = join(env.root, "binary-sessions");
+	mkdirSync(dir, { recursive: true });
+	const topPath = join(dir, "top-binary.jsonl");
+	const topLines = simpleSessionLines({
+		id: "sess-binary",
+		startMs: env.startMs,
+		usage: { input: 7, output: 3 },
+	});
+	writeFileSync(
+		topPath,
+		Buffer.concat([
+			Buffer.from(`${JSON.stringify(topLines[0])}\n`, "utf8"),
+			Buffer.from([0xff, 0xfe, 0x0a]),
+			Buffer.from(`${JSON.stringify(topLines[1])}\n`, "utf8"),
+		]),
+	);
+	const childPath = join(dir, "child-binary.jsonl");
+	const childHeader = simpleSessionLines({
+		id: "sess-binary-child",
+		startMs: env.startMs + 1000,
+		parentSession: topPath,
+	})[0];
+	writeFileSync(
+		childPath,
+		Buffer.concat([
+			Buffer.from(`${JSON.stringify(childHeader)}\n`, "utf8"),
+			Buffer.from([0xff, 0xfe, 0x0a]),
+		]),
+	);
+
+	const result = run(env, ["report", "--json", "--sessions", dir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.equal(data.sessions.length, 1);
+	const session = data.sessions[0];
+	assert.equal(session.id, "sess-binary");
+	assert.equal(session.bad_lines, 1);
+	assert.equal(session.assistant_turns, 1);
+	assert.deepEqual(session.tokens, {
+		input: 7,
+		output: 3,
+		cacheRead: 0,
+		cacheWrite: 0,
+		reasoning: 0,
+	});
+	assert.equal(data.child_sessions, 1);
+
+	const human = run(env, ["report", "--sessions", dir]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /1 top-level, 1 child, 1 skipped line/);
+});
+
+test("report uses a numeric message timestamp when an event top timestamp is unparseable", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+	const dir = join(env.root, "event-bad-ts");
+	const startMs = Math.floor(env.startMs / 1000) * 1000 + 500;
+	const endMs = startMs + 30000;
+	writeSession(dir, "top.jsonl", [
+		{
+			type: "session",
+			version: 3,
+			id: "sess-bad-event-ts",
+			timestamp: iso(startMs),
+			cwd: "/tmp/repo",
+		},
+		{
+			type: "message",
+			id: "bad-event-ts-assistant",
+			timestamp: "garbage-date",
+			message: {
+				role: "assistant",
+				content: [{ type: "text", text: "ok" }],
+				usage: { input: 5, output: 2 },
+				timestamp: endMs,
+			},
+		},
+	]);
+	const result = run(env, ["report", "--json", "--sessions", dir]);
+	assert.equal(result.status, 0, result.stderr);
+	const session = JSON.parse(result.stdout).sessions[0];
+	assert.equal(session.id, "sess-bad-event-ts");
+	assert.notEqual(session.end, "garbage-date");
+	assert.match(session.end, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/);
+	assert.equal(Date.parse(session.end), endMs);
+	assert.equal(session.wall_seconds, 30);
+	assert.equal(session.bad_lines, 0);
+});
+
+test("report starts a session at the first valid event when the header timestamp is unparseable", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+	const dir = join(env.root, "header-bad-ts");
+	const firstMs = Math.floor(env.startMs / 1000) * 1000 + 250;
+	const lastMs = firstMs + 15000;
+	writeSession(dir, "top.jsonl", [
+		{
+			type: "session",
+			version: 3,
+			id: "sess-bad-header-ts",
+			timestamp: "garbage-date",
+			cwd: "/tmp/repo",
+		},
+		{
+			type: "message",
+			id: "bad-header-ts-user",
+			timestamp: iso(firstMs),
+			message: { role: "user", content: [{ type: "text", text: "go" }] },
+		},
+		{
+			type: "message",
+			id: "bad-header-ts-assistant",
+			timestamp: iso(lastMs),
+			message: {
+				role: "assistant",
+				content: [{ type: "text", text: "ok" }],
+				usage: { input: 4, output: 1 },
+			},
+		},
+	]);
+	const result = run(env, ["report", "--json", "--sessions", dir]);
+	assert.equal(result.status, 0, result.stderr);
+	const session = JSON.parse(result.stdout).sessions[0];
+	assert.equal(session.id, "sess-bad-header-ts");
+	assert.equal(session.start, iso(firstMs));
+	assert.notEqual(session.start, "garbage-date");
+	assert.equal(session.end, iso(lastMs));
+	assert.equal(session.wall_seconds, 15);
+	assert.equal(session.bad_lines, 0);
+});
+
+test("report --limit keeps the last top-level sessions by start", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+	writeSession(
+		env.sessionsDir,
+		"project/old.jsonl",
+		sessionLines({ id: "sess-old", startMs: env.startMs - 3600000 }),
+	);
+
+	const result = run(env, [
+		"report",
+		"--json",
+		"--sessions",
+		env.sessionsDir,
+		"--limit",
+		"1",
+	]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.equal(data.sessions.length, 1);
+	assert.equal(data.sessions[0].id, "sess-top");
+	assert.equal(data.child_sessions, 1);
+
+	const invalid = run(env, [
+		"report",
+		"--json",
+		"--sessions",
+		env.sessionsDir,
+		"--limit",
+		"0",
+	]);
+	assert.equal(invalid.status, 2);
+	assert.match(invalid.stderr, /--limit/);
+	assert.doesNotMatch(invalid.stderr, /Traceback/);
+});
+
+test("report and brief exit 2 for a missing explicit sessions directory", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const missing = join(env.root, "no-sessions");
+
+	const report = run(env, ["report", "--sessions", missing]);
+	assert.equal(report.status, 2);
+	assert.match(report.stderr, /no-sessions/);
+	assert.match(report.stderr, /does not exist/);
+	assert.doesNotMatch(report.stderr, /Traceback/);
+
+	const brief = run(env, ["brief", "--sessions", missing]);
+	assert.equal(brief.status, 2);
+	assert.match(brief.stderr, /no-sessions/);
+	assert.match(brief.stderr, /does not exist/);
+	assert.doesNotMatch(brief.stderr, /Traceback/);
+});
+
+test("report and brief return zeros on an empty directory or missing default", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const empty = join(env.root, "empty-sessions");
+	mkdirSync(empty, { recursive: true });
+
+	const emptyReport = run(env, ["report", "--json", "--sessions", empty]);
+	assert.equal(emptyReport.status, 0, emptyReport.stderr);
+	assert.deepEqual(JSON.parse(emptyReport.stdout), {
+		sessions: [],
+		child_sessions: 0,
+		marks: {},
+	});
+
+	const emptyBriefJson = run(env, ["brief", "--json", "--sessions", empty]);
+	assert.equal(emptyBriefJson.status, 0, emptyBriefJson.stderr);
+	assert.deepEqual(JSON.parse(emptyBriefJson.stdout), {
+		marks: 0,
+		sessions: 0,
+		child_sessions: 0,
+		tasks: 0,
+		median_wall_minutes: 0,
+		tokens: 0,
+		cost: 0,
+		ledger: env.ledgerDir,
+	});
+
+	const emptyBrief = run(env, ["brief", "--sessions", empty]);
+	assert.equal(emptyBrief.status, 0, emptyBrief.stderr);
+	assert.match(emptyBrief.stdout, /0 mark\(s\)/);
+	assert.match(emptyBrief.stdout, /0 session\(s\)/);
+	assert.match(emptyBrief.stdout, /0 child session\(s\) in 14d/);
+	assert.match(emptyBrief.stdout, /0 task\(s\)/);
+	assert.match(emptyBrief.stdout, /median 0 min/);
+	assert.match(emptyBrief.stdout, /0 tokens/);
+	assert.match(emptyBrief.stdout, /cost 0/);
+	assert.ok(emptyBrief.stdout.includes(env.ledgerDir), emptyBrief.stdout);
+
+	const slug = env.root.replace(/^\//, "").replaceAll("/", "-");
+	const defaultDir = join(env.homeDir, ".pi", "agent", "sessions", `--${slug}--`);
+	const missingBrief = run(env, ["brief"]);
+	assert.equal(missingBrief.status, 0, missingBrief.stderr);
+	assert.match(missingBrief.stdout, /0 session\(s\)/);
+	assert.match(missingBrief.stdout, /median 0 min/);
+	assert.ok(missingBrief.stdout.includes(defaultDir), missingBrief.stdout);
+	assert.match(missingBrief.stdout, /\(missing\)/);
+
+	const missingReport = run(env, ["report"]);
+	assert.equal(missingReport.status, 0, missingReport.stderr);
+	assert.ok(missingReport.stdout.includes(defaultDir), missingReport.stdout);
+	assert.match(missingReport.stdout, /\(missing;/);
+});
+
+test("brief reports real metrics and the ledger path", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+
+	const result = run(env, ["brief", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.deepEqual(data, {
+		marks: 2,
+		sessions: 1,
+		child_sessions: 1,
+		tasks: 1,
+		median_wall_minutes: 1,
+		tokens: 128,
+		cost: 0.25,
+		ledger: env.ledgerDir,
+	});
+
+	const human = run(env, ["brief", "--sessions", env.sessionsDir]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.equal(human.stdout.trim().split("\n").length, 1);
+	assert.match(human.stdout, /2 mark\(s\)/);
+	assert.match(human.stdout, /1 session\(s\) in 14d/);
+	assert.match(human.stdout, /1 child session\(s\) in 14d/);
+	assert.match(human.stdout, /1 task\(s\)/);
+	assert.match(human.stdout, /median 1(?:\.0)? min/);
+	assert.match(human.stdout, /128 tokens/);
+	assert.match(human.stdout, /cost 0\.25/);
+	assert.ok(human.stdout.includes(env.ledgerDir), human.stdout);
+});
+
+test("graph prints Mermaid and JSON with mark and unit nodes", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+
+	const mermaid = run(env, ["graph", "--task", "TASK-60"]);
+	assert.equal(mermaid.status, 0, mermaid.stderr);
+	assert.match(mermaid.stdout, /```mermaid/);
+	assert.match(mermaid.stdout, /flowchart LR/);
+	assert.match(mermaid.stdout, /TASK-60 plan/);
+	assert.match(mermaid.stdout, /TASK-60 commit/);
+	assert.match(mermaid.stdout, /A\["A"\]/);
+	assert.match(mermaid.stdout, /B\["B"\]/);
+	assert.match(mermaid.stdout, /A --> B/);
+
+	const json = run(env, ["graph", "--task", "TASK-60", "--json"]);
+	assert.equal(json.status, 0, json.stderr);
+	const data = JSON.parse(json.stdout);
+	assert.deepEqual(
+		data.units.map((unit) => unit.id),
+		["A", "B"],
+	);
+	assert.deepEqual(data.edges, [{ from: "A", to: "B" }]);
+	assert.deepEqual(
+		data.marks.map((mark) => mark.phase),
+		["plan", "commit"],
+	);
+
+	const missingTask = run(env, ["graph", "--task", "TASK-99"]);
+	assert.equal(missingTask.status, 2);
+	assert.match(missingTask.stderr, /TASK-99/);
+	assert.doesNotMatch(missingTask.stderr, /Traceback/);
+});
+
+test("missing ledger reads as empty across report, brief, graph, and check", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	const report = run(env, ["report", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(report.status, 0, report.stderr);
+	const reportData = JSON.parse(report.stdout);
+	assert.deepEqual(reportData.marks, {});
+	assert.equal(reportData.sessions.length, 1);
+
+	const brief = run(env, ["brief", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(brief.status, 0, brief.stderr);
+	const briefData = JSON.parse(brief.stdout);
+	assert.equal(briefData.marks, 0);
+	assert.equal(briefData.tasks, 0);
+
+	const graph = run(env, ["graph", "--task", "TASK-60", "--json"]);
+	assert.equal(graph.status, 0, graph.stderr);
+	const graphData = JSON.parse(graph.stdout);
+	assert.deepEqual(graphData.marks, []);
+	assert.equal(graphData.units.length, 2);
+
+	const graphMermaid = run(env, ["graph", "--task", "TASK-60"]);
+	assert.equal(graphMermaid.status, 0, graphMermaid.stderr);
+	assert.match(graphMermaid.stdout, /flowchart LR/);
+	assert.doesNotMatch(graphMermaid.stdout, /mark0/);
+
+	const check = run(env, ["check"]);
+	assert.equal(check.status, 0, check.stderr);
+	assert.equal(check.stdout.trim(), "ledger: 0 event(s), 0 problem(s)");
+});
+
+test("check validates every ledger line and reports line numbers", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	const missing = run(env, ["check"]);
+	assert.equal(missing.status, 0, missing.stderr);
+	assert.equal(missing.stdout.trim(), "ledger: 0 event(s), 0 problem(s)");
+
+	writeLedgerRaw(env, sampleLedger());
+	const clean = run(env, ["check"]);
+	assert.equal(clean.status, 0, clean.stderr);
+	assert.equal(clean.stdout.trim(), "ledger: 2 event(s), 0 problem(s)");
+
+	writeLedgerRaw(env, [sampleLedger()[0], "not json"]);
+	const corrupt = run(env, ["check"]);
+	assert.equal(corrupt.status, 1);
+	assert.match(corrupt.stderr, /line 2/);
+	assert.match(corrupt.stderr, /invalid JSON/);
+	assert.doesNotMatch(corrupt.stderr, /Traceback/);
+
+	writeLedgerRaw(env, [
+		{ schema: 2, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-1" },
+		{ schema: 1, event: "other", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-1" },
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "bogus", task: "TASK-1" },
+		{ schema: 1, event: "mark", ts: "yesterday", phase: "plan", task: "TASK-1" },
+		{ schema: 1, event: "mark", phase: "plan", task: "TASK-1" },
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", task: "TASK-1" },
+	]);
+	const invalid = run(env, ["check"]);
+	assert.equal(invalid.status, 1);
+	for (const [line, pattern] of [
+		[1, /schema must be 1/],
+		[2, /event must be "mark"/],
+		[3, /phase 'bogus'/],
+		[4, /not an ISO timestamp/],
+		[5, /missing required field ts/],
+		[6, /missing required field phase/],
+	]) {
+		assert.match(invalid.stderr, new RegExp(`line ${line}:`), invalid.stderr);
+		assert.match(invalid.stderr, pattern, invalid.stderr);
+	}
+	assert.doesNotMatch(invalid.stderr, /Traceback/);
+});
+
+test("two sequential marks append in order and check reports two events", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+
+	const first = run(env, ["mark", "plan", "--task", "TASK-60"]);
+	assert.equal(first.status, 0, first.stderr);
+	const second = run(env, ["mark", "commit", "--task", "TASK-60"]);
+	assert.equal(second.status, 0, second.stderr);
+
+	const lines = readFileSync(events, "utf8").trim().split("\n");
+	assert.equal(lines.length, 2);
+	const records = lines.map((line) => JSON.parse(line));
+	assert.deepEqual(
+		records.map((record) => record.phase),
+		["plan", "commit"],
+	);
+	assert.equal(records[0].task, "TASK-60");
+	assert.equal(records[1].task, "TASK-60");
+
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /ledger: 2 event\(s\), 0 problem\(s\)/);
+});
+
+test("mark accepts every phase and rejects invalid input without a traceback", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const phases = [
+		"plan",
+		"plan-review",
+		"proceed",
+		"invariants",
+		"dispatch",
+		"review",
+		"verify",
+		"handoff",
+		"commit",
+		"stop",
+	];
+	for (const phase of phases) {
+		const marked = run(env, ["mark", phase, "--task", "TASK-60"]);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+		const record = JSON.parse(marked.stdout);
+		assert.equal(record.phase, phase);
+		assert.equal(record.task, "TASK-60");
+		assert.deepEqual(Object.keys(record).sort(), [
+			"event",
+			"phase",
+			"schema",
+			"task",
+			"ts",
+		]);
+	}
+	const failed = run(env, ["mark", "review", "--task", "TASK-60", "--status", "fail"]);
+	assert.equal(failed.status, 0, failed.stderr);
+	assert.equal(JSON.parse(failed.stdout).status, "fail");
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /ledger: 11 event\(s\), 0 problem\(s\)/);
+
+	for (const badTask of ["60", "TASK-XX"]) {
+		const bad = run(env, ["mark", "plan", "--task", badTask]);
+		assert.equal(bad.status, 2);
+		assert.match(bad.stderr, /--task/);
+		assert.match(bad.stderr, /TASK-\d+/);
+		assert.doesNotMatch(bad.stderr, /Traceback/);
+	}
+	const trimmed = run(env, ["mark", "plan", "--task", " TASK-60 "]);
+	assert.equal(trimmed.status, 0, trimmed.stderr);
+	assert.equal(JSON.parse(trimmed.stdout).task, "TASK-60");
+
+	const missingTask = run(env, ["mark", "plan"]);
+	assert.equal(missingTask.status, 2);
+	assert.match(missingTask.stderr, /--task/);
+	assert.doesNotMatch(missingTask.stderr, /Traceback/);
+
+	const unknown = run(env, ["bogus"]);
+	assert.equal(unknown.status, 2);
+	assert.match(unknown.stderr, /bogus/);
+	assert.doesNotMatch(unknown.stderr, /Traceback/);
+});
+
+test("check-plan accepts workspace isolation, multi-ID waits, prose fan-out, and single-unit fan-out", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const graphBlock = [
+		"A | files=src/a.py | waits=none | check=node a | isolation=shared | turns=10",
+		"B | files=src/b.py | waits=none | check=node b | isolation=worktree | turns=10",
+		"C | files=src/c.py | waits=A,B | check=node c | isolation=workspace | turns=10",
+	].join("\n");
+	writeTask(env.root, {
+		block: graphBlock,
+		fanout: "Fan-out: prose line naming A before B.\nFan-out: A, B, C in one message.",
+	});
+	const first = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(first.status, 0, first.stderr);
+	assert.equal(first.stderr, "");
+	const graph = run(env, ["graph", "--task", "TASK-60", "--json"]);
+	assert.equal(graph.status, 0, graph.stderr);
+	const data = JSON.parse(graph.stdout);
+	assert.deepEqual(data.units[2], {
+		id: "C",
+		files: ["src/c.py"],
+		waits: ["A", "B"],
+		check: "node c",
+		isolation: "workspace",
+		turns: 10,
+	});
+	assert.equal(typeof data.units[0].turns, "number");
+
+	writeTask(env.root, {
+		block: "A | files=src/a.py | waits=none | check=node a | isolation=shared | turns=5",
+		fanout: "Fan-out: one unit, because src/a.py is the one file.",
+	});
+	const single = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(single.status, 0, single.stderr);
+	const singleGraph = run(env, ["graph", "--task", "TASK-60", "--json"]);
+	assert.equal(singleGraph.status, 0, singleGraph.stderr);
+	assert.deepEqual(
+		JSON.parse(singleGraph.stdout).units.map((unit) => unit.id),
+		["A"],
+	);
+});
+
+test("check-plan exits 2 naming malformed or unmatched task files", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const tasks = join(env.root, "backlog", "tasks");
+	const badPath = join(tasks, "aa-bad.md");
+	writeFileSync(badPath, Buffer.from([0xff, 0xfe, 0x00, 0x41]));
+	const bad = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(bad.status, 2);
+	assert.match(bad.stderr, /aa-bad\.md/);
+	assert.match(bad.stderr, /backlog\/tasks/);
+	assert.doesNotMatch(bad.stderr, /Traceback/);
+	rmSync(badPath);
+
+	rmSync(join(tasks, TASK_FILE));
+	writeFileSync(join(tasks, "task-noid.md"), "no frontmatter id here\n");
+	const unmatched = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(unmatched.status, 2);
+	assert.match(unmatched.stderr, /backlog\/tasks/);
+	assert.match(unmatched.stderr, /TASK-60/);
+	assert.doesNotMatch(unmatched.stderr, /Traceback/);
+});
+
+test("report, brief, and graph exit 2 with the corrupt ledger line number", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, [sampleLedger()[0], "not json"]);
+
+	const report = run(env, ["report", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(report.status, 2);
+	assert.match(report.stderr, /line 2/);
+	assert.match(report.stderr, /invalid JSON/);
+	assert.match(report.stderr, /check/);
+	assert.doesNotMatch(report.stderr, /Traceback/);
+	assert.equal(report.stdout, "");
+
+	const brief = run(env, ["brief", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(brief.status, 2);
+	assert.match(brief.stderr, /line 2/);
+	assert.match(brief.stderr, /invalid JSON/);
+	assert.doesNotMatch(brief.stderr, /Traceback/);
+	assert.equal(brief.stdout, "");
+
+	const graph = run(env, ["graph", "--task", "TASK-60", "--json"]);
+	assert.equal(graph.status, 2);
+	assert.match(graph.stderr, /line 2/);
+	assert.match(graph.stderr, /invalid JSON/);
+	assert.doesNotMatch(graph.stderr, /Traceback/);
+	assert.equal(graph.stdout, "");
+});
+
+test("report counts degraded session fields and missing-header files", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const dir = join(env.root, "degraded");
+	const startMs = env.startMs;
+	writeSession(dir, "partial.jsonl", [
+		{
+			type: "session",
+			version: 3,
+			id: "sess-degraded",
+			timestamp: iso(startMs),
+			cwd: "/tmp/degraded",
+		},
+		{
+			type: "message",
+			id: "degraded-assistant",
+			timestamp: iso(startMs + 10000),
+			message: {
+				role: "assistant",
+				content: [{ type: "toolCall", id: "c1", name: "Agent", arguments: {} }],
+				usage: { input: 10, output: 5 },
+				timestamp: startMs + 10000,
+			},
+		},
+		{
+			type: "message",
+			timestamp: iso(startMs + 11000),
+			message: { role: "toolResult", durationMs: 1000 },
+		},
+		{
+			type: "message",
+			timestamp: iso(startMs + 12000),
+			message: { role: "toolResult", durationMs: 2000 },
+		},
+		{
+			type: "message",
+			timestamp: iso(startMs + 13000),
+			message: { role: "toolResult" },
+		},
+		{
+			type: "message",
+			timestamp: iso(startMs + 15000),
+			message: { role: "user", content: [{ type: "text", text: "done" }] },
+		},
+	]);
+	writeSession(dir, "headerless.jsonl", [
+		{ type: "message", timestamp: iso(startMs), message: { role: "user" } },
+	]);
+	const result = run(env, ["report", "--json", "--sessions", dir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.equal(data.sessions.length, 1);
+	assert.equal(data.sessions[0].id, "sess-degraded");
+	assert.equal(data.sessions[0].wall_seconds, 15);
+	assert.equal(data.sessions[0].assistant_turns, 1);
+	assert.equal(data.sessions[0].tool_calls, 1);
+	assert.equal(data.sessions[0].tool_seconds, 3);
+	assert.deepEqual(data.sessions[0].tokens, {
+		input: 10,
+		output: 5,
+		cacheRead: 0,
+		cacheWrite: 0,
+		reasoning: 0,
+	});
+	assert.equal(data.sessions[0].cost, 0);
+	assert.equal(data.sessions[0].compactions, 0);
+	assert.deepEqual(data.sessions[0].agent_calls, { unknown: 1 });
+	assert.equal(data.sessions[0].bad_lines, 0);
+
+	const human = run(env, ["report", "--sessions", dir]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /1 skipped line\(s\)/);
+});
+
+test("report --limit defaults to 20 and rejects bad values", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	for (let index = 1; index <= 20; index += 1) {
+		const suffix = String(index).padStart(2, "0");
+		writeSession(
+			env.sessionsDir,
+			`bulk/sess-${suffix}.jsonl`,
+			simpleSessionLines({
+				id: `bulk-${suffix}`,
+				startMs: env.startMs + index * 1000,
+			}),
+		);
+	}
+	const result = run(env, ["report", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.equal(data.sessions.length, 20);
+	assert.equal(data.child_sessions, 1);
+	assert.equal(data.sessions[0].id, "bulk-01");
+	assert.equal(data.sessions[19].id, "bulk-20");
+	assert.equal(data.sessions.some((session) => session.id === "sess-top"), false);
+
+	const negative = run(env, [
+		"report",
+		"--json",
+		"--sessions",
+		env.sessionsDir,
+		"--limit",
+		"-1",
+	]);
+	assert.equal(negative.status, 2);
+	assert.match(negative.stderr, /--limit/);
+	assert.match(negative.stderr, /positive integer/);
+	assert.doesNotMatch(negative.stderr, /Traceback/);
+
+	const word = run(env, [
+		"report",
+		"--json",
+		"--sessions",
+		env.sessionsDir,
+		"--limit",
+		"abc",
+	]);
+	assert.equal(word.status, 2);
+	assert.match(word.stderr, /--limit/);
+	assert.doesNotMatch(word.stderr, /Traceback/);
+});
+
+test("report median wall covers all top-level sessions beyond --limit", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeSession(
+		env.sessionsDir,
+		"project/early.jsonl",
+		simpleSessionLines({
+			id: "sess-early",
+			startMs: env.startMs - 3600000,
+			wallMs: 600000,
+		}),
+	);
+	writeSession(
+		env.sessionsDir,
+		"project/mid.jsonl",
+		simpleSessionLines({
+			id: "sess-mid",
+			startMs: env.startMs - 1800000,
+			wallMs: 120000,
+		}),
+	);
+	writeSession(
+		env.sessionsDir,
+		"project/late.jsonl",
+		simpleSessionLines({
+			id: "sess-late",
+			startMs: env.startMs + 1000,
+			wallMs: 180000,
+			usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 3 },
+		}),
+	);
+	const human = run(env, ["report", "--sessions", env.sessionsDir, "--limit", "1"]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /sess-late/);
+	assert.match(human.stdout, /median wall: 2\.5 min/);
+	assert.doesNotMatch(human.stdout, /sess-early/);
+	assert.doesNotMatch(human.stdout, /sess-top/);
+	const outputLines = human.stdout.split("\n");
+	const header = outputLines.find((line) => line.startsWith("id "));
+	const row = outputLines.find((line) => line.includes("sess-late"));
+	assert.ok(header && row, human.stdout);
+	const startText = iso(env.startMs + 1000);
+	const endText = iso(env.startMs + 1000 + 180000);
+	assert.equal(header.indexOf("start"), row.indexOf(startText));
+	assert.equal(header.indexOf("end"), row.indexOf(endText));
+	assert.equal(
+		header.indexOf("tokens") + "tokens".length,
+		row.indexOf("128") + "128".length,
+	);
+});
+
+test("report groups out-of-order marks by time and leaves missing commit elapsed null", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, [
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:02:00Z", phase: "commit", task: "TASK-60" },
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-60" },
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-61" },
+	]);
+	const result = run(env, ["report", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(result.status, 0, result.stderr);
+	const data = JSON.parse(result.stdout);
+	assert.deepEqual(data.marks, {
+		"TASK-60": { phases: ["plan", "commit"], elapsed_seconds: 120 },
+		"TASK-61": { phases: ["plan"], elapsed_seconds: null },
+	});
+});
+
+test("default sessions directory, ledger override, and home fallback", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const slug = env.root.replace(/^\//, "").replaceAll("/", "-");
+	const defaultDir = join(env.homeDir, ".pi", "agent", "sessions", `--${slug}--`);
+	writeSession(
+		defaultDir,
+		"session.jsonl",
+		sessionLines({ id: "sess-default", startMs: env.startMs }),
+	);
+	const report = run(env, ["report", "--json"]);
+	assert.equal(report.status, 0, report.stderr);
+	assert.deepEqual(
+		JSON.parse(report.stdout).sessions.map((session) => session.id),
+		["sess-default"],
+	);
+	const brief = run(env, ["brief", "--json"]);
+	assert.equal(brief.status, 0, brief.stderr);
+	assert.equal(JSON.parse(brief.stdout).sessions, 1);
+
+	const scratchXdg = join(env.root, "scratch-xdg");
+	const marked = run(env, ["mark", "plan", "--task", "TASK-60"], {
+		XDG_STATE_HOME: scratchXdg,
+	});
+	assert.equal(marked.status, 0, marked.stderr);
+	assert.equal(existsSync(join(env.ledgerDir, "events.jsonl")), true);
+	assert.equal(existsSync(join(scratchXdg, "rig")), false);
+
+	const homeMarked = run(env, ["mark", "plan", "--task", "TASK-60"], {
+		RIG_LOG_DIR: undefined,
+		XDG_STATE_HOME: undefined,
+	});
+	assert.equal(homeMarked.status, 0, homeMarked.stderr);
+	const homeCheck = run(env, ["check"], {
+		RIG_LOG_DIR: undefined,
+		XDG_STATE_HOME: undefined,
+	});
+	assert.equal(homeCheck.status, 0, homeCheck.stderr);
+	assert.match(homeCheck.stdout, /1 event\(s\)/);
+});
+
+test("missing default sessions directory names the path on JSON stderr", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const slug = env.root.replace(/^\//, "").replaceAll("/", "-");
+	const defaultDir = join(env.homeDir, ".pi", "agent", "sessions", `--${slug}--`);
+	const report = run(env, ["report", "--json"]);
+	assert.equal(report.status, 0, report.stderr);
+	assert.ok(report.stderr.includes(defaultDir), report.stderr);
+	assert.match(report.stderr, /missing/);
+	assert.deepEqual(JSON.parse(report.stdout), {
+		sessions: [],
+		child_sessions: 0,
+		marks: {},
+	});
+	const brief = run(env, ["brief", "--json"]);
+	assert.equal(brief.status, 0, brief.stderr);
+	assert.ok(brief.stderr.includes(defaultDir), brief.stderr);
+	assert.match(brief.stderr, /missing/);
+	assert.deepEqual(JSON.parse(brief.stdout), {
+		marks: 0,
+		sessions: 0,
+		child_sessions: 0,
+		tasks: 0,
+		median_wall_minutes: 0,
+		tokens: 0,
+		cost: 0,
+		ledger: env.ledgerDir,
+	});
+});
+
+test("brief excludes old top-level and old child sessions from its 14-day metrics", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, sampleLedger());
+	const oldMs = env.startMs - 20 * 24 * 60 * 60 * 1000;
+	writeSession(
+		env.sessionsDir,
+		"project/old-top.jsonl",
+		simpleSessionLines({
+			id: "sess-old-top",
+			startMs: oldMs,
+			wallMs: 120000,
+			usage: { input: 999, output: 2, cacheRead: 1, cacheWrite: 1, reasoning: 1 },
+			cost: 9.99,
+		}),
+	);
+	writeSession(
+		env.sessionsDir,
+		"project/old-child.jsonl",
+		simpleSessionLines({
+			id: "sess-old-child",
+			startMs: oldMs,
+			parentSession: join(env.sessionsDir, "project", "old-top.jsonl"),
+			usage: { input: 500 },
+			cost: 5,
+		}),
+	);
+	const result = run(env, ["brief", "--json", "--sessions", env.sessionsDir]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), {
+		marks: 2,
+		sessions: 1,
+		child_sessions: 1,
+		tasks: 1,
+		median_wall_minutes: 1,
+		tokens: 128,
+		cost: 0.25,
+		ledger: env.ledgerDir,
+	});
+	const human = run(env, ["brief", "--sessions", env.sessionsDir]);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /1 session\(s\) in 14d/);
+	assert.match(human.stdout, /1 child session\(s\) in 14d/);
+	assert.match(human.stdout, /median 1(?:\.0)? min/);
+	assert.match(human.stdout, /128 tokens/);
+	assert.match(human.stdout, /cost 0\.25/);
+});
+
+test("graph scopes marks to the task, orders mark edges, and rejects invalid graphs", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, [
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:02:00Z", phase: "commit", task: "TASK-60" },
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:01:00Z", phase: "plan", task: "TASK-61" },
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-60" },
+	]);
+	const mermaid = run(env, ["graph", "--task", "TASK-60"]);
+	assert.equal(mermaid.status, 0, mermaid.stderr);
+	const lines = mermaid.stdout.trim().split("\n");
+	assert.ok(lines.includes('  mark0["TASK-60 plan"]'), mermaid.stdout);
+	assert.ok(lines.includes('  mark1["TASK-60 commit"]'), mermaid.stdout);
+	assert.ok(lines.includes("  mark0 --> mark1"), mermaid.stdout);
+	assert.ok(lines.includes('  A["A"]'), mermaid.stdout);
+	assert.ok(lines.includes('  B["B"]'), mermaid.stdout);
+	assert.ok(lines.includes("  A --> B"), mermaid.stdout);
+	assert.doesNotMatch(mermaid.stdout, /TASK-61/);
+	assert.doesNotMatch(mermaid.stdout, /mark2/);
+
+	const json = run(env, ["graph", "--task", "TASK-60", "--json"]);
+	assert.equal(json.status, 0, json.stderr);
+	const data = JSON.parse(json.stdout);
+	assert.deepEqual(
+		data.marks.map((mark) => mark.phase),
+		["plan", "commit"],
+	);
+	assert.equal(data.marks.every((mark) => mark.task === "TASK-60"), true);
+	assert.deepEqual(
+		data.units.map((unit) => unit.turns),
+		[50, 30],
+	);
+	assert.deepEqual(data.edges, [{ from: "A", to: "B" }]);
+
+	writeTask(env.root, { fanout: null });
+	const invalid = run(env, ["graph", "--task", "TASK-60"]);
+	assert.equal(invalid.status, 2);
+	assert.match(invalid.stderr, /missing Fan-out/);
+	assert.match(invalid.stderr, /check-plan TASK-60/);
+	assert.doesNotMatch(invalid.stderr, /Traceback/);
+
+	writeTask(env.root, {
+		block:
+			"A | files=src/a.py | waits=none | check=node a | isolation=shared | turns=" +
+			"9".repeat(5000),
+		fanout: "Fan-out: A in one message.",
+	});
+	const huge = run(env, ["graph", "--task", "TASK-60"]);
+	assert.equal(huge.status, 2);
+	assert.match(huge.stderr, /positive integer/);
+	assert.match(huge.stderr, /check-plan TASK-60/);
+	assert.doesNotMatch(huge.stderr, /Traceback/);
+});
+
+test("check validates strict JSON and optional fields at each line", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const base = {
+		schema: 1,
+		event: "mark",
+		ts: "2026-12-22T10:00:00Z",
+		phase: "plan",
+		task: "TASK-1",
+	};
+	writeLedgerRaw(env, [
+		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan" },
+		{ ...base, task: "   " },
+		"123",
+		"",
+		'{"schema": 1, "event": "mark", "ts": NaN, "phase": "plan", "task": "TASK-1"}',
+		'{"schema": 1, "event": "mark", "ts": Infinity, "phase": "plan", "task": "TASK-1"}',
+		{ ...base, unit: 7 },
+		{ ...base, status: "maybe" },
+		{ ...base, status: 3 },
+		{ ...base, note: 5 },
+		{ ...base, note: "x".repeat(4097) },
+		{ ...base, owner: "extra" },
+		'{"schema": 1.0, "event": "mark", "ts": "2026-12-22T10:00:00Z", "phase": "plan", "task": "TASK-1"}',
+	]);
+	const result = run(env, ["check"]);
+	assert.equal(result.status, 1);
+	assert.doesNotMatch(result.stderr, /Traceback/);
+	const stderrLines = result.stderr.trim().split("\n");
+	const expected = [
+		[1, /missing required field task/],
+		[2, /task must be a non-empty string/],
+		[3, /expected one JSON object per line/],
+		[4, /empty line; write one JSON object per line/],
+		[5, /invalid JSON/],
+		[6, /invalid JSON/],
+		[7, /unit must be a non-empty string/],
+		[8, /status 'maybe' must be ok or fail/],
+		[9, /status 3 must be ok or fail/],
+		[10, /note must be a string/],
+		[11, /note is 4097 characters; keep it at 4096 or fewer/],
+		[12, /unknown field owner/],
+		[13, /schema must be 1/],
+	];
+	for (const [lineNumber, pattern] of expected) {
+		const matching = stderrLines.filter((line) =>
+			line.startsWith(`line ${lineNumber}:`),
+		);
+		assert.ok(matching.length > 0, `missing line ${lineNumber}: ${result.stderr}`);
+		assert.ok(
+			matching.some((line) => pattern.test(line)),
+			`line ${lineNumber} ${pattern}: ${result.stderr}`,
+		);
+	}
+	assert.equal(stderrLines.length, expected.length);
+});
+
+test("mark handles a ledger without trailing newline and rejects non-regular paths", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+	mkdirSync(env.ledgerDir, { recursive: true });
+	writeFileSync(events, JSON.stringify(sampleLedger()[0]));
+	const marked = run(env, ["mark", "plan", "--task", "TASK-60"]);
+	assert.equal(marked.status, 0, marked.stderr);
+	const lines = readFileSync(events, "utf8").trim().split("\n");
+	assert.equal(lines.length, 2);
+	assert.equal(JSON.parse(lines[0]).phase, "plan");
+	assert.equal(JSON.parse(lines[1]).phase, "plan");
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /ledger: 2 event\(s\), 0 problem\(s\)/);
+
+	const fileAsDir = join(env.root, "not-a-dir");
+	writeFileSync(fileAsDir, "plain file\n");
+	for (const args of [
+		["check"],
+		["report", "--json", "--sessions", env.sessionsDir],
+		["brief", "--json", "--sessions", env.sessionsDir],
+	]) {
+		const result = run(env, args, { RIG_LOG_DIR: fileAsDir });
+		assert.equal(result.status, 2, `${args.join(" ")}: ${result.stderr}`);
+		assert.match(result.stderr, /events\.jsonl/);
+		assert.match(result.stderr, /RIG_LOG_DIR/);
+		assert.doesNotMatch(result.stderr, /Traceback/);
+		assert.equal(result.stdout, "");
+	}
+
+	const dirEvents = join(env.root, "dir-ledger", "events.jsonl");
+	mkdirSync(dirEvents, { recursive: true });
+	const dirCheck = run(env, ["check"], {
+		RIG_LOG_DIR: join(env.root, "dir-ledger"),
+	});
+	assert.equal(dirCheck.status, 2);
+	assert.match(dirCheck.stderr, /not a regular file/);
+	assert.match(dirCheck.stderr, /events\.jsonl/);
+	assert.doesNotMatch(dirCheck.stderr, /Traceback/);
+});
