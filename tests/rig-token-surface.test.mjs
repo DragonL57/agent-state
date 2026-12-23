@@ -146,18 +146,42 @@ test("role definitions exclude tool packages and keep hook extensions loaded", (
 	assert.ok(tools.includes("read") && tools.includes("bash"));
 });
 
-test("browser sessions use namespace proxies and name the cold-cache fallback", () => {
+test("browser sessions use namespace proxies and one isolated browser per session", () => {
 	const text = flat(read("pi/skills/browser-sessions/SKILL.md"));
 	for (const phrase of [
 		"mcp__chrome_devtools",
-		"mcp__chrome_devtools_2",
-		"mcp__chrome_devtools_3",
 		"tool: \"evaluate_script\"",
 		"mcp({ server: \"chrome-devtools\" })",
 		"cold cache",
+		"--isolated",
+		"PI_CHROME_TARGET",
+		"Windows Chrome",
+		"native Linux",
+		"~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs",
+		"no claim is needed",
+		"Leave the server args empty",
+		"adding `--userDataDir` would share one profile",
 	]) {
 		assert.ok(text.includes(phrase), `browser-sessions SKILL.md is missing: ${phrase}`);
 	}
+	for (const stale of [
+		"mcp__chrome_devtools_2",
+		"mcp__chrome_devtools_3",
+		"Claims a free",
+		"Claim an instance",
+		"pi-1",
+		"one instance per session",
+		"Claim the first free",
+		"busy profile",
+	]) {
+		assert.ok(!text.includes(stale), `browser-sessions SKILL.md still has: ${stale}`);
+	}
+
+	const uiux = flat(read("pi/agents/uiux-reviewer.md"));
+	for (const phrase of ["isolated browser", "Windows Chrome", "native Linux Chrome", "PI_CHROME_TARGET"]) {
+		assert.ok(uiux.includes(phrase), `uiux-reviewer.md is missing: ${phrase}`);
+	}
+	assert.ok(!uiux.includes("claim a free instance"), "uiux-reviewer.md still claims a free instance");
 });
 
 test("parallel playbooks run feature streams with a counted cap and per-tree review", () => {

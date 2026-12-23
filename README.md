@@ -20,7 +20,7 @@ The rig is a set of small parts that one agent session reads in order. The contr
 
 ```text
 rig source (one clone, beside the pi home)
-  pi/                   contract, agents, skills, prompts, settings/subagents subsets, permission policy, launcher
+  pi/                   contract, agents, skills, prompts, settings/subagents/adapter subsets, permission policy, launcher
   .rig/playbooks/       procedures
   backlog/              task plans and outcomes
   observations/         lessons and review queue
@@ -130,9 +130,9 @@ pi's home is `~/.pi/agent`. `AGENT_PI_HOME` overrides the home the manager rende
 
 ### What sync renders
 
-`sync` renders the contract, `HARNESS.md`, agents, prompts, skills, the tracked permission policy, and launcher, and merges the tracked settings and subagents subsets. It removes rendered copies of sources that disappeared, prunes orphan entries from the renderer-owned agent, prompt, and skill trees, and refuses source symlinks, symlinked owned home trees, or symlinked mapped parents before writing. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No tracked source file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings merge, drift coverage, missing-source and symlink rules, and troubleshooting.
+`sync` renders the contract, `HARNESS.md`, agents, prompts, skills, the tracked permission policy, and launcher, and merges the tracked settings, subagents, and adapter subsets. Host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual. It removes rendered copies of sources that disappeared, prunes orphan entries from the renderer-owned agent, prompt, and skill trees, and refuses source symlinks, symlinked owned home trees, or symlinked mapped parents before writing. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No tracked source file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings and adapter merge, drift coverage, missing-source and symlink rules, and troubleshooting.
 
-Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `bin/pi`, `pi-permissions.jsonc`) or a key the tracked settings or subagents subset owns; edit `pi/` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
+Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `bin/pi`, `pi-permissions.jsonc`, `mcp-adapter.json`) or a key the tracked settings, subagents, or mcp-adapter subset owns; edit `pi/` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
 
 ### Commands
 
@@ -158,7 +158,7 @@ The package is private and clone-first: install nothing from npm or the pi packa
 
 The extension lives in `extensions/pi-state/`. `pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-state/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. The extension finds the clone through `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`.
 
-`sync` also renders `~/.pi/agent/bin/pi` from `pi/bin/pi`, merges `pi/subagents.json`, and renders the permission policy from `pi/pi-permissions.jsonc`. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, the policy denies the four built-ins `defaultTools` excludes, subagent descriptions use compact mode with workflows off and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints request counts from a throwaway home rendered only from tracked files; host-local MCP servers are outside that number.
+`sync` also renders `~/.pi/agent/bin/pi` from `pi/bin/pi`, merges `pi/subagents.json` and `pi/mcp-adapter.json`, and renders the permission policy from `pi/pi-permissions.jsonc`; host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, the policy denies the four built-ins `defaultTools` excludes, subagent descriptions use compact mode with workflows off and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints request counts from a throwaway home rendered only from tracked files; host-local MCP servers are outside that number.
 
 ### Early compaction
 
@@ -231,6 +231,7 @@ pi/                  the rig source mirrored to ~/.pi/agent
   HARNESS.md         pending harness work and settled decisions, rendered beside the contract
   settings.json      tracked settings subset, merged into ~/.pi/agent/settings.json
   subagents.json     tracked subagents subset, merged into ~/.pi/agent/subagents.json
+  mcp-adapter.json   tracked adapter subset, merged into ~/.pi/agent/mcp-adapter.json
   pi-permissions.jsonc tracked permission policy, rendered to ~/.pi/agent/pi-permissions.jsonc
   bin/pi             launcher, rendered to ~/.pi/agent/bin/pi with mode 0755
 .rig/playbooks/      the playbooks the contract reads
@@ -254,7 +255,7 @@ The repository is `agent-state` (MIT). `package.json` is private and carries no 
 
 ## Secrets
 
-Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `pi/settings.json`, `pi/subagents.json`, `pi/pi-permissions.jsonc`, and `pi/bin/pi` free of credentials and track a template such as `.env.example` with no real values.
+Host-local credentials stay out of the tree. `docs/security.md` owns the host-only paths, the literal-secret checks, and the snapshot refusals; keep the tracked `pi/settings.json`, `pi/subagents.json`, `pi/mcp-adapter.json`, `pi/pi-permissions.jsonc`, and `pi/bin/pi` free of credentials and track a template such as `.env.example` with no real values.
 
 ## Who this repository is for
 

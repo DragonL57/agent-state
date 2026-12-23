@@ -69,7 +69,7 @@ Read `references/code-audit.md` for what to search in source. When the change is
 
 ## Measure in a browser
 
-`browser-sessions` resolves the same way: `skills/browser-sessions/` in the harness home, and `.agents/skills/browser-sessions/` in a project. Read its `SKILL.md` for the claim rule before the first browser call, then claim a free instance.
+Every Pi session gets its own isolated browser and no claim is needed. On WSL it opens Windows Chrome and on native Linux it opens native Linux Chrome. `PI_CHROME_TARGET=windows` or `PI_CHROME_TARGET=linux` overrides the detected side for one session. `browser-sessions` resolves the same way: `skills/browser-sessions/` in the harness home, and `.agents/skills/browser-sessions/` in a project. Read its `SKILL.md` for the proxy call before the first browser call.
 
 - `evaluate_script` for computed styles, geometry, and contrast ratios. Report the number you measured.
 - `take_snapshot` for the accessibility tree: roles, names, and the order a screen reader meets them.

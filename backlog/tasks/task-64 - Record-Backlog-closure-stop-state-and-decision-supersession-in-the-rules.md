@@ -1,5 +1,5 @@
 ---
-id: TASK-62
+id: TASK-64
 title: Record Backlog closure, stop state, and decision supersession in the rules
 status: Done
 assignee:
@@ -31,7 +31,7 @@ An audit of the rig's rules found four record-lifecycle gaps: the workflow never
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-# TASK-62 plan: record task closure, stop state, decision supersession, and the loop trail path
+# TASK-64 plan: record task closure, stop state, decision supersession, and the loop trail path
 
 ## Context and interpretation
 
@@ -55,8 +55,8 @@ Plan-review round 2 verdict: clean with one minor, applied here. Plan-review rou
 - `.rig/playbooks/docs.md`: one paragraph after the decision-creation paragraph.
 - `.rig/playbooks/loop.md` and `.gitignore`: the trail path.
 - `tests/rig-records.test.mjs`: new regression test.
-- `CHANGELOG.md`: Unreleased entry for TASK-62.
-- `backlog/decisions/decision-11 - Record-task-closure-stop-state-decision-supersession-and-the-loop-trail-path.md`: fill the created record and add the `## Alternatives` heading.
+- `CHANGELOG.md`: Unreleased entry for TASK-64.
+- `backlog/decisions/decision-12 - Record-task-closure-stop-state-decision-supersession-and-the-loop-trail-path.md`: fill the created record and add the `## Alternatives` heading.
 
 ## Unit steps
 
@@ -113,8 +113,8 @@ Check: `node --test --test-name-pattern "loop trail" tests/rig-records.test.mjs`
 
 ### N — changelog and decision record
 
-- `CHANGELOG.md` under `## [Unreleased]`, before the TASK-61 heading: a `### TASK-62 ...` heading with one bullet per changed file group (workflow, docs, loop and .gitignore, test and decision record).
-- In `decision-11`: add the `## Alternatives` heading after `## Consequences`, then fill Context (TASK-62, the four gaps, decision-3's partial supersession note), Decision (the four rules, each one line), Consequences (tests pin them; Backlog guides keep the detailed procedure), and Alternatives (keep only upstream Backlog guidance; rewrite accepted decisions in place; keep the trail under decisions/; add a receiver read-back rule now).
+- `CHANGELOG.md` under `## [Unreleased]`, before the TASK-61 heading: a `### TASK-64 ...` heading with one bullet per changed file group (workflow, docs, loop and .gitignore, test and decision record).
+- In `decision-12`: add the `## Alternatives` heading after `## Consequences`, then fill Context (TASK-64, the four gaps, decision-3's partial supersession note), Decision (the four rules, each one line), Consequences (tests pin them; Backlog guides keep the detailed procedure), and Alternatives (keep only upstream Backlog guidance; rewrite accepted decisions in place; keep the trail under decisions/; add a receiver read-back rule now).
 
 Check: `npm run check`.
 
@@ -125,7 +125,7 @@ T | files=tests/rig-records.test.mjs | waits=none | check=node --test tests/rig-
 W | files=.rig/playbooks/workflow.md | waits=T | check=node --test --test-name-pattern "workflow" tests/rig-records.test.mjs | isolation=shared | turns=40
 D | files=.rig/playbooks/docs.md | waits=T | check=node --test --test-name-pattern "docs.md" tests/rig-records.test.mjs | isolation=shared | turns=40
 L | files=.rig/playbooks/loop.md,.gitignore | waits=T | check=node --test --test-name-pattern "loop trail" tests/rig-records.test.mjs | isolation=shared | turns=40
-N | files=CHANGELOG.md,backlog/decisions/decision-11 - Record-task-closure-stop-state-decision-supersession-and-the-loop-trail-path.md | waits=W,D,L | check=npm run check | isolation=shared | turns=40
+N | files=CHANGELOG.md,backlog/decisions/decision-12 - Record-task-closure-stop-state-decision-supersession-and-the-loop-trail-path.md | waits=W,D,L | check=npm run check | isolation=shared | turns=40
 ```
 
 Fan-out: T first; W, D, L after T in one message; N after W, D, L in one message.
@@ -136,11 +136,11 @@ Done when: `npm run check`
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Launch baseline: HEAD c3fb948; pre-launch untracked files are TASK-62 task file, decision-11 record, and tests/rig-records.test.mjs. Plan review round 1 (spec-reviewer): changes needed, 1 must-fix (W/D/L checks each ran npm test over all four failing tests) and 4 minors (step 8 clauses; no-backlog scope; docs.md sentence scope; decision-11 Alternatives heading), all fixed in the plan. Round 2: clean with 1 minor (step 9 done clause placed before the commit clause and pinned by test 1), applied. Budget 12 turns each round, used 8 and 10. Dispatched units W, D, L in one message after the orchestrator wrote tests/rig-records.test.mjs (4 failing invariants, exit 1).
+Launch baseline: HEAD c3fb948; pre-launch untracked files are TASK-64 task file, decision-12 record, and tests/rig-records.test.mjs. Plan review round 1 (spec-reviewer): changes needed, 1 must-fix (W/D/L checks each ran npm test over all four failing tests) and 4 minors (step 8 clauses; no-backlog scope; docs.md sentence scope; decision-12 Alternatives heading), all fixed in the plan. Round 2: clean with 1 minor (step 9 done clause placed before the commit clause and pinned by test 1), applied. Budget 12 turns each round, used 8 and 10. Dispatched units W, D, L in one message after the orchestrator wrote tests/rig-records.test.mjs (4 failing invariants, exit 1).
 
-Review round 1 (one message, 4 reviewers, budget 20 turns each): spec-reviewer clean (19/20 turns, 6.1 min, no findings); taste-reviewer clean with 4 minor findings (9/20 turns, 4.6 min: @your-name placeholder, missing with in docs.md, unclear deferral reason, duplicate test fact in decision-11); docs-reviewer clean (20/20 turns, 3.0 min, no findings); test-reviewer clean with 4 minor findings (5/20 turns, 3.8 min: endsWith brittleness, commit-sentence anchor, narrow .gitignore check, missing scope-prefix assertions). No must-fix, no user decisions. All 8 minors accepted and fixed by one implementer (40/40 turns): @thelong handle in workflow/docs/CHANGELOG/decision/tests, with preposition, decision-11 wording and removed duplicate Decision bullet, stronger test assertions. No correction check required (no must-fix); verified after fixes with npm run check and check-plan. Timed-out commands: none.
+Review round 1 (one message, 4 reviewers, budget 20 turns each): spec-reviewer clean (19/20 turns, 6.1 min, no findings); taste-reviewer clean with 4 minor findings (9/20 turns, 4.6 min: @your-name placeholder, missing with in docs.md, unclear deferral reason, duplicate test fact in decision-12); docs-reviewer clean (20/20 turns, 3.0 min, no findings); test-reviewer clean with 4 minor findings (5/20 turns, 3.8 min: endsWith brittleness, commit-sentence anchor, narrow .gitignore check, missing scope-prefix assertions). No must-fix, no user decisions. All 8 minors accepted and fixed by one implementer (40/40 turns): @thelong handle in workflow/docs/CHANGELOG/decision/tests, with preposition, decision-12 wording and removed duplicate Decision bullet, stronger test assertions. No correction check required (no must-fix); verified after fixes with npm run check and check-plan. Timed-out commands: none.
 
-Verification: npm run check exit 0 (393 tests pass, 0 fail, 0 skipped; tsc --noEmit clean; observations 0 files, 0 problems); node --test tests/rig-records.test.mjs exit 0 (4 pass, 0 fail); python3 -I tools/riglog.py check-plan TASK-62 exit 0; git diff --check clean. Done when: npm run check met. Checks did not cover: live review of a future session following the new workflow sentences (no runtime session exercised them); README workflow rows remain true because wording of steps 1/3/8/9 kept the same headings and added commands only.
+Verification: npm run check exit 0 (393 tests pass, 0 fail, 0 skipped; tsc --noEmit clean; observations 0 files, 0 problems); node --test tests/rig-records.test.mjs exit 0 (4 pass, 0 fail); python3 -I tools/riglog.py check-plan TASK-64 exit 0; git diff --check clean. Done when: npm run check met. Checks did not cover: live review of a future session following the new workflow sentences (no runtime session exercised them); README workflow rows remain true because wording of steps 1/3/8/9 kept the same headings and added commands only.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

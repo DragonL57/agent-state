@@ -2,12 +2,18 @@
 
 ## [Unreleased]
 
-### TASK-62 Record Backlog closure, stop state, and decision supersession in the rules
+### TASK-62 Track the mcp-adapter override in the pi source tree
+
+- `pi/mcp-adapter.json` tracks the portable `mcpServers.chrome-devtools.lifecycle` override set to `lazy-keep-alive`; `tools/state.py sync` merges it into `~/.pi/agent/mcp-adapter.json` field by field, preserving host top-level keys, other `mcpServers` entries, and other fields on `chrome-devtools`. Merged server entries are copied, not mutated; a missing tracked source is skipped, a missing home file starts from `{}`, and a present home file without `mcpServers` starts `mcpServers` from `{}`.
+- `check` reports `mcp-adapter.json` as stale when a tracked field is missing or changed, and `sync` repairs it, including unlinking a symlinked home file and writing a merged regular file without touching the link target. Malformed or mis-shaped JSON on either side exits 1 with one error line naming the file and `mcpServers` or the server entry, with no home file written; `{{AGENT_STATE}}` resolves in the tracked source. Host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual.
+- `tests/state.test.mjs` and `tests/measure-surface.test.mjs` cover merge preservation, drift repair, missing source, refusal atomicity, symlink repair, and the tracked source; `docs/rendering.md`, `docs/design.md`, `docs/security.md`, `README.md`, `pi/skills/agent-state/SKILL.md`, `tests/rig-routing.test.mjs`, `backlog/decisions/decision-11`, and `CHANGELOG.md` describe the tracked adapter subset and the host-local `mcp.json` boundary.
+
+### TASK-64 Record Backlog closure, stop state, and decision supersession in the rules
 
 - `.rig/playbooks/workflow.md` step 1 starts and assigns the Backlog task with `backlog task edit <id> -s "In Progress" -a @thelong`, step 3 records the stop obstacle, options, and next action in the task notes with `--append-notes` before `mark stop`, step 8 checks each met criterion with `--check-ac <n>`, appends the verification evidence with `--append-notes`, and writes the final summary with `--final-summary`, and step 9 marks the task done with `backlog task edit <id> -s "Done"` before the local commit; each new Backlog command is scoped to repositories with `backlog/`.
 - `.rig/playbooks/docs.md` records the task code in a decision's Context, requires a new decision naming the one it supersedes and the old record marked `superseded` with `backlog decision edit <id> -s superseded`, and forbids rewriting the Decision section of a recorded decision.
 - `.rig/playbooks/loop.md` and `.gitignore` move the loop trail to `{{AGENT_STATE}}/loops/<slug>.tsv` and ignore `/loops/`, leaving `backlog/decisions/` as the only `decisions` home.
-- `tests/rig-records.test.mjs` pins the four rules; `backlog/decisions/decision-11` records the change.
+- `tests/rig-records.test.mjs` pins the four rules; `backlog/decisions/decision-12` records the change.
 
 ### TASK-61 Background precompute for pi-compact-at
 
@@ -15,6 +21,13 @@
 - The read-only config adapter is pinned to `@lll9p/pi-better-compaction@0.7.4` parsing and skips Anthropic `anthropic-messages` and listed Responses APIs that better-compaction handles natively; `/compact-at status` adds a `precompute:` line for `off`, `idle`, `preparing`, `held`, and `failed` states, with a two-attempt per-cycle cap and a pause message naming the next compaction, model change, or new session as the reset point; errors are sanitized and secrets redacted. Held summaries and failure counts live only in memory, and unused background summaries are still billed.
 - `@earendil-works/pi-coding-agent` is pinned to `1.11.0` in `package.json` and the lockfile to match the runtime and boundary-draft API. `npm audit --json` reports one moderate transitive `semver` ReDoS advisory (GHSA-rfgr-cjwv-66j6) counted as 2 moderate vulnerabilities (`semver` and the direct `@earendil-works/pi-coding-agent` via `semver`), with `fixAvailable` only downgrading to `0.79.3`, not applied, and the package has no `install`, `preinstall`, or `postinstall` scripts; the dev-only local risk is accepted for the pin. `README.md` documents background precompute, the `precompute:` status line states, and unused-summary billing; `docs/design.md` records the boundary-draft apply, two-attempt cap, config adapter and native-provider skip, fallback, missed pre-turn and first-response paths, no persistence, and event difference. `backlog/decisions/decision-10` records the mechanism, why a held `session_before_compact` result fails against better-compaction's earlier synchronous handler on this host, the version pin, costs, and rejected options. Live latency is unverified; deterministic tests prove zero summarizer calls at the boundary hook.
 - Tests in `tests/compaction-plan.test.mjs`, `tests/precompute-summary.test.mjs`, `tests/precompute.test.mjs`, and `tests/compact-at.test.mjs` cover the planning mirror, config and availability, controller state and status lines, boundary-draft apply and fallback, resets, notification, and the fake harness wiring.
+
+### TASK-63 Give each Pi session an isolated chrome-devtools browser with host-detected target
+
+- `pi/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` adds a Node ESM launcher that starts `chrome-devtools-mcp` with `--headless=false`, `--isolated`, and `--executablePath=<chrome path>` and never `--userDataDir`, so each Pi session opens one isolated Chrome; it selects Windows Chrome under WSL and native Linux Chrome otherwise, converts `/mnt/<drive>/...` paths for the Windows node, and lets `PI_CHROME_TARGET=windows` or `PI_CHROME_TARGET=linux` override one session.
+- Host-local `~/.pi/agent/mcp.json` points `chrome-devtools` at `~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` with no `args`; it stays unstaged and host-local, and its entry is applied manually. The adapter-only `lifecycle` override is tracked in `pi/mcp-adapter.json` (TASK-62) set to `lazy-keep-alive`, which `sync` merges into `~/.pi/agent/mcp-adapter.json`.
+- `pi/skills/browser-sessions/SKILL.md` and `pi/agents/uiux-reviewer.md` replace the instance claim procedure with one isolated browser per session, the launcher path, target routing, and `PI_CHROME_TARGET`; `tests/rig-token-surface.test.mjs` pins the new text and absences, and `tests/chrome-devtools-mcp.test.mjs` covers target selection, path conversion, discovery order, isolation args, and missing-tool errors.
+- `backlog/decisions/decision-11` records the isolation and host-detected target choice and its alternatives and consequences.
 
 ### TASK-60 View the rig as a graph with Mermaid and enforce the graph workflow
 

@@ -1,5 +1,5 @@
 ---
-id: decision-11
+id: decision-12
 title: >-
   Record task closure, stop state, decision supersession, and the loop trail
   path
@@ -8,7 +8,7 @@ status: accepted
 ---
 ## Context
 
-TASK-62 addresses four record-lifecycle gaps found in an audit of the rig's rules. The workflow never closed the Backlog task: step 1 recorded a plan and acceptance criteria without starting or assigning the task, and steps 8 and 9 left the criteria unchecked and the task open. A run stopped at a stop condition recorded only a ledger mark, leaving the obstacle and the next action in chat. Accepted decisions had no supersession rule, and decision-3 carries an edited "Superseded in part by decision-7" note instead of a supersession record. The loop trail sat in `{{AGENT_STATE}}/decisions/<slug>.tsv` beside the tracked `backlog/decisions/`. Two other audit items, a receiver read-back rule and the missing mutation-statistic citation, were left out of scope.
+TASK-64 addresses four record-lifecycle gaps found in an audit of the rig's rules. The workflow never closed the Backlog task: step 1 recorded a plan and acceptance criteria without starting or assigning the task, and steps 8 and 9 left the criteria unchecked and the task open. A run stopped at a stop condition recorded only a ledger mark, leaving the obstacle and the next action in chat. Accepted decisions had no supersession rule, and decision-3 carries an edited "Superseded in part by decision-7" note instead of a supersession record. The loop trail sat in `{{AGENT_STATE}}/decisions/<slug>.tsv` beside the tracked `backlog/decisions/`. Two other audit items, a receiver read-back rule and the missing mutation-statistic citation, were left out of scope.
 
 ## Decision
 
@@ -21,7 +21,7 @@ TASK-62 addresses four record-lifecycle gaps found in an audit of the rig's rule
 - `tests/rig-records.test.mjs` pins the workflow closure commands, the stop note before `mark stop`, the supersession sentences, and the loop trail path and ignore line.
 - Backlog's own guides keep the detailed procedure; the workflow names only the commands and the moment.
 - A repository without `backlog/` keeps the `mark stop`/`mark proceed` path without the Backlog CLI calls.
-- `backlog/decisions/decision-11` records this choice and `CHANGELOG.md` carries the `TASK-62` entry.
+- `backlog/decisions/decision-12` records this choice and `CHANGELOG.md` carries the `TASK-64` entry.
 
 ## Alternatives
 
