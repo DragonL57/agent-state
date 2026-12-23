@@ -1,6 +1,6 @@
 ---
 updated_date: '2026-12-23T14:17:49Z'
-id: decision-10
+id: decision-11
 title: One isolated chrome-devtools browser per Pi session with host-detected target
 date: '2026-12-23T13:10:52Z'
 status: accepted
@@ -8,7 +8,7 @@ status: accepted
 ## Context
 
 <!-- SECTION:CONTEXT:BEGIN -->
-Two Pi sessions that use the `chrome-devtools` MCP collided on one fixed Chrome profile because the host-local `~/.pi/agent/mcp.json` passed `--userDataDir=C:\Users\vmthe\AppData\Local\chrome-devtools-mcp\profile`. The second server failed with "The browser is already running ... Use --isolated to run multiple browser instances." The same host-local config hard-coded Windows node and Chrome paths, so a Pi session under WSL could open only Windows Chrome and a native Linux session could not use its own Chrome. TASK-61 replaces the fixed profile with a launcher that gives each Pi session one isolated browser and detects the host target.
+Two Pi sessions that use the `chrome-devtools` MCP collided on one fixed Chrome profile because the host-local `~/.pi/agent/mcp.json` passed `--userDataDir=C:\Users\vmthe\AppData\Local\chrome-devtools-mcp\profile`. The second server failed with "The browser is already running ... Use --isolated to run multiple browser instances." The same host-local config hard-coded Windows node and Chrome paths, so a Pi session under WSL could open only Windows Chrome and a native Linux session could not use its own Chrome. TASK-63 replaces the fixed profile with a launcher that gives each Pi session one isolated browser and detects the host target.
 <!-- SECTION:CONTEXT:END -->
 
 ## Decision
@@ -29,7 +29,7 @@ Two Pi sessions that use the `chrome-devtools` MCP collided on one fixed Chrome 
 - `PI_CHROME_TARGET` overrides the detected target for one Pi session; a WSL session can request native Linux Chrome, and a native Linux session can request Windows Chrome when `/mnt/c` is available.
 - Windows-native Pi, macOS, persistent profile reuse across sessions or restarts, a login or profile option, headless selection, Chrome channel selection, and automatic package installation are out of scope.
 - `tests/chrome-devtools-mcp.test.mjs` covers target selection, path conversion, discovery order, isolation args, direct execution, and missing-tool errors; `tests/rig-token-surface.test.mjs` pins the skill and reviewer text.
-- `decision-10` records this choice and `CHANGELOG.md` carries the `TASK-61` entry.
+- `decision-11` records this choice and `CHANGELOG.md` carries the `TASK-63` entry.
 <!-- SECTION:CONSEQUENCES:END -->
 
 ## Alternatives
