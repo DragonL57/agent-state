@@ -8,6 +8,7 @@ Commands:
     report     report session and ledger speed metrics
     brief      print a one-line speed summary
     graph      print the task graph as Mermaid or JSON
+    next       print the next workflow node from task marks
     check      validate every ledger line
 
 The ledger is host-local at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger,
@@ -59,6 +60,41 @@ GRAPH_CLOSE = re.compile(r"^\s*```\s*$")
 FANOUT_LINE = re.compile(r"^\s*Fan-out:\s*(.*)$")
 FANOUT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]*(?![A-Za-z0-9])")
 SINGLE_UNIT_FANOUT = re.compile(r"^one unit,\s*because\s+\S")
+PLAN_HEADING = re.compile(r"^##\s+Implementation Plan\s*$")
+PLAN_SECTION_END = re.compile(r"^##\s")
+PLAN_BEGIN = "<!-- SECTION:PLAN:BEGIN -->"
+PLAN_END = "<!-- SECTION:PLAN:END -->"
+DONE_WHEN_LINE = re.compile(r"^\s*Done when:\s*(.*)$")
+PLACEHOLDER_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_])(TBD|TODO|FIXME)(?![A-Za-z0-9_])"
+    r"|(?<![A-Za-z0-9_?])\?\?\?(?![A-Za-z0-9_?])"
+)
+WORKFLOW_NODES = {
+    "plan": (1, "Write the plan"),
+    "plan-review": (2, "Review the plan"),
+    "proceed": (3, "Resolve blockers and proceed"),
+    "invariants": (4, "Write the invariants as failing tests"),
+    "dispatch": (5, "Hand off to the implementer"),
+    "review": (6, "Review"),
+    "verify": (7, "Verify and stop"),
+    "handoff": (8, "Hand off the session state"),
+    "commit": (9, "Learn and commit once"),
+}
+NEXT_PHASE = {
+    "plan": "plan-review",
+    "plan-review": "proceed",
+    "proceed": "invariants",
+    "invariants": "dispatch",
+    "dispatch": "review",
+    "review": "verify",
+    "verify": "handoff",
+    "handoff": "commit",
+}
+VERIFY_BRANCHES = [
+    "step 1 plan defect",
+    "step 4 invariant defect",
+    "step 5 implementer defect",
+]
 MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
 
 REPORT_COLUMNS = (
@@ -789,8 +825,110 @@ def parse_plan_graph(task_id: str, text: str) -> tuple[list[dict], list[str]]:
     return clean, problems
 
 
+def plan_section(text: str) -> str | None:
+    lines = text.splitlines()
+    begin = None
+    end = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped == PLAN_BEGIN and begin is None:
+            begin = index
+        elif stripped == PLAN_END and begin is not None:
+            end = index
+            break
+    if begin is not None and end is not None:
+        return "\n".join(lines[begin + 1 : end])
+    start = None
+    for index, line in enumerate(lines):
+        if PLAN_HEADING.match(line):
+            start = index
+            break
+    if start is None:
+        return None
+    stop = len(lines)
+    for index in range(start + 1, len(lines)):
+        if PLAN_SECTION_END.match(lines[index]):
+            stop = index
+            break
+    return "\n".join(lines[start + 1 : stop])
+
+
+def unfenced_lines(section: str) -> list[str]:
+    kept: list[str] = []
+    fence_char = ""
+    fence_length = 0
+    for line in section.splitlines():
+        stripped = line.lstrip()
+        if not fence_char:
+            match = re.match(r"^(`{3,}|~{3,})", stripped)
+            if match:
+                fence_char = match.group(1)[0]
+                fence_length = len(match.group(1))
+                continue
+            kept.append(line)
+            continue
+        match = re.match(r"^(`{3,}|~{3,})\s*$", stripped)
+        if match and match.group(1)[0] == fence_char and len(match.group(1)) >= fence_length:
+            fence_char = ""
+            fence_length = 0
+    return kept
+
+
+def strip_plan_code(section: str) -> str:
+    text = "\n".join(unfenced_lines(section))
+    return re.sub(r"`+[^`\n]*`+", "", text)
+
+
+def done_when_problems(task_id: str, section: str) -> list[str]:
+    value = None
+    for line in unfenced_lines(section):
+        match = DONE_WHEN_LINE.match(line)
+        if match:
+            value = match.group(1).strip()
+            break
+    if value is None:
+        return [
+            f"{task_id}: plan is missing a Done when: line; add one under ## Implementation Plan"
+        ]
+    if len(value) >= 2 and value.startswith("`") and value.endswith("`"):
+        inner = value[1:-1]
+        if "`" not in inner:
+            value = inner.strip()
+    if not value:
+        return [
+            f"{task_id}: Done when: is empty; write the command or read-back that proves the task is done"
+        ]
+    if re.fullmatch(r"<[^<>]*>", value):
+        return [
+            f"{task_id}: Done when: value {value!r} is a placeholder; write the real exit command or read-back"
+        ]
+    return []
+
+def placeholder_problems(task_id: str, section: str) -> list[str]:
+    scanned = strip_plan_code(section)
+    seen: set[str] = set()
+    problems: list[str] = []
+    for match in PLACEHOLDER_TOKEN.finditer(scanned):
+        token = match.group(0)
+        if token in seen:
+            continue
+        seen.add(token)
+        problems.append(
+            f'{task_id}: plan section contains placeholder token "{token}"; replace it with the real value or quote it in backticks'
+        )
+    return problems
+
+
 def evaluate_plan(task_id: str, text: str) -> list[str]:
     _units, problems = parse_plan_graph(task_id, text)
+    section = plan_section(text)
+    if section is None:
+        problems.append(
+            f"{task_id}: missing ## Implementation Plan section; add the plan and its Done when: line"
+        )
+        return problems
+    problems.extend(done_when_problems(task_id, section))
+    problems.extend(placeholder_problems(task_id, section))
     return problems
 
 
@@ -805,6 +943,133 @@ def cmd_check_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def node_payload(task_id: str, phase: str) -> dict:
+    step, title = WORKFLOW_NODES[phase]
+    return {
+        "task": task_id,
+        "state": "next",
+        "step": step,
+        "phase": phase,
+        "title": title,
+        "mark": phase,
+        "failed": False,
+        "branches": [],
+        "reason": "",
+        "note": "",
+        "problems": [],
+    }
+
+
+def branches_phrase(branches: list[str]) -> str:
+    if not branches:
+        return ""
+    if len(branches) == 1:
+        return branches[0]
+    return f"{', '.join(branches[:-1])}, or {branches[-1]}"
+
+
+def stopped_payload(task_id: str, phase: str, reason: str) -> dict:
+    payload = node_payload(task_id, phase)
+    payload["state"] = "stopped"
+    payload["mark"] = None
+    payload["reason"] = reason
+    return payload
+
+
+def sorted_task_marks(records: list[dict], task_id: str) -> list[dict]:
+    return sorted(
+        (record for record in records if record["task"] == task_id),
+        key=lambda record: parse_ts(record["ts"]) or MIN_UTC,
+    )
+
+
+def next_state(task_id: str, marks: list[dict]) -> dict:
+    if not marks:
+        return node_payload(task_id, "plan")
+    last = marks[-1]
+    phase = last["phase"]
+    fail_count = sum(
+        1 for mark in marks if mark["phase"] == phase and mark.get("status") == "fail"
+    )
+    if phase == "stop":
+        note = last.get("note") if isinstance(last.get("note"), str) else ""
+        payload = stopped_payload(task_id, "proceed", "stop condition reached")
+        payload["note"] = note
+        return payload
+    if phase == "plan-review" and last.get("status") == "fail":
+        if fail_count >= 2:
+            return stopped_payload(
+                task_id, "plan-review", "plan-review must-fix cap reached"
+            )
+        return node_payload(task_id, "plan")
+    if phase == "review" and last.get("status") == "fail":
+        if fail_count >= 2:
+            return stopped_payload(task_id, "review", "review must-fix cap reached")
+        return node_payload(task_id, "dispatch")
+    if phase == "verify" and last.get("status") == "fail":
+        payload = node_payload(task_id, "verify")
+        payload["failed"] = True
+        payload["branches"] = list(VERIFY_BRANCHES)
+        return payload
+    if phase == "commit":
+        payload = node_payload(task_id, "commit")
+        payload["state"] = "done"
+        payload["mark"] = None
+        return payload
+    target = NEXT_PHASE.get(phase)
+    if target is None:
+        raise RiglogError(
+            f"task mark phase {phase!r} has no next workflow node; "
+            "run `python3 -I tools/riglog.py check` to inspect the ledger"
+        )
+    return node_payload(task_id, target)
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    repo = Path.cwd()
+    _path, text = load_task(repo, args.task)
+    records = require_ledger()
+    task_marks = sorted_task_marks(records, args.task)
+    payload = next_state(args.task, task_marks)
+    gate_applies = payload["state"] == "next" and payload["step"] in (1, 2)
+    if gate_applies:
+        problems = evaluate_plan(args.task, text)
+        if problems:
+            gate = node_payload(args.task, "plan")
+            gate["state"] = "gate"
+            gate["problems"] = problems
+            if args.json:
+                print(json.dumps(gate, allow_nan=False))
+            else:
+                print(
+                    f"{args.task}: plan gate fails; fix the plan and rerun check-plan {args.task}"
+                )
+                for problem in problems:
+                    print(problem, file=sys.stderr)
+            return 1
+    if args.json:
+        print(json.dumps(payload, allow_nan=False))
+        return 0
+    if payload["state"] == "next":
+        script = Path(__file__).resolve()
+        line = (
+            f"{args.task}: next step {payload['step']} {payload['title']}; "
+            f"record: python3 -I {script} mark {payload['mark']} --task {args.task}"
+        )
+        if payload["failed"] and payload["branches"]:
+            line += (
+                f"; verify failed: fix the owning node ({branches_phrase(payload['branches'])})"
+            )
+        print(line)
+        return 0
+    if payload["state"] == "done":
+        print(f"{args.task}: done at step 9 (commit marked).")
+        return 0
+    line = f"{args.task}: stopped; {payload['reason']}"
+    if payload["note"]:
+        line += f"; note: {payload['note']}"
+    print(line)
+    return 0
 def resolve_sessions(args: argparse.Namespace) -> tuple[Path, bool]:
     if args.sessions:
         directory = Path(args.sessions)
@@ -1194,10 +1459,7 @@ def cmd_graph(args: argparse.Namespace) -> int:
         raise RiglogError(
             f"invalid plan graph: {problems[0]}; run check-plan {args.task} for details"
         )
-    task_marks = sorted(
-        (record for record in records if record["task"] == args.task),
-        key=lambda record: parse_ts(record["ts"]) or MIN_UTC,
-    )
+    task_marks = sorted_task_marks(records, args.task)
     known = {unit["id"] for unit in units}
     edges = [
         {"from": wait, "to": unit["id"]}
@@ -1270,6 +1532,12 @@ def main(argv: list[str]) -> int:
     graph.add_argument("--task", required=True)
     graph.add_argument("--json", action="store_true")
 
+    next_cmd = commands.add_parser(
+        "next", help="print the next workflow node from task marks"
+    )
+    next_cmd.add_argument("--task", required=True)
+    next_cmd.add_argument("--json", action="store_true")
+
     commands.add_parser("check", help="validate every ledger line")
 
     args = parser.parse_args(argv)
@@ -1284,6 +1552,8 @@ def main(argv: list[str]) -> int:
             return cmd_brief(args)
         if args.command == "graph":
             return cmd_graph(args)
+        if args.command == "next":
+            return cmd_next(args)
         return cmd_check(args)
     except (RiglogError, OSError, UnicodeDecodeError, ValueError, OverflowError) as error:
         print(f"riglog: {error}", file=sys.stderr)

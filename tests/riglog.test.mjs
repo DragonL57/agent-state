@@ -25,6 +25,11 @@ function taskText({
 	block = DEFAULT_BLOCK,
 	fanout = DEFAULT_FANOUT,
 	closeFence = true,
+	doneWhen = "Done when: node --test tests/a.test.mjs",
+	markers = false,
+	planSection = true,
+	planExtra = [],
+	unitExtra = [],
 } = {}) {
 	const lines = [
 		"---",
@@ -36,22 +41,39 @@ function taskText({
 		"## Description",
 		"Fixture task.",
 		"",
-		"## Implementation Plan",
-		"",
 	];
-	if (heading) {
-		lines.push("### Graph");
-	}
-	if (block !== null) {
-		lines.push("```rig-graph", block);
-		if (closeFence) {
-			lines.push("```");
+	if (planSection) {
+		lines.push("## Implementation Plan", "");
+		if (markers) {
+			lines.push("<!-- SECTION:PLAN:BEGIN -->", "");
+		}
+		if (doneWhen !== null) {
+			lines.push(doneWhen, "");
+		}
+		for (const extra of planExtra) {
+			lines.push(extra);
+		}
+		if (heading) {
+			lines.push("### Graph");
+		}
+		if (block !== null) {
+			lines.push("```rig-graph", block);
+			if (closeFence) {
+				lines.push("```");
+			}
+		}
+		if (fanout !== null) {
+			lines.push(fanout);
+		}
+		if (markers) {
+			lines.push("", "<!-- SECTION:PLAN:END -->");
 		}
 	}
-	if (fanout !== null) {
-		lines.push(fanout);
+	lines.push("", "## Unit A");
+	for (const extra of unitExtra) {
+		lines.push(extra);
 	}
-	lines.push("", "## Unit A", "1. Do it.");
+	lines.push("1. Do it.");
 	return `${lines.join("\n")}\n`;
 }
 
@@ -212,6 +234,10 @@ function sampleLedger() {
 	];
 }
 
+
+function markRecord(phase, ts, extra = {}) {
+	return { schema: 1, event: "mark", ts, phase, task: "TASK-60", ...extra };
+}
 function setup() {
 	const root = mkdtempSync(join(tmpdir(), "riglog-"));
 	const ledgerDir = join(root, "state", "ledger");
@@ -413,6 +439,131 @@ test("check-plan accepts the fixture graph", (t) => {
 	const env = setup();
 	t.after(() => rmSync(env.root, { recursive: true, force: true }));
 	const result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+});
+
+test("check-plan requires an Implementation Plan, a Done when value, and no placeholders", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const cases = [
+		{
+			name: "missing plan",
+			options: { planSection: false },
+			expect: [/missing ## Implementation Plan/, /TASK-60/],
+		},
+		{
+			name: "missing Done when",
+			options: { doneWhen: null },
+			expect: [/missing a Done when: line/, /TASK-60/],
+		},
+		{
+			name: "empty Done when",
+			options: { doneWhen: "Done when:   " },
+			expect: [/Done when: is empty/, /TASK-60/],
+		},
+		{
+			name: "angle placeholder",
+			options: { doneWhen: "Done when: <command>" },
+			expect: [/Done when:.*placeholder/, /TASK-60/],
+		},
+	];
+	for (const token of ["TBD", "TODO", "FIXME", "???"]) {
+		const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		cases.push({
+			name: `placeholder ${token}`,
+			options: { planExtra: [`Owner is ${token}.`] },
+			expect: [new RegExp(`placeholder token "${escaped}"`), /TASK-60/],
+		});
+	}
+	for (const entry of cases) {
+		writeTask(env.root, entry.options);
+		const result = run(env, ["check-plan", "TASK-60"]);
+		assert.equal(result.status, 1, `${entry.name}: ${result.stderr}`);
+		for (const pattern of entry.expect) {
+			assert.match(result.stderr, pattern, `${entry.name}: ${result.stderr}`);
+		}
+		assert.doesNotMatch(result.stderr, /Traceback/, entry.name);
+	}
+});
+
+test("check-plan accepts backticked Done when, marked sections, and quoted placeholders", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	writeTask(env.root, {
+		doneWhen: "Done when: `node --test tests/a.test.mjs`",
+		markers: true,
+		planExtra: ["## Context", "Nested heading under the markers.", ""],
+	});
+	let result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+
+	writeTask(env.root, {
+		planExtra: [
+			"Plan may quote `TBD`, `TODO`, `FIXME`, and `???` in code.",
+			"",
+			"```text",
+			"TBD TODO FIXME ???",
+			"```",
+			"",
+		],
+	});
+	result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	writeTask(env.root, {
+		planExtra: ["Prose with TODOs, myTODO, and what??? is allowed.", ""],
+	});
+	result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+	writeTask(env.root, {
+		markers: true,
+		planExtra: ["## Context", "Nested heading under the markers.", "", "Owner is TBD."],
+	});
+	result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /placeholder token "TBD"/);
+});
+
+test("check-plan bounds the unmarked plan section and ignores fenced Done when examples", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	writeTask(env.root, {
+		unitExtra: ["Placeholder TBD sits after the plan section."],
+	});
+	let result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+
+	writeTask(env.root, {
+		doneWhen: null,
+		planExtra: [
+			"```text",
+			"Done when: <example>",
+			"```",
+			"",
+			"Done when:   ",
+		],
+	});
+	result = run(env, ["check-plan", "TASK-60"]);
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /Done when: is empty/);
+	assert.doesNotMatch(result.stderr, /Traceback/);
+
+	writeTask(env.root, {
+		doneWhen: null,
+		planExtra: [
+			"```text",
+			"Done when: <example>",
+			"```",
+			"",
+			"Done when: node --test tests/a.test.mjs",
+		],
+	});
+	result = run(env, ["check-plan", "TASK-60"]);
 	assert.equal(result.status, 0, result.stderr);
 	assert.equal(result.stderr, "");
 });
@@ -1174,6 +1325,333 @@ test("mark accepts every phase and rejects invalid input without a traceback", (
 	assert.equal(unknown.status, 2);
 	assert.match(unknown.stderr, /bogus/);
 	assert.doesNotMatch(unknown.stderr, /Traceback/);
+});
+
+test("next derives every workflow node and terminal state from task marks", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const keys = [
+		"branches",
+		"failed",
+		"mark",
+		"note",
+		"phase",
+		"problems",
+		"reason",
+		"state",
+		"step",
+		"task",
+		"title",
+	];
+	const base = {
+		task: "TASK-60",
+		state: "next",
+		step: 1,
+		phase: "plan",
+		title: "Write the plan",
+		mark: "plan",
+		failed: false,
+		branches: [],
+		reason: "",
+		note: "",
+		problems: [],
+	};
+	const readNext = (marks) => {
+		if (marks === null) {
+			rmSync(join(env.ledgerDir, "events.jsonl"), { force: true });
+		} else {
+			writeLedgerRaw(env, marks);
+		}
+		const result = run(env, ["next", "--task", "TASK-60", "--json"]);
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stderr, "");
+		const data = JSON.parse(result.stdout);
+		assert.deepEqual(Object.keys(data).sort(), keys);
+		return data;
+	};
+	const ts = (n) => `2026-12-22T10:00:0${n}Z`;
+	const plan = markRecord("plan", ts(0));
+	const planReview = markRecord("plan-review", ts(1));
+	const proceed = markRecord("proceed", ts(2));
+	const invariants = markRecord("invariants", ts(3));
+	const dispatch = markRecord("dispatch", ts(4));
+	const review = markRecord("review", ts(5));
+	const verify = markRecord("verify", ts(6));
+	const handoff = markRecord("handoff", ts(7));
+	const commit = markRecord("commit", ts(8));
+	const cases = [
+		{ marks: null, expected: base },
+		{
+			marks: [plan],
+			expected: { ...base, step: 2, phase: "plan-review", title: "Review the plan", mark: "plan-review" },
+		},
+		{
+			marks: [plan, planReview],
+			expected: { ...base, step: 3, phase: "proceed", title: "Resolve blockers and proceed", mark: "proceed" },
+		},
+		{ marks: [plan, { ...planReview, status: "fail" }], expected: base },
+		{
+			marks: [plan, { ...planReview, status: "fail", ts: ts(1) }, { ...plan, ts: ts(2) }, { ...planReview, status: "fail", ts: ts(3) }],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 2,
+				phase: "plan-review",
+				title: "Review the plan",
+				mark: null,
+				reason: "plan-review must-fix cap reached",
+			},
+		},
+		{
+			marks: [plan, planReview, proceed],
+			expected: { ...base, step: 4, phase: "invariants", title: "Write the invariants as failing tests", mark: "invariants" },
+		},
+		{
+			marks: [plan, planReview, proceed, invariants],
+			expected: { ...base, step: 5, phase: "dispatch", title: "Hand off to the implementer", mark: "dispatch" },
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch],
+			expected: { ...base, step: 6, phase: "review", title: "Review", mark: "review" },
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch, review],
+			expected: { ...base, step: 7, phase: "verify", title: "Verify and stop", mark: "verify" },
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch, { ...review, status: "fail" }],
+			expected: { ...base, step: 5, phase: "dispatch", title: "Hand off to the implementer", mark: "dispatch" },
+		},
+		{
+			marks: [
+				plan,
+				planReview,
+				proceed,
+				invariants,
+				dispatch,
+				{ ...review, status: "fail", ts: ts(5) },
+				{ ...dispatch, ts: ts(6) },
+				{ ...review, status: "fail", ts: ts(7) },
+			],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 6,
+				phase: "review",
+				title: "Review",
+				mark: null,
+				reason: "review must-fix cap reached",
+			},
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch, review, { ...verify, status: "fail" }],
+			expected: {
+				...base,
+				step: 7,
+				phase: "verify",
+				title: "Verify and stop",
+				mark: "verify",
+				failed: true,
+				branches: [
+					"step 1 plan defect",
+					"step 4 invariant defect",
+					"step 5 implementer defect",
+				],
+			},
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch, review, verify],
+			expected: { ...base, step: 8, phase: "handoff", title: "Hand off the session state", mark: "handoff" },
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch, review, verify, handoff],
+			expected: { ...base, step: 9, phase: "commit", title: "Learn and commit once", mark: "commit" },
+		},
+		{
+			marks: [plan, planReview, proceed, invariants, dispatch, review, verify, handoff, commit],
+			expected: {
+				...base,
+				state: "done",
+				step: 9,
+				phase: "commit",
+				title: "Learn and commit once",
+				mark: null,
+			},
+		},
+		{
+			marks: [{ ...plan, status: "fail" }],
+			expected: { ...base, step: 2, phase: "plan-review", title: "Review the plan", mark: "plan-review" },
+		},
+		{
+			marks: [markRecord("stop", ts(9), { note: "needs user" })],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 3,
+				phase: "proceed",
+				title: "Resolve blockers and proceed",
+				mark: null,
+				reason: "stop condition reached",
+				note: "needs user",
+			},
+		},
+	];
+	for (const entry of cases) {
+		assert.deepEqual(readNext(entry.marks), entry.expected);
+	}
+	const outOfOrder = readNext([
+		{ ...commit, ts: ts(2) },
+		{ ...plan, ts: ts(1) },
+	]);
+	assert.equal(outOfOrder.state, "done");
+});
+
+test("next prints the mark command, gates the plan before review, and skips the gate after review", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	let result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(
+		result.stdout.trim(),
+		/^TASK-60: next step 1 Write the plan; record: python3 -I \S+ mark plan --task TASK-60$/,
+	);
+	assert.equal(result.stderr, "");
+
+	writeLedgerRaw(env, [markRecord("verify", "2026-12-22T10:00:00Z", { status: "fail" })]);
+	result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(
+		result.stdout,
+		/verify failed: fix the owning node \(step 1 plan defect, step 4 invariant defect, or step 5 implementer defect\)/,
+	);
+
+	rmSync(join(env.ledgerDir, "events.jsonl"), { force: true });
+	writeTask(env.root, { doneWhen: null });
+	result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 1);
+	assert.match(
+		result.stdout,
+		/TASK-60: plan gate fails; fix the plan and rerun check-plan TASK-60/,
+	);
+	assert.match(result.stderr, /missing a Done when: line/);
+	assert.doesNotMatch(result.stderr, /Traceback/);
+
+	result = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(result.status, 1);
+	assert.equal(result.stderr, "");
+	const gate = JSON.parse(result.stdout);
+	assert.equal(gate.state, "gate");
+	assert.equal(gate.step, 1);
+	assert.equal(gate.phase, "plan");
+	assert.equal(gate.title, "Write the plan");
+	assert.equal(gate.mark, "plan");
+	assert.equal(Array.isArray(gate.problems), true);
+	assert.ok(gate.problems.some((problem) => problem.includes("Done when")));
+
+	writeLedgerRaw(env, [
+		markRecord("plan", "2026-12-22T10:00:00Z"),
+		markRecord("plan-review", "2026-12-22T10:01:00Z"),
+	]);
+	writeTask(env.root, { doneWhen: null });
+	result = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(result.status, 0, result.stderr);
+	const skipped = JSON.parse(result.stdout);
+	assert.equal(skipped.state, "next");
+	assert.equal(skipped.step, 3);
+	assert.equal(skipped.phase, "proceed");
+
+	let missing = run(env, ["next", "--task", "TASK-99"]);
+	assert.equal(missing.status, 2);
+	assert.match(missing.stderr, /TASK-99/);
+	assert.match(missing.stderr, /backlog\/tasks/);
+	assert.doesNotMatch(missing.stderr, /Traceback/);
+
+	writeLedgerRaw(env, [markRecord("plan", "2026-12-22T10:00:00Z"), "not json"]);
+	missing = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(missing.status, 2);
+	assert.match(missing.stderr, /line 2/);
+	assert.match(missing.stderr, /invalid JSON/);
+	assert.match(missing.stderr, /check/);
+	assert.doesNotMatch(missing.stderr, /Traceback/);
+	assert.equal(missing.stdout, "");
+});
+
+test("next leaves the ledger absent or byte-identical", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+
+	const fresh = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(fresh.status, 0, fresh.stderr);
+	assert.equal(existsSync(events), false);
+
+	writeLedgerRaw(env, [markRecord("plan", "2026-12-22T10:00:00Z")]);
+	const before = readFileSync(events, "utf8");
+	assert.ok(before.length > 0);
+	const existing = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(existing.status, 0, existing.stderr);
+	assert.equal(readFileSync(events, "utf8"), before);
+});
+
+test("next gates step 2 when only the plan mark exists", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, [markRecord("plan", "2026-12-22T10:00:00Z")]);
+	writeTask(env.root, { doneWhen: null });
+
+	const human = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(human.status, 1);
+	assert.equal(
+		human.stdout.trim(),
+		"TASK-60: plan gate fails; fix the plan and rerun check-plan TASK-60",
+	);
+	assert.match(human.stderr, /missing a Done when: line/);
+	assert.doesNotMatch(human.stderr, /Traceback/);
+
+	const json = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(json.status, 1);
+	assert.equal(json.stderr, "");
+	const gate = JSON.parse(json.stdout);
+	assert.equal(gate.state, "gate");
+	assert.equal(gate.step, 1);
+	assert.equal(gate.phase, "plan");
+	assert.equal(gate.title, "Write the plan");
+	assert.equal(gate.mark, "plan");
+	assert.ok(gate.problems.some((problem) => problem.includes("Done when")));
+});
+
+test("next prints done and stopped human lines without duplicating the note", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+
+	writeLedgerRaw(env, [markRecord("commit", "2026-12-22T10:00:00Z")]);
+	let result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+	assert.equal(result.stdout.trim(), "TASK-60: done at step 9 (commit marked).");
+
+	writeLedgerRaw(env, [markRecord("stop", "2026-12-22T10:00:00Z", { note: "needs user" })]);
+	result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+	assert.equal(
+		result.stdout.trim(),
+		"TASK-60: stopped; stop condition reached; note: needs user",
+	);
+	assert.equal(result.stdout.split("needs user").length - 1, 1);
+
+	writeLedgerRaw(env, [markRecord("stop", "2026-12-22T10:00:00Z")]);
+	const json = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(json.status, 0, json.stderr);
+	const data = JSON.parse(json.stdout);
+	assert.equal(data.state, "stopped");
+	assert.equal(data.reason, "stop condition reached");
+	assert.equal(data.note, "");
+	result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stderr, "");
+	assert.equal(result.stdout.trim(), "TASK-60: stopped; stop condition reached");
 });
 
 test("check-plan accepts workspace isolation, multi-ID waits, prose fan-out, and single-unit fan-out", (t) => {

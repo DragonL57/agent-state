@@ -104,7 +104,7 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 		"**Node:** one workflow step or one planned unit.",
 		"**Edge:** the handoff from one node to the next.",
 		"**Gate:** a command or read-back whose output picks the edge.",
-		"**Scheduler:** the orchestrator session that picks the next ready node and records each mark.",
+		"**Scheduler:** the orchestrator session that runs `tools/riglog.py next` to pick the next node from the ledger and records each mark.",
 		"**Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges.",
 		"`.rig/playbooks/workflow.md` owns the binding procedure",
 		"`tools/riglog.py` records one mark per node in the host-local ledger",
@@ -243,7 +243,7 @@ test("README Repository layout row names riglog commands, ledger directory chain
 	const layout = section(read("README.md"), "## Repository layout");
 	const row = layout.split("\n").find((line) => line.startsWith("tools/riglog.py"));
 	assert.ok(row, "the Repository layout block is missing the tools/riglog.py row");
-	for (const command of ["mark", "check-plan", "report", "brief", "graph", "check"]) {
+	for (const command of ["mark", "next", "check-plan", "report", "brief", "graph", "check"]) {
 		assert.ok(hasToken(row, command), `the riglog layout row does not name ${command} as a delimited token`);
 	}
 	assert.match(
@@ -565,4 +565,95 @@ test("the CHANGELOG Unreleased section carries the TASK-60 entry", () => {
 	assert.ok(unreleased.includes("### TASK-60"), "the [Unreleased] section has no ### TASK-60 entry");
 	assert.ok(unreleased.includes("riglog"), "the [Unreleased] section does not name riglog");
 	assert.ok(unreleased.includes("decision-9"), "the [Unreleased] section does not name decision-9");
+});
+
+
+test("workflow.md Resume, run graph, and must-fix steps name riglog.py next and --status fail", () => {
+	const workflow = read(".rig/playbooks/workflow.md");
+	const command = 'python3 -I "$AGENT_STATE_DIR/tools/riglog.py" next --task <TASK-id>';
+	assert.ok(
+		flat(section(workflow, "## Resume")).includes(command),
+		"workflow Resume does not name the next command",
+	);
+	assert.ok(
+		flat(section(workflow, "## The run graph")).includes(
+			`\`${command}\` prints the next node from the task marks and reads only; it writes no ledger line.`,
+		),
+		"workflow run graph does not define the next command",
+	);
+	const step2 = flat(
+		workflow.slice(
+			workflow.indexOf("2. **Review the plan.**"),
+			workflow.indexOf("3. **Resolve blockers and proceed.**"),
+		),
+	);
+	assert.ok(step2.includes("--status fail"), "workflow step 2 does not name --status fail");
+	assert.ok(step2.includes("must-fix"), "workflow step 2 fail rule does not name must-fix");
+	assert.ok(step2.includes("step 1"), "workflow step 2 fail rule does not name step 1");
+	const step6 = flat(
+		workflow.slice(
+			workflow.indexOf("6. **Review**"),
+			workflow.indexOf("7. **Verify and stop.**"),
+		),
+	);
+	assert.ok(step6.includes("--status fail"), "workflow step 6 does not name --status fail");
+	assert.ok(step6.includes("must-fix"), "workflow step 6 fail rule does not name must-fix");
+	assert.ok(step6.includes("step 5"), "workflow step 6 fail rule does not name step 5");
+	const step7 = flat(
+		workflow.slice(
+			workflow.indexOf("7. **Verify and stop.**"),
+			workflow.indexOf("8. **Hand off the session state**"),
+		),
+	);
+	assert.ok(step7.includes("--status fail"), "workflow step 7 does not name --status fail");
+	assert.ok(step7.includes("verify check fails"), "workflow step 7 fail rule does not name a failed verify check");
+	assert.ok(step7.includes("owning node"), "workflow step 7 fail rule does not name the owning node");
+	const readme = read("README.md");
+	const resumeRow = readme.split("\n").find((line) => line.startsWith("| Resume |"));
+	assert.ok(resumeRow, "README workflow table has no Resume row");
+	assert.ok(
+		flat(resumeRow).includes("riglog.py next --task <TASK-id>"),
+		"README Resume row does not name riglog.py next --task <TASK-id>",
+	);
+	assert.ok(
+		!flat(resumeRow).includes(command),
+		"README Resume row restates the full python3 -I riglog.py next command",
+	);
+});
+
+test("decision-13 records the next-node and plan-readiness decision", () => {
+	const decisions = readdirSync(new URL("../backlog/decisions/", import.meta.url));
+	const file = decisions.find((name) => name.startsWith("decision-13"));
+	assert.ok(file, "decision-13 is missing");
+	const text = read(`backlog/decisions/${file}`);
+	const frontmatter = text.match(/^---\n([\s\S]*?)\n---/);
+	assert.ok(frontmatter, "decision-13 has no frontmatter");
+	assert.ok(frontmatter[1].includes("id: decision-13"), "decision-13 frontmatter lost its id");
+	assert.ok(frontmatter[1].includes("status: accepted"), "decision-13 frontmatter lost its accepted status");
+	for (const heading of ["## Context", "## Decision", "## Alternatives", "## Consequences"]) {
+		assert.ok(text.includes(`\n${heading}\n`), `decision-13 is missing ${heading}`);
+	}
+	const context = flat(section(text, "## Context"));
+	assert.ok(context.includes("TASK-65"), "decision-13 Context does not name TASK-65");
+	const decision = flat(section(text, "## Decision"));
+	assert.ok(decision.includes("riglog.py next"), "decision-13 Decision does not name riglog.py next");
+	assert.ok(decision.includes("Done when:"), "decision-13 Decision does not name Done when:");
+	assert.ok(decision.includes("placeholder"), "decision-13 Decision does not name the placeholder rule");
+	const alternatives = flat(section(text, "## Alternatives"));
+	assert.ok(alternatives.includes("Rejected"), "decision-13 Alternatives does not name a Rejected option");
+	const consequences = flat(section(text, "## Consequences"));
+	assert.ok(consequences.includes("CHANGELOG.md"), "decision-13 Consequences does not name CHANGELOG.md");
+});
+
+test("the CHANGELOG Unreleased section carries the TASK-65 entry", () => {
+	const changelog = read("CHANGELOG.md");
+	const unreleased = section(changelog, "## [Unreleased]");
+	assert.ok(unreleased.includes("### TASK-65"), "the [Unreleased] section has no ### TASK-65 entry");
+	const lines = unreleased.split("\n");
+	const heading = lines.findIndex((line) => line.startsWith("### TASK-65"));
+	assert.ok(heading !== -1, "the ### TASK-65 heading is not at the start of a line");
+	const end = lines.findIndex((line, index) => index > heading && /^#{2,3}\s/.test(line));
+	const entry = lines.slice(heading + 1, end === -1 ? lines.length : end).join("\n");
+	assert.ok(hasToken(entry, "next"), "the TASK-65 changelog entry body does not name the delimited next token");
+	assert.ok(hasToken(entry, "decision-13"), "the TASK-65 changelog entry body does not name decision-13");
 });

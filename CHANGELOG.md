@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-65 Derive the next workflow node and lint plan readiness
+
+- `tools/riglog.py` adds the read-only `next` command over the task's timestamp-sorted marks: it prints the next step, phase, title, and mark command, stops at the plan-review and review two-round caps, branches on a failed verify, reports done after `commit` and stopped after `stop` with its note, and writes no ledger line. It runs the plan readiness lint while the next step is step 1 or step 2; `--json` prints the same state as one payload, and a failing gate exits 1.
+- The readiness lint extracts `Done when:` from the plan section, requires a non-empty value, and rejects a lone angle-bracket placeholder; outside fenced code blocks and inline code spans it rejects whole-word `TBD`, `TODO`, `FIXME`, and `???`.
+- `.rig/playbooks/workflow.md` names `riglog.py next` in Resume and the run graph, and steps 2 and 6 add `--status fail` to their mark command when a must-fix verdict returns the work; `README.md` names the command in the scheduler definition, the Resume row, and the `tools/riglog.py` layout row.
+- Tests in `tests/riglog.test.mjs` cover every state transition, the fail caps, verify branches, the stop note, the done state, the readiness lint, JSON output, and error exits; `tests/rig-graph.test.mjs` pins the README, workflow, decision-13, and changelog text; `backlog/decisions/decision-13` records the choice.
+
 ### TASK-62 Track the mcp-adapter override in the pi source tree
 
 - `pi/mcp-adapter.json` tracks the portable `mcpServers.chrome-devtools.lifecycle` override set to `lazy-keep-alive`; `tools/state.py sync` merges it into `~/.pi/agent/mcp-adapter.json` field by field, preserving host top-level keys, other `mcpServers` entries, and other fields on `chrome-devtools`. Merged server entries are copied, not mutated; a missing tracked source is skipped, a missing home file starts from `{}`, and a present home file without `mcpServers` starts `mcpServers` from `{}`.

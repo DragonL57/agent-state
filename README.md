@@ -46,7 +46,7 @@ The rig is an agentic computation graph: a run is a path through fixed nodes, an
 - **Node:** one workflow step or one planned unit.
 - **Edge:** the handoff from one node to the next.
 - **Gate:** a command or read-back whose output picks the edge.
-- **Scheduler:** the orchestrator session that picks the next ready node and records each mark.
+- **Scheduler:** the orchestrator session that runs `tools/riglog.py next` to pick the next node from the ledger and records each mark.
 - **Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges.
 
 `.rig/playbooks/workflow.md` owns the binding procedure, and `tools/riglog.py` records one mark per node in the host-local ledger.
@@ -101,7 +101,7 @@ The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a 
 
 | Step | What you do | What it produces |
 | --- | --- | --- |
-| Resume | At session start, when the repository has `backlog/`, run `backlog instructions overview` and read the open Backlog task, including the last session's handoff notes in its notes and final summary. Run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief` and verify the state with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks they name. Read open observations and run a ready automatic upgrade. | Current state, gates to watch, a review-due flag, and the first action. |
+| Resume | At session start, when the repository has `backlog/`, run `backlog instructions overview` and read the open Backlog task, including the last session's handoff notes in its notes and final summary. Run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief` and verify the state with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks they name. Read open observations and run a ready automatic upgrade. When the repository has `backlog/`, `riglog.py next --task <TASK-id>` prints the task's next node from its ledger marks; `.rig/playbooks/workflow.md` Resume has the full procedure. | Current state, gates to watch, a review-due flag, and the first action. |
 | 1. Plan | Reuse or create a Backlog task. Write the plan before the first edit: files, units, checks, exit condition, defaults, and out of scope; add acceptance criteria, and route the task to the playbooks and skills workflow step 1 names. Name each unit's owned files, isolation, check, and turn budget, and end the plan with its `Fan-out:` line. | A Backlog task with a plan and acceptance criteria, plus routed sketches and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
 | 2. Review the plan | Send the plan to `spec-reviewer` when the change is above the single-file exemption; send an architecture sketch or a user-visible code-shape choice to `taste-reviewer`, and anything the user sees or operates to `uiux-reviewer`. Fix valid findings and report what you rejected and why. | Review reports and a reviewed plan. |
 | 3. Resolve blockers and proceed | Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default, and stop only at a stop condition in AGENTS.md. | A proceeding task with recorded choices, or one answered user-question batch. |
@@ -242,7 +242,7 @@ extensions/pi-compact-at/ early compaction: core.ts, config.ts, native.ts, compa
 extensions/websearch/ web search through Exa: core.ts and index.ts
 tools/state.py       the manager
 tools/observe.py     the observation store: new, list, check, brief, resolve
-tools/riglog.py      the run ledger: mark, check-plan, report, brief, graph, check; ledger directory at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger, else ~/.local/state/rig/ledger, holding events.jsonl; deleting the ledger directory shown by brief resets the record
+tools/riglog.py      the run ledger: mark, next, check-plan, report, brief, graph, check; ledger directory at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger, else ~/.local/state/rig/ledger, holding events.jsonl; deleting the ledger directory shown by brief resets the record
 tools/workspace.py   the workspace manager: create, list, status, destroy, gc
 tools/measure_surface.py the tracked-only request-surface measurement: tools and character counts
 tests/               tests for the manager, observation store, rig rules, and extension
