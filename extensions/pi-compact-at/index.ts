@@ -1,9 +1,11 @@
+import { DEFAULT_COMPACTION_SETTINGS } from "@earendil-works/pi-coding-agent";
 import type {
 	ContextUsage,
 	ExtensionAPI,
 	ExtensionCommandContext,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import type { PrecomputeBlock } from "./compaction-plan.ts";
 import { configPath, errorMessage, readDefault, writeDefault } from "./config.ts";
 import {
 	applyNativeThreshold,
@@ -26,6 +28,8 @@ import {
 	type Choice,
 	type Threshold,
 } from "./core.ts";
+import { createPrecomputer } from "./precompute.ts";
+import { createDefaultSummarizer, type PrecomputeSummarizer } from "./precompute-summary.ts";
 
 type ThresholdSource = "session" | "config" | "default";
 
@@ -34,6 +38,14 @@ let nativePendingReload = false;
 interface EffectiveThreshold {
 	threshold: Threshold | null;
 	source: ThresholdSource;
+}
+
+interface ThresholdSnapshot {
+	effective: EffectiveThreshold;
+	limit: number | null;
+	usedTokens: number | null;
+	contextWindow: number;
+	settings: { enabled: boolean; keepRecentTokens: number };
 }
 
 interface ConfigDefault {
@@ -45,14 +57,16 @@ interface ConfigObservation extends ConfigDefault {
 	problem: string | null;
 }
 
-// Pi 1.10 adds `aborted` to agent_settled; the 0.80 types in devDependencies omit it.
-interface SettledEvent {
-	type: "agent_settled";
-	aborted?: boolean;
+function wasAborted(event: { aborted?: boolean }): boolean {
+	return event.aborted === true;
 }
 
-function wasAborted(event: SettledEvent): boolean {
-	return event.aborted === true;
+function completedTurn(event: { outcome?: string; message?: unknown }): boolean {
+	if (event.outcome !== "completed") return false;
+	const message = event.message;
+	if (typeof message !== "object" || message === null || !("stopReason" in message)) return true;
+	const stopReason = message.stopReason;
+	return stopReason !== "error" && stopReason !== "aborted";
 }
 
 
@@ -62,23 +76,6 @@ interface NativeContextModel {
 	contextWindow: number;
 }
 
-
-// Pi 1.10 emits session_compact_failed; the 0.80 types in devDependencies omit it.
-interface CompactFailedEvent {
-	type: "session_compact_failed";
-	reason: string;
-	errorMessage?: string;
-	aborted: boolean;
-}
-
-function onCompactFailed(
-	pi: ExtensionAPI,
-	handler: (event: CompactFailedEvent, ctx: ExtensionContext) => void,
-): void {
-	const register: unknown = pi.on;
-	if (typeof register !== "function") return;
-	Reflect.apply(register, pi, ["session_compact_failed", handler]);
-}
 
 function nativeModel(ctx: ExtensionContext): NativeContextModel | null {
 	const model = ctx.model;
@@ -271,9 +268,11 @@ function argumentCompletions(prefix: string) {
 /**
  * Early compaction for pi. It sets pi's native compaction threshold for the
  * active model so pi compacts mid-run at the threshold; @lll9p/pi-better-compaction
- * summarizes. The settled fallback and futility stop remain.
+ * summarizes. Below the threshold it precomputes a background summary and applies
+ * it at the threshold through a completed turn_end boundary draft. The settled
+ * fallback and futility stop remain.
  */
-export default function piCompactAt(pi: ExtensionAPI): void {
+export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: PrecomputeSummarizer): void {
 	let choice: Choice = { kind: "default" };
 	let lastGoodConfig: ConfigDefault = { named: false, threshold: DEFAULT_THRESHOLD };
 	let warnedProblem: string | null = null;
@@ -281,6 +280,10 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 	let futile = 0;
 	let gaveUp = false;
 	let currentThresholdKey: string | undefined;
+	let activeCtx: ExtensionContext | undefined;
+	let lastCompactionEnabled: boolean | undefined;
+	const summarizer = summarizerOverride ?? createDefaultSummarizer({ getCtx: () => activeCtx });
+	const precomputer = createPrecomputer({ summarize: (plan, signal) => summarizer.summarize(plan, signal) });
 
 	function resetProgress(): void {
 		awaitingResult = false;
@@ -293,6 +296,68 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 		if (key === currentThresholdKey) return;
 		currentThresholdKey = key;
 		resetProgress();
+		precomputer.reset("threshold-changed");
+	}
+
+	function readCompactionSettings(ctx: ExtensionContext): { enabled: boolean; keepRecentTokens: number } {
+		const settings = typeof pi.getSettings === "function" ? pi.getSettings() : undefined;
+		const compaction = settings?.compaction;
+		const model = ctx.model;
+		const key = model ? `${model.provider}/${model.id}` : undefined;
+		const overrideKeepRecent = key !== undefined ? compaction?.modelOverrides?.[key]?.keepRecentTokens : undefined;
+		const candidate = overrideKeepRecent ?? compaction?.keepRecentTokens ?? DEFAULT_COMPACTION_SETTINGS.keepRecentTokens;
+		const keepRecentTokens =
+			typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0
+				? candidate
+				: DEFAULT_COMPACTION_SETTINGS.keepRecentTokens;
+		const enabled =
+			typeof compaction?.enabled === "boolean" ? compaction.enabled : DEFAULT_COMPACTION_SETTINGS.enabled;
+		return { enabled, keepRecentTokens };
+	}
+
+	function observedSettings(ctx: ExtensionContext): { enabled: boolean; keepRecentTokens: number } {
+		const observed = readCompactionSettings(ctx);
+		if (lastCompactionEnabled !== undefined && lastCompactionEnabled !== observed.enabled) {
+			precomputer.reset("compaction-enabled-changed");
+		}
+		lastCompactionEnabled = observed.enabled;
+		return observed;
+	}
+
+	function precomputeBlock(ctx: ExtensionContext, effective: EffectiveThreshold, enabled: boolean): PrecomputeBlock | null {
+		if (effective.threshold === null) return { kind: "threshold-off" };
+		const contextWindow = ctx.getContextUsage()?.contextWindow ?? 0;
+		if (thresholdTokens(effective.threshold, contextWindow) === null) return { kind: "threshold-unresolved" };
+		if (gaveUp) return { kind: "gave-up" };
+		if (!enabled) return { kind: "compaction-disabled" };
+		if (summarizer.availability(ctx).ok === false) return { kind: "native-provider" };
+		return null;
+	}
+
+	function snapshotThreshold(ctx: ExtensionContext): ThresholdSnapshot {
+		const configState = observeConfig(ctx);
+		const effective = resolveEffective(configState);
+		syncThreshold(effective.threshold);
+		const settings = observedSettings(ctx);
+		const usage = ctx.getContextUsage();
+		const usedTokens = usage?.tokens ?? null;
+		const contextWindow = usage?.contextWindow ?? 0;
+		const limit = thresholdTokens(effective.threshold, contextWindow);
+		return { effective, limit, usedTokens, contextWindow, settings };
+	}
+
+	function observePrecompute(ctx: ExtensionContext, snapshot: ThresholdSnapshot): void {
+		if (gaveUp) return;
+		if (!snapshot.settings.enabled) return;
+		if (snapshot.usedTokens === null || snapshot.limit === null) return;
+		if (snapshot.usedTokens >= snapshot.limit) return;
+		if (summarizer.availability(ctx).ok === false) return;
+		precomputer.observe({
+			branch: ctx.sessionManager.getBranch(),
+			usedTokens: snapshot.usedTokens,
+			limit: snapshot.limit,
+			keepRecentTokens: snapshot.settings.keepRecentTokens,
+		});
 	}
 
 	function restoreChoice(ctx: ExtensionContext): Choice {
@@ -345,6 +410,14 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 	function statusText(ctx: ExtensionContext, configState: ConfigObservation, effective: EffectiveThreshold): string {
 		const usage = ctx.getContextUsage();
 		const contextWindow = usage?.contextWindow ?? 0;
+		const settings = observedSettings(ctx);
+		const block = precomputeBlock(ctx, effective, settings.enabled);
+		precomputer.record({
+			branch: ctx.sessionManager.getBranch(),
+			usedTokens: usage?.tokens ?? null,
+			limit: thresholdTokens(effective.threshold, contextWindow),
+			keepRecentTokens: settings.keepRecentTokens,
+		});
 		const lines = [
 			"pi-compact-at",
 			`threshold: ${formatThreshold(effective.threshold)} (source: ${sourceText(effective, configState)})`,
@@ -355,6 +428,7 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 			`resolved: ${describeResolved(effective.threshold, contextWindow)}`,
 			`usage: ${usageText(usage)}`,
 			`state: ${stateText()}`,
+			precomputer.statusLine(block),
 			nativeStatusLine(ctx, effective.threshold),
 		);
 		return lines.join("\n");
@@ -481,20 +555,13 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 	}
 
 	function measureThreshold(ctx: ExtensionContext): { effective: EffectiveThreshold; limit: number; usedTokens: number } | null {
-		const configState = observeConfig(ctx);
-		const effective = resolveEffective(configState);
-		syncThreshold(effective.threshold);
-		const usage = ctx.getContextUsage();
-		const usedTokens = usage?.tokens ?? null;
-		if (usedTokens === null) return null;
-		const contextWindow = usage?.contextWindow ?? 0;
-		const limit = thresholdTokens(effective.threshold, contextWindow);
-		if (limit === null) return null;
-		if (usedTokens < limit) {
+		const snapshot = snapshotThreshold(ctx);
+		if (snapshot.usedTokens === null || snapshot.limit === null) return null;
+		if (snapshot.usedTokens < snapshot.limit) {
 			resetProgress();
 			return null;
 		}
-		return { effective, limit, usedTokens };
+		return { effective: snapshot.effective, limit: snapshot.limit, usedTokens: snapshot.usedTokens };
 	}
 
 	function evaluate(ctx: ExtensionContext, aborted: boolean): void {
@@ -514,26 +581,37 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 	}
 
 	pi.on("session_start", (event, ctx) => {
+		activeCtx = ctx;
 		if (event.reason === "startup" || event.reason === "reload") nativePendingReload = false;
 		choice = restoreChoice(ctx);
 		resetProgress();
+		precomputer.reset("session-start");
 		currentThresholdKey = undefined;
 		const configState = observeConfig(ctx);
 		const effective = resolveEffective(configState);
 		currentThresholdKey = thresholdKey(effective.threshold);
+		observedSettings(ctx);
 		notifyPendingReload(ctx, effective.threshold);
+		observePrecompute(ctx, snapshotThreshold(ctx));
 	});
 
 	pi.on("model_select", (_event, ctx) => {
+		activeCtx = ctx;
 		const configState = observeConfig(ctx);
 		const effective = resolveEffective(configState);
 		syncThreshold(effective.threshold);
 		currentThresholdKey = thresholdKey(effective.threshold);
 		resetProgress();
 		notifyPendingReload(ctx, effective.threshold);
+		precomputer.reset("model-select");
+		observedSettings(ctx);
+		observePrecompute(ctx, snapshotThreshold(ctx));
 	});
 
 	pi.on("session_before_compact", (event, ctx) => {
+		activeCtx = ctx;
+		if (event.reason === "manual" || event.reason === "overflow") precomputer.reset("manual-or-overflow");
+		else if (event.reason === "threshold") precomputer.invalidate("threshold-fallback");
 		if (event.reason !== "threshold") return;
 		const configState = observeConfig(ctx);
 		const effective = resolveEffective(configState);
@@ -544,29 +622,80 @@ export default function piCompactAt(pi: ExtensionAPI): void {
 		return;
 	});
 
-	onCompactFailed(pi, (event, ctx) => {
+	pi.on("session_compact_failed", (event, ctx) => {
+		activeCtx = ctx;
+		precomputer.reset("compact-failed");
 		if (event.reason !== "threshold") return;
 		awaitingResult = false;
 		if (event.aborted) return;
 		ctx.ui.notify(`pi-compact-at: compaction failed: ${event.errorMessage ?? "unknown error"}. Run /compact to retry or /compact-at status to check the state.`, "warning");
 	});
 
-	pi.on("turn_end", (_event, ctx) => {
-		const progress = measureThreshold(ctx);
-		if (progress === null || !awaitingResult) return;
-		awaitingResult = false;
-		futile += 1;
-		if (futile >= FUTILE_LIMIT) handleGiveUp(ctx, progress.limit);
+	pi.on("turn_end", async (event, ctx) => {
+		activeCtx = ctx;
+		const snapshot = snapshotThreshold(ctx);
+		if (snapshot.usedTokens === null || snapshot.limit === null) return;
+		if (snapshot.usedTokens < snapshot.limit) {
+			resetProgress();
+			if (completedTurn(event)) observePrecompute(ctx, snapshot);
+			return;
+		}
+		if (awaitingResult) {
+			awaitingResult = false;
+			futile += 1;
+			if (futile >= FUTILE_LIMIT) handleGiveUp(ctx, snapshot.limit);
+		}
+		if (!completedTurn(event)) return;
+		if (gaveUp) return;
+		if (!snapshot.settings.enabled) return;
+		if (summarizer.availability(ctx).ok === false) return;
+		const branch = ctx.sessionManager.getBranch();
+		if (branch.some((entry) => entry.type === "context_edit")) return;
+		const draft = await precomputer.take({ branch, limit: snapshot.limit });
+		if (draft === undefined) return;
+		ctx.ui.notify(`pi-compact-at: compacted at ${formatTokens(snapshot.usedTokens)} tokens with the background summary.`, "info");
+		return { entries: [...(event.entries ?? []), draft] };
 	});
 
 	pi.on("agent_settled", (event, ctx) => {
-		evaluate(ctx, wasAborted(event));
+		activeCtx = ctx;
+		const aborted = wasAborted(event);
+		evaluate(ctx, aborted);
+		if (aborted) return;
+		observePrecompute(ctx, snapshotThreshold(ctx));
+	});
+
+	pi.on("session_compact", (_event, ctx) => {
+		activeCtx = ctx;
+		precomputer.reset("compacted");
+	});
+
+	pi.on("session_before_switch", (_event, ctx) => {
+		activeCtx = ctx;
+		precomputer.reset("session-before-switch");
+	});
+
+	pi.on("session_before_fork", (_event, ctx) => {
+		activeCtx = ctx;
+		precomputer.reset("session-before-fork");
+	});
+
+	pi.on("session_tree", (_event, ctx) => {
+		activeCtx = ctx;
+		precomputer.reset("session-tree");
+	});
+
+	pi.on("session_shutdown", (_event, ctx) => {
+		activeCtx = ctx;
+		precomputer.reset("session-shutdown");
+		precomputer.dispose();
 	});
 
 	pi.registerCommand("compact-at", {
 		description: `Early compaction threshold: status, ${DEFAULT_LABEL}, 250k, off, default, or global <value|off|default>`,
 		getArgumentCompletions: argumentCompletions,
 		handler: async (args, ctx) => {
+			activeCtx = ctx;
 			const trimmed = args.trim();
 			if (trimmed === "" || trimmed === "status") {
 				const configState = observeConfig(ctx);

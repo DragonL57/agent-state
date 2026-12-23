@@ -23,6 +23,7 @@ import {
 	reserveTokensFor,
 } from "../extensions/pi-compact-at/native.ts";
 import piCompactAt from "../extensions/pi-compact-at/index.ts";
+import { estimateSummaryTokens, planPrecompute } from "../extensions/pi-compact-at/compaction-plan.ts";
 
 async function withTempDir(prefix, fn) {
 	const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -64,6 +65,7 @@ function createHarness(options = {}) {
 		idle: options.idle ?? true,
 		pending: options.pending ?? false,
 		model: options.model,
+		settings: options.settings ?? {},
 	};
 
 	const pi = {
@@ -76,6 +78,9 @@ function createHarness(options = {}) {
 		appendEntry(customType, data) {
 			appended.push({ customType, data });
 			state.branch.push({ type: "custom", customType, data, id: `entry-${state.branch.length}`, parentId: null, timestamp: "" });
+		},
+		getSettings() {
+			return state.settings;
 		},
 	};
 
@@ -110,6 +115,14 @@ function createHarness(options = {}) {
 			compact(compactOptions) {
 				compactCalls.push(compactOptions);
 			},
+			modelRegistry: {
+				find() {
+					return undefined;
+				},
+				async getApiKeyAndHeaders() {
+					return { ok: true };
+				},
+			},
 		};
 		if (hasReload) {
 			context.reload = async () => {
@@ -125,7 +138,7 @@ function createHarness(options = {}) {
 	const eventCtx = buildContext(false);
 	const commandCtx = buildContext(true);
 
-	piCompactAt(pi);
+	piCompactAt(pi, options.summarizer);
 
 	return {
 		pi,
@@ -1587,5 +1600,728 @@ test("a throwing reload warns and keeps the native threshold pending", async () 
 			lastInfo(harness),
 			/^native: pending \/reload \(file has 750001 for test\/model; run \/reload when idle to activate mid-run compaction\)$/m,
 		);
+	});
+});
+
+const DRAFT_USAGE = {
+	input: 10,
+	output: 5,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 15,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+function entryLabel(label) {
+	return label.padEnd(40, "x");
+}
+
+function linkedEntries(entries) {
+	return entries.map((entry, index) => ({
+		...entry,
+		parentId: index === 0 ? null : entries[index - 1].id,
+		timestamp: entry.timestamp ?? "2026-01-01T00:00:00.000Z",
+	}));
+}
+
+function precomputeUserEntry(id) {
+	return { type: "message", id, message: { role: "user", content: entryLabel(id), timestamp: 0 } };
+}
+
+function precomputeAssistantEntry(id) {
+	return {
+		type: "message",
+		id,
+		message: {
+			role: "assistant",
+			content: [{ type: "text", text: entryLabel(id) }],
+			api: "openai-completions",
+			provider: "test",
+			model: "test-model",
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: 0,
+		},
+	};
+}
+
+function precomputeBranch() {
+	return linkedEntries([
+		precomputeUserEntry("u1"),
+		precomputeAssistantEntry("a1"),
+		precomputeUserEntry("u2"),
+		precomputeAssistantEntry("a2"),
+	]);
+}
+
+function precomputeSettings(extra = {}) {
+	return { compaction: { keepRecentTokens: 15, ...extra } };
+}
+
+function createFakeSummarizer(availability = () => ({ ok: true })) {
+	const calls = [];
+	const pending = [];
+	const summarizer = {
+		availability(ctx) {
+			return availability(ctx);
+		},
+		summarize(plan, signal) {
+			calls.push({ plan, signal });
+			return new Promise((resolve, reject) => {
+				pending.push({ plan, signal, resolve, reject });
+				signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+			});
+		},
+	};
+	return {
+		summarizer,
+		calls,
+		pending,
+		resolve(index, result) {
+			pending[index].resolve(result);
+		},
+		reject(index, error) {
+			pending[index].reject(error);
+		},
+	};
+}
+
+function draftResult(plan, overrides = {}) {
+	return {
+		summary: "background summary",
+		firstKeptEntryId: plan.firstKeptEntryId,
+		details: { readFiles: ["/notes.md"], modifiedFiles: [] },
+		usage: DRAFT_USAGE,
+		...overrides,
+	};
+}
+
+async function flushMicrotasks() {
+	await new Promise((resolve) => setImmediate(resolve));
+}
+
+function completedTurnEvent(overrides = {}) {
+	return {
+		type: "turn_end",
+		turnIndex: 0,
+		outcome: "completed",
+		message: { role: "assistant", content: [], stopReason: "stop", timestamp: 0 },
+		entries: [],
+		...overrides,
+	};
+}
+
+async function startPreparing(options = {}) {
+	const fake = options.fake ?? createFakeSummarizer();
+	const branch = options.branch ?? precomputeBranch();
+	const harness = createHarness({
+		branch,
+		usage: options.usage ?? usage(100_000, 1_000_000, 10),
+		settings: options.settings ?? precomputeSettings(),
+		model: options.model,
+		summarizer: options.summarizer ?? fake.summarizer,
+	});
+	await harness.emit({ type: "session_start" });
+	const plan = planPrecompute(branch, 15);
+	assert.ok(plan, "test branch has a precompute plan");
+	harness.state.usage = usage(250_000, 1_000_000, 25);
+	await harness.emit(completedTurnEvent());
+	assert.equal(fake.calls.length, 1, "one background summary started in band");
+	return { harness, fake, branch, plan };
+}
+
+async function holdSummary(options = {}) {
+	const state = await startPreparing(options);
+	const result = draftResult(state.plan, options.result);
+	state.fake.resolve(0, result);
+	await flushMicrotasks();
+	return { ...state, result };
+}
+
+function singlePrecomputeLine(harness) {
+	const text = lastInfo(harness);
+	const lines = text.split("\n");
+	const precomputeLines = lines.filter((line) => line.startsWith("precompute:"));
+	assert.equal(precomputeLines.length, 1, "status has exactly one precompute line");
+	const stateIndex = lines.findIndex((line) => line.startsWith("state:"));
+	const precomputeIndex = lines.findIndex((line) => line.startsWith("precompute:"));
+	const nativeIndex = lines.findIndex((line) => line.startsWith("native:"));
+	assert.ok(stateIndex >= 0, "status has a state line");
+	assert.equal(precomputeIndex, stateIndex + 1, "precompute line follows state line");
+	assert.ok(nativeIndex > precomputeIndex, "precompute line precedes native line");
+	return precomputeLines[0];
+}
+
+test("completed turn_end at threshold applies the held background summary without a summarizer call", async () => {
+	await withAgentDir(async () => {
+		const { harness, fake, plan } = await startPreparing();
+		const summaryTokens = estimateSummaryTokens("background summary");
+		await harness.run("status");
+		assert.equal(singlePrecomputeLine(harness), "precompute: preparing (background summary)");
+
+		const result = draftResult(plan);
+		fake.resolve(0, result);
+		await flushMicrotasks();
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			`precompute: held (summary ${formatTokens(summaryTokens)} tokens, kept ${formatTokens(plan.keptTokens)} tokens)`,
+		);
+
+		harness.notifications.length = 0;
+		const earlier = { type: "custom", customType: "earlier", data: { keep: true } };
+		harness.state.usage = usage(300_000, 1_000_000, 30);
+		const applied = await harness.emit(completedTurnEvent({ entries: [earlier] }));
+		assert.ok(applied, "boundary result returned");
+		assert.equal(applied.entries.length, 2);
+		assert.equal(applied.entries[0], earlier);
+		assert.deepEqual(applied.entries[1], {
+			type: "compaction",
+			summary: "background summary",
+			firstKeptEntryId: plan.firstKeptEntryId,
+			details: result.details,
+			usage: result.usage,
+		});
+		assert.equal(fake.calls.length, 1, "no extra summarizer call at the threshold hook");
+		assert.deepEqual(harness.notifications, [
+			{ message: "pi-compact-at: compacted at 300k tokens with the background summary.", type: "info" },
+		]);
+
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
+		);
+		assert.equal(fake.calls.length, 1);
+	});
+});
+
+test("error, aborted, outcome-less turns and context edits never take a held summary", async () => {
+	await withAgentDir(async () => {
+		const { harness, fake, branch, plan } = await holdSummary();
+		harness.notifications.length = 0;
+		const before = fake.calls.length;
+		harness.state.usage = usage(300_000, 1_000_000, 30);
+
+		const errorTurn = completedTurnEvent({
+			message: { role: "assistant", content: [], stopReason: "error", timestamp: 0 },
+		});
+		const abortedTurn = completedTurnEvent({
+			message: { role: "assistant", content: [], stopReason: "aborted", timestamp: 0 },
+		});
+		const missingOutcome = completedTurnEvent();
+		delete missingOutcome.outcome;
+		const abortedOutcome = completedTurnEvent({ outcome: "aborted" });
+		for (const event of [errorTurn, abortedTurn, missingOutcome, abortedOutcome]) {
+			assert.equal(await harness.emit(event), undefined);
+		}
+		assert.equal(fake.calls.length, before);
+		assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
+
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			`precompute: held (summary ${formatTokens(estimateSummaryTokens("background summary"))} tokens, kept ${formatTokens(plan.keptTokens)} tokens)`,
+		);
+
+		harness.notifications.length = 0;
+		harness.state.branch = [
+			...branch,
+			{ type: "context_edit", id: "ce1", targetId: "u1", replacement: null },
+		];
+		assert.equal(await harness.emit(completedTurnEvent()), undefined);
+		assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
+		assert.equal(fake.calls.length, before);
+	});
+});
+
+test("below-threshold completed turn observes in band; below band and failed turns do not", async () => {
+	await withAgentDir(async () => {
+		const fake = createFakeSummarizer();
+		const branch = precomputeBranch();
+		const harness = createHarness({
+			branch,
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings(),
+			summarizer: fake.summarizer,
+		});
+		await harness.emit({ type: "session_start" });
+
+		harness.state.usage = usage(239_999, 1_000_000, 23.9999);
+		assert.equal(await harness.emit(completedTurnEvent()), undefined);
+		assert.equal(fake.calls.length, 0, "below band starts no job");
+
+		harness.state.usage = usage(250_000, 1_000_000, 25);
+		assert.equal(
+			await harness.emit(completedTurnEvent({
+				message: { role: "assistant", content: [], stopReason: "error", timestamp: 0 },
+			})),
+			undefined,
+		);
+		assert.equal(await harness.emit(completedTurnEvent({ outcome: "aborted" })), undefined);
+		assert.equal(fake.calls.length, 0, "error and aborted turns never start a job");
+
+		assert.equal(await harness.emit(completedTurnEvent()), undefined);
+		assert.equal(fake.calls.length, 1, "in-band completed turn starts one job");
+		harness.state.usage = usage(251_000, 1_000_000, 25.1);
+		await harness.emit(completedTurnEvent());
+		assert.equal(fake.calls.length, 1, "one in-flight job per controller");
+	});
+});
+
+test("a pending background job is awaited by take at the threshold", async () => {
+	await withAgentDir(async () => {
+		const { harness, fake, plan } = await startPreparing();
+		const result = draftResult(plan);
+		harness.state.usage = usage(300_000, 1_000_000, 30);
+		const appliedPromise = harness.emit(completedTurnEvent());
+		fake.resolve(0, result);
+		const applied = await appliedPromise;
+		assert.ok(applied);
+		assert.equal(applied.entries.length, 1);
+		assert.equal(applied.entries[0].type, "compaction");
+		assert.equal(applied.entries[0].summary, result.summary);
+		assert.equal(applied.entries[0].firstKeptEntryId, plan.firstKeptEntryId);
+		assert.equal(fake.calls.length, 1);
+		assert.equal(harness.notifications.at(-1).message, "pi-compact-at: compacted at 300k tokens with the background summary.");
+		assert.equal(harness.notifications.at(-1).type, "info");
+	});
+});
+
+test("failed, stale, and unfit held summaries fall back to undefined without cancelling", async () => {
+	await withAgentDir(async () => {
+		const failedState = await startPreparing();
+		failedState.fake.reject(0, new Error("provider down"));
+		await flushMicrotasks();
+		failedState.harness.state.usage = usage(300_000, 1_000_000, 30);
+		assert.equal(await failedState.harness.emit(completedTurnEvent()), undefined);
+		await failedState.harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(failedState.harness),
+			"precompute: failed (falls back to pi's normal compaction): provider down",
+		);
+		assert.equal(failedState.fake.calls.length, 1);
+
+		const stale = await holdSummary();
+		stale.harness.state.branch = stale.branch.filter((entry) => entry.id !== "u1");
+		stale.harness.state.usage = usage(300_000, 1_000_000, 30);
+		assert.equal(await stale.harness.emit(completedTurnEvent()), undefined);
+		await stale.harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(stale.harness),
+			"precompute: failed (falls back to pi's normal compaction): summarized entries are missing from the branch",
+		);
+		assert.equal(stale.fake.calls.length, 1);
+
+		const unfit = await holdSummary();
+		unfit.harness.state.usage = usage(300_000, 200_000, 150);
+		assert.equal(await unfit.harness.emit(completedTurnEvent()), undefined);
+		await unfit.harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(unfit.harness),
+			"precompute: failed (falls back to pi's normal compaction): summary no longer fits",
+		);
+		assert.equal(unfit.fake.calls.length, 1);
+	});
+});
+
+test("manual, overflow, and threshold before-compact hooks drop the held summary", async () => {
+	await withAgentDir(async () => {
+		for (const reason of ["manual", "overflow"]) {
+			const { harness, fake } = await holdSummary();
+			harness.state.usage = usage(300_000, 1_000_000, 30);
+			harness.notifications.length = 0;
+			assert.equal(await harness.emit({ type: "session_before_compact", reason }), undefined);
+			assert.equal(await harness.emit(completedTurnEvent()), undefined, reason);
+			assert.equal(fake.calls.length, 1, reason);
+			assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0, reason);
+		}
+
+		const invalidated = await holdSummary();
+		invalidated.harness.state.usage = usage(300_000, 1_000_000, 30);
+		invalidated.harness.notifications.length = 0;
+		assert.equal(await invalidated.harness.emit({ type: "session_before_compact", reason: "threshold" }), undefined);
+		assert.equal(await invalidated.harness.emit(completedTurnEvent()), undefined);
+		assert.equal(invalidated.fake.calls.length, 1);
+		assert.equal(invalidated.harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
+	});
+});
+
+test("lifecycle events clear held state and abort in-flight background work", async () => {
+	await withAgentDir(async () => {
+		const events = [
+			{ type: "session_compact", reason: "threshold" },
+			{ type: "session_compact_failed", reason: "threshold", aborted: true },
+			{ type: "session_before_switch", reason: "new" },
+			{ type: "session_before_fork", entryId: "u1", position: "at" },
+			{ type: "session_tree", newLeafId: null, oldLeafId: null },
+			{ type: "session_shutdown", reason: "quit" },
+		];
+		for (const event of events) {
+			const { harness, fake } = await startPreparing();
+			const signal = fake.calls[0].signal;
+			assert.equal(signal.aborted, false, event.type);
+			await harness.emit(event);
+			assert.equal(signal.aborted, true, event.type);
+			harness.state.usage = usage(300_000, 1_000_000, 30);
+			harness.notifications.length = 0;
+			assert.equal(await harness.emit(completedTurnEvent()), undefined, event.type);
+			assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0, event.type);
+			assert.equal(fake.calls.length, 1, event.type);
+		}
+	});
+});
+
+test("threshold key change and model_select reset held state and abort in-flight work", async () => {
+	await withAgentDir(async () => {
+		const held = await holdSummary();
+		held.harness.state.usage = usage(300_000, 1_000_000, 30);
+		await held.harness.run("250k");
+		held.harness.notifications.length = 0;
+		assert.equal(await held.harness.emit(completedTurnEvent()), undefined);
+		assert.equal(held.harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
+		assert.equal(held.fake.calls.length, 1);
+
+		const pendingThreshold = await startPreparing();
+		const thresholdSignal = pendingThreshold.fake.calls[0].signal;
+		await pendingThreshold.harness.run("250k");
+		assert.equal(thresholdSignal.aborted, true);
+
+		const pendingModel = await startPreparing();
+		const modelSignal = pendingModel.fake.calls[0].signal;
+		pendingModel.harness.state.usage = usage(300_000, 1_000_000, 30);
+		await pendingModel.harness.emit({ type: "model_select", model: undefined, previousModel: undefined, source: "set" });
+		assert.equal(modelSignal.aborted, true);
+		pendingModel.harness.notifications.length = 0;
+		assert.equal(await pendingModel.harness.emit(completedTurnEvent()), undefined);
+		assert.equal(pendingModel.fake.calls.length, 1);
+	});
+});
+
+test("changing pi compaction enabled resets precompute and shows the disabled block", async () => {
+	await withAgentDir(async () => {
+		const { harness, fake } = await holdSummary();
+		harness.state.settings = precomputeSettings({ enabled: false });
+		await harness.run("status");
+		assert.equal(singlePrecomputeLine(harness), "precompute: off (pi compaction is disabled in settings)");
+
+		harness.state.settings = precomputeSettings({ enabled: true });
+		harness.state.usage = usage(300_000, 1_000_000, 30);
+		harness.notifications.length = 0;
+		assert.equal(await harness.emit(completedTurnEvent()), undefined);
+		assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
+		);
+		assert.equal(fake.calls.length, 1);
+	});
+});
+
+test("status reports exact off blocks for threshold, gave-up, disabled, and native provider states", async () => {
+	await withAgentDir(async () => {
+		const off = createHarness({ usage: usage(100_000, 1_000_000, 10), summarizer: createFakeSummarizer().summarizer });
+		await off.emit({ type: "session_start" });
+		await off.run("off");
+		await off.run("status");
+		assert.equal(singlePrecomputeLine(off), "precompute: off (threshold off)");
+
+		const unresolved = createHarness({ usage: usage(100_000, 0, 0), summarizer: createFakeSummarizer().summarizer });
+		await unresolved.emit({ type: "session_start" });
+		await unresolved.run("status");
+		assert.equal(
+			singlePrecomputeLine(unresolved),
+			"precompute: off (threshold unresolved; use a model with a valid context window)",
+		);
+
+		const gaveUp = createHarness({ usage: usage(300_000, 1_000_000, 30), summarizer: createFakeSummarizer().summarizer });
+		await gaveUp.emit({ type: "session_start" });
+		await gaveUp.emit({ type: "session_before_compact", reason: "threshold" });
+		await gaveUp.emit({ type: "turn_end", turnIndex: 0 });
+		await gaveUp.emit({ type: "session_before_compact", reason: "threshold" });
+		await gaveUp.emit({ type: "turn_end", turnIndex: 1 });
+		await gaveUp.run("status");
+		assert.equal(singlePrecomputeLine(gaveUp), "precompute: off (compaction stopped)");
+
+		const nativeAvailability = () => ({
+			ok: false,
+			reason: "native-provider",
+			detail: "better-compaction handles this provider natively",
+		});
+		const disabled = createHarness({
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings({ enabled: false }),
+			summarizer: createFakeSummarizer(nativeAvailability).summarizer,
+		});
+		await disabled.emit({ type: "session_start" });
+		await disabled.run("status");
+		assert.equal(singlePrecomputeLine(disabled), "precompute: off (pi compaction is disabled in settings)");
+
+		const native = createHarness({
+			usage: usage(100_000, 1_000_000, 10),
+			summarizer: createFakeSummarizer(nativeAvailability).summarizer,
+		});
+		await native.emit({ type: "session_start" });
+		await native.run("status");
+		assert.equal(singlePrecomputeLine(native), "precompute: off (better-compaction handles this provider natively)");
+	});
+});
+
+test("status reports idle waiting, below band, no room, and paused failure lines", async () => {
+	await withAgentDir(async () => {
+		const waiting = createHarness({
+			usage: undefined,
+			settings: precomputeSettings(),
+			summarizer: createFakeSummarizer().summarizer,
+		});
+		await waiting.emit({ type: "session_start" });
+		await waiting.run("250k");
+		await waiting.run("status");
+		assert.equal(singlePrecomputeLine(waiting), "precompute: idle (waiting for context usage)");
+
+		const below = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings(),
+			summarizer: createFakeSummarizer().summarizer,
+		});
+		await below.emit({ type: "session_start" });
+		await below.run("status");
+		assert.equal(singlePrecomputeLine(below), "precompute: idle (starts at 240k tokens)");
+
+		const noRoom = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(100_000, 1_000_000, 10),
+			settings: { compaction: { keepRecentTokens: 250_000 } },
+			summarizer: createFakeSummarizer().summarizer,
+		});
+		await noRoom.emit({ type: "session_start" });
+		await noRoom.run("status");
+		assert.equal(
+			singlePrecomputeLine(noRoom),
+			"precompute: idle (not enough room before threshold; pi's normal compaction will run)",
+		);
+
+		const failed = await startPreparing();
+		failed.fake.reject(0, new Error("boom"));
+		await flushMicrotasks();
+		failed.harness.state.usage = usage(260_000, 1_000_000, 26);
+		await failed.harness.emit(completedTurnEvent());
+		assert.equal(failed.fake.calls.length, 2);
+		failed.fake.reject(1, new Error("boom"));
+		await flushMicrotasks();
+		await failed.harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(failed.harness),
+			"precompute: failed (falls back to pi's normal compaction; retries paused until the next compaction, model change, or new session): boom",
+		);
+	});
+});
+
+test("model override keepRecentTokens selects the precompute cut", async () => {
+	await withAgentDir(async () => {
+		const fake = createFakeSummarizer();
+		const branch = precomputeBranch();
+		const harness = createHarness({
+			branch,
+			usage: usage(100_000, 1_000_000, 10),
+			model: { provider: "test", id: "model", contextWindow: 1_000_000 },
+			settings: {
+				compaction: {
+					keepRecentTokens: 1,
+					modelOverrides: { "test/model": { keepRecentTokens: 15 } },
+				},
+			},
+			summarizer: fake.summarizer,
+		});
+		await harness.emit({ type: "session_start" });
+		harness.state.usage = usage(250_000, 1_000_000, 25);
+		await harness.emit(completedTurnEvent());
+		assert.equal(fake.calls.length, 1);
+		assert.equal(fake.calls[0].plan.firstKeptEntryId, "u2");
+	});
+});
+
+test("status records current usage and branch at threshold without starting a job", async () => {
+	await withAgentDir(async () => {
+		const resumedFake = createFakeSummarizer();
+		const resumed = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(320_000, 1_000_000, 32),
+			settings: precomputeSettings(),
+			summarizer: resumedFake.summarizer,
+		});
+		await resumed.emit({ type: "session_start" });
+		await resumed.run("status");
+		assert.match(lastInfo(resumed), /^usage: 320k tokens \(32%\)$/m);
+		assert.equal(
+			singlePrecomputeLine(resumed),
+			"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
+		);
+		assert.equal(resumedFake.calls.length, 0, "status never starts a background job");
+		assert.equal(resumed.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
+
+		const turnFake = createFakeSummarizer();
+		const turn = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings(),
+			summarizer: turnFake.summarizer,
+		});
+		await turn.emit({ type: "session_start" });
+		turn.state.usage = usage(320_000, 1_000_000, 32);
+		assert.equal(await turn.emit(completedTurnEvent()), undefined);
+		await turn.run("status");
+		assert.equal(
+			singlePrecomputeLine(turn),
+			"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
+		);
+		assert.equal(turnFake.calls.length, 0);
+
+		const belowFake = createFakeSummarizer();
+		const below = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings(),
+			summarizer: belowFake.summarizer,
+		});
+		await below.emit({ type: "session_start" });
+		await below.run("status");
+		assert.equal(singlePrecomputeLine(below), "precompute: idle (starts at 240k tokens)");
+		assert.equal(belowFake.calls.length, 0);
+	});
+});
+
+test("off blocks start no background job and show their off line", async () => {
+	await withAgentDir(async () => {
+		const disabledFake = createFakeSummarizer();
+		const disabled = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings({ enabled: false }),
+			summarizer: disabledFake.summarizer,
+		});
+		await disabled.emit({ type: "session_start" });
+		disabled.state.usage = usage(250_000, 1_000_000, 25);
+		assert.equal(await disabled.emit(completedTurnEvent()), undefined);
+		assert.equal(disabledFake.calls.length, 0, "disabled settings never start a job");
+		await disabled.run("status");
+		assert.equal(singlePrecomputeLine(disabled), "precompute: off (pi compaction is disabled in settings)");
+
+		const nativeAvailability = {
+			ok: false,
+			reason: "native-provider",
+			detail: "better-compaction handles this provider natively",
+		};
+		const nativeFake = createFakeSummarizer(() => nativeAvailability);
+		const native = createHarness({
+			branch: precomputeBranch(),
+			usage: usage(100_000, 1_000_000, 10),
+			settings: precomputeSettings(),
+			summarizer: nativeFake.summarizer,
+		});
+		await native.emit({ type: "session_start" });
+		native.state.usage = usage(250_000, 1_000_000, 25);
+		assert.equal(await native.emit(completedTurnEvent()), undefined);
+		assert.equal(nativeFake.calls.length, 0, "native provider never starts a job");
+		await native.run("status");
+		assert.equal(singlePrecomputeLine(native), "precompute: off (better-compaction handles this provider natively)");
+	});
+});
+
+test("a held summary is not applied while a block applies", async () => {
+	await withAgentDir(async () => {
+		let available = true;
+		const fake = createFakeSummarizer(() =>
+			available
+				? { ok: true }
+				: { ok: false, reason: "native-provider", detail: "better-compaction handles this provider natively" },
+		);
+		const state = await holdSummary({ fake });
+		available = false;
+		state.harness.state.usage = usage(300_000, 1_000_000, 30);
+		state.harness.notifications.length = 0;
+		assert.equal(await state.harness.emit(completedTurnEvent()), undefined);
+		assert.equal(
+			state.harness.notifications.filter((item) => item.message.includes("compacted at")).length,
+			0,
+		);
+		assert.equal(state.fake.calls.length, 1);
+		await state.harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(state.harness),
+			"precompute: off (better-compaction handles this provider natively)",
+		);
+		const disabledState = await holdSummary();
+		disabledState.harness.state.settings = precomputeSettings({ enabled: false });
+		disabledState.harness.state.usage = usage(300_000, 1_000_000, 30);
+		disabledState.harness.notifications.length = 0;
+		assert.equal(await disabledState.harness.emit(completedTurnEvent()), undefined);
+		assert.equal(
+			disabledState.harness.notifications.filter((item) => item.message.includes("compacted at")).length,
+			0,
+		);
+		assert.equal(disabledState.fake.calls.length, 1);
+		await disabledState.harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(disabledState.harness),
+			"precompute: off (pi compaction is disabled in settings)",
+		);
+	});
+});
+
+test("manual and overflow before-compact hooks reset in-flight, paused, and held precompute state", async () => {
+	await withAgentDir(async () => {
+		for (const reason of ["manual", "overflow"]) {
+			const pending = await startPreparing();
+			const signal = pending.fake.calls[0].signal;
+			assert.equal(signal.aborted, false, reason);
+			assert.equal(await pending.harness.emit({ type: "session_before_compact", reason }), undefined);
+			assert.equal(signal.aborted, true, reason);
+			await pending.harness.run("status");
+			assert.equal(singlePrecomputeLine(pending.harness), "precompute: idle (starts at 275k tokens)", reason);
+			pending.harness.state.usage = usage(100_000, 1_000_000, 10);
+			await pending.harness.emit(completedTurnEvent());
+			pending.harness.state.usage = usage(250_000, 1_000_000, 25);
+			await pending.harness.emit(completedTurnEvent());
+			assert.equal(pending.fake.calls.length, 2, `${reason}: a later in-band turn starts a fresh job`);
+
+			const paused = await startPreparing();
+			paused.fake.reject(0, new Error("boom"));
+			await flushMicrotasks();
+			paused.harness.state.usage = usage(260_000, 1_000_000, 26);
+			await paused.harness.emit(completedTurnEvent());
+			assert.equal(paused.fake.calls.length, 2, reason);
+			paused.fake.reject(1, new Error("boom"));
+			await flushMicrotasks();
+			await paused.harness.run("status");
+			assert.match(singlePrecomputeLine(paused.harness), /^precompute: failed .*retries paused.*: boom$/, reason);
+			assert.equal(await paused.harness.emit({ type: "session_before_compact", reason }), undefined);
+			paused.harness.state.usage = usage(100_000, 1_000_000, 10);
+			await paused.harness.emit(completedTurnEvent());
+			paused.harness.state.usage = usage(250_000, 1_000_000, 25);
+			await paused.harness.emit(completedTurnEvent());
+			assert.equal(paused.fake.calls.length, 3, `${reason}: attempts clear so a new job starts`);
+
+			const held = await holdSummary();
+			held.harness.state.usage = usage(300_000, 1_000_000, 30);
+			held.harness.notifications.length = 0;
+			assert.equal(await held.harness.emit({ type: "session_before_compact", reason }), undefined);
+			assert.equal(await held.harness.emit(completedTurnEvent()), undefined);
+			assert.equal(held.fake.calls.length, 1, reason);
+			assert.equal(
+				held.harness.notifications.filter((item) => item.message.includes("compacted at")).length,
+				0,
+				reason,
+			);
+		}
 	});
 });
