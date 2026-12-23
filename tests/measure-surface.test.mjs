@@ -50,7 +50,7 @@ test("the measure home holds only rendered files and existing runtime links", ()
 		for (const entry of entries) {
 			assert.ok(allowed.has(entry), `unexpected entry in throwaway home: ${entry}`);
 		}
-		for (const hostOnly of ["auth.json", "mcp.json", "mcp-adapter.json", "sessions"]) {
+		for (const hostOnly of ["auth.json", "mcp.json", "sessions"]) {
 			assert.ok(!entries.includes(hostOnly), `${hostOnly} was copied from the host home`);
 		}
 		for (const dir of ["agents", "prompts", "skills", "bin"]) {
@@ -65,6 +65,9 @@ test("the measure home holds only rendered files and existing runtime links", ()
 		const subagents = JSON.parse(readFileSync(join(home, "subagents.json"), "utf8"));
 		assert.equal(subagents.hostOnly, undefined);
 		assert.equal(subagents.defaultMaxTurns, 40);
+		const adapter = JSON.parse(readFileSync(join(home, "mcp-adapter.json"), "utf8"));
+		assert.deepEqual(adapter, JSON.parse(read("pi/mcp-adapter.json")));
+		assert.equal(adapter.mcpServers.fake, undefined, "host adapter servers are not copied");
 		assert.equal(readFileSync(join(home, "pi-permissions.jsonc"), "utf8"), read("pi/pi-permissions.jsonc"));
 	} finally {
 		rmSync(fakePi, { recursive: true, force: true });

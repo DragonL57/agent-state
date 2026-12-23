@@ -563,6 +563,211 @@ test("pi settings refuses malformed or mis-shaped JSON", () => {
 	}
 });
 
+test("sync merges the tracked mcp-adapter subset and preserves host adapter entries", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	const tracked = { mcpServers: { "chrome-devtools": { lifecycle: "lazy-keep-alive" } } };
+	const writeTracked = (value) =>
+		writeFileSync(join(root, "pi", "mcp-adapter.json"), `${JSON.stringify(value, null, 2)}\n`);
+	const writeAdapter = (value) =>
+		writeFileSync(join(pi, "mcp-adapter.json"), `${JSON.stringify(value, null, 2)}\n`);
+	const readAdapter = () => JSON.parse(readFileSync(join(pi, "mcp-adapter.json"), "utf8"));
+	try {
+		writeTracked(tracked);
+		writeAdapter({
+			settings: { idleTimeout: 10 },
+			imports: ["claude-code"],
+			mcpServers: {
+				"chrome-devtools": { directTools: true, extra: "keep", lifecycle: "lazy" },
+				"llm-wiki": { url: "https://example.test/mcp" },
+			},
+		});
+
+		let result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		let adapter = readAdapter();
+		assert.deepEqual(adapter.settings, { idleTimeout: 10 });
+		assert.deepEqual(adapter.imports, ["claude-code"]);
+		assert.deepEqual(adapter.mcpServers["chrome-devtools"], {
+			directTools: true,
+			extra: "keep",
+			lifecycle: "lazy-keep-alive",
+		});
+		assert.deepEqual(adapter.mcpServers["llm-wiki"], { url: "https://example.test/mcp" });
+		assert.equal(run(root, "check").code, 0);
+
+		adapter.settings.idleTimeout = 99;
+		adapter.mcpServers["chrome-devtools"].directTools = false;
+		writeAdapter(adapter);
+		assert.equal(run(root, "check").code, 0, "host-only keys and fields are not drift");
+
+		adapter.mcpServers["chrome-devtools"].lifecycle = "lazy";
+		writeAdapter(adapter);
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /mcp-adapter\.json is stale/);
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(readAdapter().mcpServers["chrome-devtools"].lifecycle, "lazy-keep-alive");
+		assert.equal(run(root, "check").code, 0);
+
+		adapter = readAdapter();
+		delete adapter.mcpServers["chrome-devtools"];
+		adapter.mcpServers["llm-wiki"] = { url: "https://other.test/mcp" };
+		writeAdapter(adapter);
+		result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /mcp-adapter\.json is stale/);
+		assert.equal(run(root, "sync").code, 0);
+		adapter = readAdapter();
+		assert.equal(adapter.mcpServers["chrome-devtools"].lifecycle, "lazy-keep-alive");
+		assert.equal(adapter.mcpServers["llm-wiki"].url, "https://other.test/mcp");
+		assert.equal(run(root, "check").code, 0);
+
+		// A home object without mcpServers is valid and keeps its other keys.
+		writeAdapter({ settings: { idleTimeout: 7 }, imports: ["opencode"] });
+		assert.equal(run(root, "check").code, 1);
+		assert.equal(run(root, "sync").code, 0);
+		adapter = readAdapter();
+		assert.deepEqual(adapter.settings, { idleTimeout: 7 });
+		assert.deepEqual(adapter.imports, ["opencode"]);
+		assert.equal(adapter.mcpServers["chrome-devtools"].lifecycle, "lazy-keep-alive");
+		assert.equal(run(root, "check").code, 0);
+
+		// A tracked top-level key replaces a differing home value while mcpServers still merges.
+		writeTracked({
+			settings: { idleTimeout: 3 },
+			mcpServers: { "chrome-devtools": { lifecycle: "lazy-keep-alive" } },
+		});
+		writeAdapter({
+			settings: { idleTimeout: 10, extra: true },
+			imports: ["claude-code"],
+			mcpServers: { "chrome-devtools": { lifecycle: "lazy", directTools: true } },
+		});
+		result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		adapter = readAdapter();
+		assert.deepEqual(adapter.settings, { idleTimeout: 3 });
+		assert.deepEqual(adapter.imports, ["claude-code"]);
+		assert.deepEqual(adapter.mcpServers["chrome-devtools"], {
+			lifecycle: "lazy-keep-alive",
+			directTools: true,
+		});
+		assert.equal(run(root, "check").code, 0);
+		writeTracked(tracked);
+
+		rmSync(join(pi, "mcp-adapter.json"));
+		assert.equal(run(root, "check").code, 1);
+		assert.equal(run(root, "sync").code, 0);
+		assert.deepEqual(readAdapter(), tracked);
+		assert.equal(run(root, "check").code, 0);
+
+		writeAdapter({ mcpServers: { custom: { url: "https://custom.test/mcp" } } });
+		const before = readFileSync(join(pi, "mcp-adapter.json"), "utf8");
+		rmSync(join(root, "pi", "mcp-adapter.json"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(readFileSync(join(pi, "mcp-adapter.json"), "utf8"), before);
+		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("the tracked mcp-adapter subset pins the chrome-devtools lifecycle", () => {
+	const tracked = JSON.parse(readFileSync(new URL("../pi/mcp-adapter.json", import.meta.url), "utf8"));
+	assert.deepEqual(tracked, {
+		mcpServers: { "chrome-devtools": { lifecycle: "lazy-keep-alive" } },
+	});
+});
+
+test("mcp adapter refuses malformed or mis-shaped JSON atomically", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	const validTracked = '{"mcpServers":{"chrome-devtools":{"lifecycle":"lazy-keep-alive"}}}\n';
+	const validHome = '{"mcpServers":{"chrome-devtools":{"lifecycle":"lazy"}}}\n';
+	const refuse = (pattern) => {
+		const result = run(root, "sync");
+		assert.equal(result.code, 1);
+		assert.match(result.err, pattern);
+		assert.equal(result.err.trim().split("\n").length, 1, result.err);
+		assert.doesNotMatch(result.err, /Traceback/);
+		assert.equal(readFileSync(join(pi, "AGENTS.md"), "utf8"), "# kept\n");
+	};
+	try {
+		writeFileSync(join(root, "pi", "mcp-adapter.json"), validTracked);
+		assert.equal(run(root, "sync").code, 0);
+		writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
+
+		for (const [bad, pattern] of [
+			["{not json\n", /not valid JSON/],
+			["[]\n", /not a JSON object/],
+			['{"mcpServers":[]}\n', /mcp-adapter\.json.*mcpServers/],
+			['{"mcpServers":{"chrome-devtools":[]}}\n', /mcp-adapter\.json.*chrome-devtools/],
+			['{"mcpServers":{"bad\\nname":[]}}\n', /mcp-adapter\.json.*bad\\nname/],
+		]) {
+			writeFileSync(join(pi, "mcp-adapter.json"), validHome);
+			writeFileSync(join(root, "pi", "mcp-adapter.json"), bad);
+			refuse(pattern);
+			assert.equal(readFileSync(join(pi, "mcp-adapter.json"), "utf8"), validHome);
+		}
+
+		writeFileSync(join(root, "pi", "mcp-adapter.json"), validTracked);
+		for (const [bad, pattern] of [
+			["{not json\n", /not valid JSON/],
+			["[]\n", /not a JSON object/],
+			['{"mcpServers":[]}\n', /mcp-adapter\.json.*mcpServers/],
+			['{"mcpServers":{"chrome-devtools":[]}}\n', /mcp-adapter\.json.*chrome-devtools/],
+			['{"mcpServers":{"llm-wiki":[]}}\n', /mcp-adapter\.json.*llm-wiki/],
+			['{"mcpServers":null}\n', /mcp-adapter\.json.*mcpServers/],
+		]) {
+			writeFileSync(join(pi, "mcp-adapter.json"), bad);
+			refuse(pattern);
+			assert.equal(readFileSync(join(pi, "mcp-adapter.json"), "utf8"), bad);
+		}
+
+		// A malformed home mcpServers is refused even when the tracked subset omits it.
+		writeFileSync(join(root, "pi", "mcp-adapter.json"), '{"settings":{"idleTimeout":3}}\n');
+		writeFileSync(join(pi, "mcp-adapter.json"), '{"mcpServers":[]}\n');
+		refuse(/mcp-adapter\.json.*mcpServers/);
+		assert.equal(readFileSync(join(pi, "mcp-adapter.json"), "utf8"), '{"mcpServers":[]}\n');
+
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("sync replaces a symlinked home mcp-adapter file without touching its target", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		writeFileSync(
+			join(root, "pi", "mcp-adapter.json"),
+			'{"mcpServers":{"chrome-devtools":{"lifecycle":"lazy-keep-alive"}}}\n',
+		);
+		const target = join(pi, "adapter-target.json");
+		writeFileSync(target, '{"keep":true}\n');
+		symlinkSync(target, join(pi, "mcp-adapter.json"));
+		let result = run(root, "check");
+		assert.equal(result.code, 1);
+		assert.match(result.out, /mcp-adapter\.json is stale/);
+		result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		assert.ok(!lstatSync(join(pi, "mcp-adapter.json")).isSymbolicLink());
+		assert.deepEqual(JSON.parse(readFileSync(join(pi, "mcp-adapter.json"), "utf8")), {
+			mcpServers: { "chrome-devtools": { lifecycle: "lazy-keep-alive" } },
+		});
+		assert.equal(readFileSync(target, "utf8"), '{"keep":true}\n');
+		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
 test("HARNESS.md is rendered beside the pi contract and a stale copy is drift", () => {
 	const root = fixture();
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));

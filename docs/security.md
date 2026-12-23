@@ -31,7 +31,7 @@ Never commit these root names (`HOST_ONLY` in `tools/state.py`):
 
 - `.env`, `.env.keys`: environment credentials and dotenvx private keys
 - `auth.json`, `trust.json`, `models-store.json`: OAuth tokens, trust state, and model caches
-- `settings.json`, `subagents.json`, `pi-permissions.jsonc`: pi's own home settings and permission policy. The tracked subsets live at `pi/settings.json` and `pi/subagents.json`, and the policy at `pi/pi-permissions.jsonc`.
+- `settings.json`, `subagents.json`, `pi-permissions.jsonc`: pi's own home settings and permission policy. The tracked settings and subagents subsets live at `pi/settings.json` and `pi/subagents.json`, the tracked adapter subset at `pi/mcp-adapter.json`, and the policy at `pi/pi-permissions.jsonc`.
 - `sessions/`: pi session transcripts
 - `npm/`, `git/`, `bin/`, `node_modules/`, `install/`: runtime state and installed packages
 - `mcp-cache.json`, `mcp-npx-cache.json`, `cache/`, `downloads/`, `.last-cleanup`: caches, downloads, and cleanup state
@@ -39,7 +39,7 @@ Never commit these root names (`HOST_ONLY` in `tools/state.py`):
 
 The match is case-insensitive at the repository root. A directory entry also matches its bare path and its prefix, so a symlink at `observations/local` is refused. A file entry also matches copies beside it such as `settings.json.bak` and `settings.json.bak.20261119144853`. A template suffix `.example`, `.sample`, or `.template` stays trackable, so `.env.example` and `settings.json.example` can be committed.
 
-`pi/settings.json`, `pi/subagents.json`, `pi/pi-permissions.jsonc`, and `pi/bin/pi` are tracked sources, not host-local copies. `.gitignore` anchors `/bin/` to the clone root so `pi/bin/pi` stays trackable while the clone's root `bin/` remains host-only, and ignores `/settings.json` and `/pi-permissions.jsonc` at the root.
+`pi/settings.json`, `pi/subagents.json`, `pi/mcp-adapter.json`, `pi/pi-permissions.jsonc`, and `pi/bin/pi` are tracked sources, not host-local copies; `sync` merges `pi/mcp-adapter.json` into `~/.pi/agent/mcp-adapter.json` while `~/.pi/agent/mcp.json` stays host-local and manual. `.gitignore` anchors `/bin/` to the clone root so `pi/bin/pi` stays trackable while the clone's root `bin/` remains host-only, and ignores `/settings.json` and `/pi-permissions.jsonc` at the root.
 
 `snapshot` refuses tracked host-only paths in the index or `HEAD`, unstages any host-only path that enters the staged set, and leaves the index unchanged on a refusal before staging. A tracked-path refusal reports the offending paths as `Tracked host-only files: ...`. When the staged diff is empty, `snapshot` prints `Nothing to commit.`; otherwise it commits locally with the given message, or `chore: update agent state` when the message is empty. `push` repeats the tracked host-only check against the index and `HEAD` before uploading. `observe.py check` reports an `observations/local/` path that Git tracks or `HEAD` carries; `npm run check` and CI run it. A plain `git push` that skips the check still publishes before CI sees it.
 

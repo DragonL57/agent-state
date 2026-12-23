@@ -406,7 +406,7 @@ test("each docs file owns its facts and README and design link instead of repeat
 	const rendering = read("docs/rendering.md");
 	assert.ok(
 		flat(rendering).includes(
-			"owns the render map, token rewrite, settings merge, drift coverage, clone guard, hermetic tests, and troubleshooting",
+			"owns the render map, token rewrite, settings and adapter merge, drift coverage, clone guard, hermetic tests, and troubleshooting",
 		),
 		"docs/rendering.md does not name its owned facts",
 	);

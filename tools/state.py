@@ -7,7 +7,7 @@ it:
 
     ~/.pi/agent     pi's home; rendered from pi/ (AGENTS.md, HARNESS.md, agents,
                     prompts and skills, plus settings.json, subagents.json,
-                    pi-permissions.jsonc and bin/pi)
+                    mcp-adapter.json, pi-permissions.jsonc and bin/pi)
 Commands:
 
     pull      fetch and fast-forward this clone, then render the pi home
@@ -30,7 +30,7 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO = "DragonL57/agent-state"
@@ -73,6 +73,7 @@ PI = Path("pi")
 SETTINGS = "settings.json"
 PI_ADDITIVE_SETTINGS = ("packages", "extensions")
 SUBAGENTS = "subagents.json"
+MCP_ADAPTER = "mcp-adapter.json"
 LAUNCHER = "bin/pi"
 PERMISSIONS = "pi-permissions.jsonc"
 
@@ -333,6 +334,13 @@ def _merge_additive(
     return entries
 
 
+def _merge_mcp_servers(current_servers: dict | None, tracked_servers: dict) -> dict:
+    merged = {name: dict(entry) for name, entry in (current_servers or {}).items()}
+    for name, entry in tracked_servers.items():
+        merged.setdefault(name, {}).update(entry)
+    return merged
+
+
 def _non_negative_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
@@ -353,6 +361,21 @@ def _validate_subagents(path: Path, data: dict, tracked: bool) -> None:
     for key, (valid, expected) in rules.items():
         if key in data and not valid(data[key]):
             raise StateError(f"{path} `{key}` must be {expected}. {hint}")
+
+
+def _mcp_servers_object(path: Path, value: object, tracked: bool) -> dict:
+    hint = "Fix the tracked subset." if tracked else "Fix it before sync."
+    if not isinstance(value, dict):
+        raise StateError(f"{path} `mcpServers` must be a JSON object. {hint}")
+    for name, entry in value.items():
+        if not isinstance(entry, dict):
+            raise StateError(f"{path} `mcpServers.{json.dumps(name)}` must be a JSON object. {hint}")
+    return value
+
+
+def _validate_mcp_adapter(path: Path, data: dict, tracked: bool) -> None:
+    if "mcpServers" in data:
+        _mcp_servers_object(path, data["mcpServers"], tracked)
 
 
 def _check_source_path(source: Path) -> None:
@@ -410,6 +433,24 @@ def _optional_text_action(
     return FileAction(target, text, mode)
 
 
+def _merge_fields(
+    kind: str,
+    target: Path,
+    source: Path,
+    merged: dict,
+    current: dict,
+    subset: dict,
+    additive: tuple[str, ...],
+) -> None:
+    for key, value in subset.items():
+        if kind == MCP_ADAPTER and key == "mcpServers":
+            merged[key] = _merge_mcp_servers(current.get(key), value)
+        elif key in additive:
+            merged[key] = _merge_additive(target, source, merged, key, value)
+        else:
+            merged[key] = value
+
+
 def _merge_action(kind: str, home: Path, root: Path) -> MergeAction | None:
     """Validate one tracked JSON merge and return its expected home state."""
     source = PI / kind
@@ -418,30 +459,23 @@ def _merge_action(kind: str, home: Path, root: Path) -> MergeAction | None:
     subset = _read_json_object(source, root)
     if subset is None:
         return None
-    if kind == SETTINGS:
-        additive: tuple[str, ...] = PI_ADDITIVE_SETTINGS
-        check: Callable[[Path, dict, bool], None] | None = None
-    elif kind == SUBAGENTS:
-        additive = ()
-        check = _validate_subagents
-    else:
+    rule = {
+        SETTINGS: (PI_ADDITIVE_SETTINGS, None),
+        SUBAGENTS: ((), _validate_subagents),
+        MCP_ADAPTER: ((), _validate_mcp_adapter),
+    }.get(kind)
+    if rule is None:
         raise StateError(f"unknown tracked JSON source: {kind}")
+    additive, check = rule
     if check is not None:
         check(source, subset, True)
     symlink = target.is_symlink()
-    if symlink:
-        current: dict = {}
-    else:
-        loaded = _read_json_object(target)
-        current = {} if loaded is None else loaded
-        if loaded is not None and check is not None:
-            check(target, current, False)
+    loaded = None if symlink else _read_json_object(target)
+    if loaded is not None and check is not None:
+        check(target, loaded, False)
+    current = {} if loaded is None else loaded
     merged = dict(current)
-    for key, value in subset.items():
-        if key in additive:
-            merged[key] = _merge_additive(target, source, merged, key, value)
-        else:
-            merged[key] = value
+    _merge_fields(kind, target, source, merged, current, subset, additive)
     return MergeAction(target, current, merged, symlink)
 
 
@@ -557,7 +591,7 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
         files.append(harness)
     trees = [_owned_tree(name, home, root) for name in ("agents", "prompts", "skills")]
     merges: list[MergeAction] = []
-    for kind in (SETTINGS, SUBAGENTS):
+    for kind in (SETTINGS, SUBAGENTS, MCP_ADAPTER):
         action = _merge_action(kind, home, root)
         if action is not None:
             merges.append(action)

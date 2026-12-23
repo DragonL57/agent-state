@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-62 Track the mcp-adapter override in the pi source tree
+
+- `pi/mcp-adapter.json` tracks the portable `mcpServers.chrome-devtools.lifecycle` override set to `lazy-keep-alive`; `tools/state.py sync` merges it into `~/.pi/agent/mcp-adapter.json` field by field, preserving host top-level keys, other `mcpServers` entries, and other fields on `chrome-devtools`. Merged server entries are copied, not mutated; a missing tracked source is skipped, a missing home file starts from `{}`, and a present home file without `mcpServers` starts `mcpServers` from `{}`.
+- `check` reports `mcp-adapter.json` as stale when a tracked field is missing or changed, and `sync` repairs it, including unlinking a symlinked home file and writing a merged regular file without touching the link target. Malformed or mis-shaped JSON on either side exits 1 with one error line naming the file and `mcpServers` or the server entry, with no home file written; `{{AGENT_STATE}}` resolves in the tracked source. Host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual.
+- `tests/state.test.mjs` and `tests/measure-surface.test.mjs` cover merge preservation, drift repair, missing source, refusal atomicity, symlink repair, and the tracked source; `docs/rendering.md`, `docs/design.md`, `docs/security.md`, `README.md`, `pi/skills/agent-state/SKILL.md`, `tests/rig-routing.test.mjs`, `backlog/decisions/decision-11`, and `CHANGELOG.md` describe the tracked adapter subset and the host-local `mcp.json` boundary.
+
 ### TASK-61 Background precompute for pi-compact-at
 
 - `extensions/pi-compact-at/` precomputes one background summary below the resolved threshold in a precompute band, using pi 1.11.0's `compact()` with the model and thinking that `@lll9p/pi-better-compaction@0.7.4`'s configured-model fallback would use. On a completed `turn_end` at or above the threshold, a valid held summary is applied through pi's `turn_end` boundary draft so the run continues without a synchronous summarizer call at the hook; error or aborted turns, manual compaction, overflow, and the pre-turn or first-response threshold paths fall back to pi's normal compaction, while stale, failed, or unfit summaries fall back without cancelling. The draft emits only `entry_appended` (no `session_compact`, `compaction_start`, or `compaction_end`).
@@ -12,7 +18,7 @@
 ### TASK-63 Give each Pi session an isolated chrome-devtools browser with host-detected target
 
 - `pi/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` adds a Node ESM launcher that starts `chrome-devtools-mcp` with `--headless=false`, `--isolated`, and `--executablePath=<chrome path>` and never `--userDataDir`, so each Pi session opens one isolated Chrome; it selects Windows Chrome under WSL and native Linux Chrome otherwise, converts `/mnt/<drive>/...` paths for the Windows node, and lets `PI_CHROME_TARGET=windows` or `PI_CHROME_TARGET=linux` override one session.
-- Host-local `~/.pi/agent/mcp.json` points `chrome-devtools` at `~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` with no `args`, and host-local `~/.pi/agent/mcp-adapter.json` sets its adapter-only `lifecycle` to `lazy-keep-alive`; both files stay unstaged and the entries are applied on other hosts after sync.
+- Host-local `~/.pi/agent/mcp.json` points `chrome-devtools` at `~/.pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs` with no `args`; it stays unstaged and host-local, and its entry is applied manually. The adapter-only `lifecycle` override is tracked in `pi/mcp-adapter.json` (TASK-62) set to `lazy-keep-alive`, which `sync` merges into `~/.pi/agent/mcp-adapter.json`.
 - `pi/skills/browser-sessions/SKILL.md` and `pi/agents/uiux-reviewer.md` replace the instance claim procedure with one isolated browser per session, the launcher path, target routing, and `PI_CHROME_TARGET`; `tests/rig-token-surface.test.mjs` pins the new text and absences, and `tests/chrome-devtools-mcp.test.mjs` covers target selection, path conversion, discovery order, isolation args, and missing-tool errors.
 - `backlog/decisions/decision-11` records the isolation and host-detected target choice and its alternatives and consequences.
 
