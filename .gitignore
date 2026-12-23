@@ -23,7 +23,7 @@ downloads/
 .last-cleanup
 *.bak.*
 
-/decisions/
+/loops/
 # Observation bodies that must not be published; the tracked store is public.
 /observations/local/
 *.tgz

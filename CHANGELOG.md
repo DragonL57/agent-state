@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-62 Record Backlog closure, stop state, and decision supersession in the rules
+
+- `.rig/playbooks/workflow.md` step 1 starts and assigns the Backlog task with `backlog task edit <id> -s "In Progress" -a @thelong`, step 3 records the stop obstacle, options, and next action in the task notes with `--append-notes` before `mark stop`, step 8 checks each met criterion with `--check-ac <n>`, appends the verification evidence with `--append-notes`, and writes the final summary with `--final-summary`, and step 9 marks the task done with `backlog task edit <id> -s "Done"` before the local commit; each new Backlog command is scoped to repositories with `backlog/`.
+- `.rig/playbooks/docs.md` records the task code in a decision's Context, requires a new decision naming the one it supersedes and the old record marked `superseded` with `backlog decision edit <id> -s superseded`, and forbids rewriting the Decision section of a recorded decision.
+- `.rig/playbooks/loop.md` and `.gitignore` move the loop trail to `{{AGENT_STATE}}/loops/<slug>.tsv` and ignore `/loops/`, leaving `backlog/decisions/` as the only `decisions` home.
+- `tests/rig-records.test.mjs` pins the four rules; `backlog/decisions/decision-11` records the change.
+
 ### TASK-61 Background precompute for pi-compact-at
 
 - `extensions/pi-compact-at/` precomputes one background summary below the resolved threshold in a precompute band, using pi 1.11.0's `compact()` with the model and thinking that `@lll9p/pi-better-compaction@0.7.4`'s configured-model fallback would use. On a completed `turn_end` at or above the threshold, a valid held summary is applied through pi's `turn_end` boundary draft so the run continues without a synchronous summarizer call at the hook; error or aborted turns, manual compaction, overflow, and the pre-turn or first-response threshold paths fall back to pi's normal compaction, while stale, failed, or unfit summaries fall back without cancelling. The draft emits only `entry_appended` (no `session_compact`, `compaction_start`, or `compaction_end`).

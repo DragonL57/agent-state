@@ -20,6 +20,8 @@ Update the specification, and add a decision for a meaningful choice. Record why
 
 Create a decision with `backlog decision create "<title>" -s accepted --plain`, then fill its Context, Decision, and Consequences sections by editing the created file. This is the one exception to the Backlog rule against editing its files by hand, because the CLI offers no way to write those sections.
 
+Record the task code in the decision's Context. When a later decision changes an accepted decision, create a new decision naming the one it supersedes and mark the old record with `backlog decision edit <id> -s superseded`. After a decision is recorded, do not rewrite its Decision section.
+
 ## Findings
 
 - When the first qualifying finding exists, create `FINDINGS.md`.
