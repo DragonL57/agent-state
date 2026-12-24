@@ -6,6 +6,12 @@
 
 - The new root `AGENTS.md` gives sessions started in this repository the repo-specific facts: the global contract authority, the `pi/` to `~/.pi/agent` render boundary, the `{{AGENT_STATE}}` rule for `pi/` sources, and the sensitive-path list in `pi/HARNESS.md`. It also names the Backlog task code, the `npm run check` and `python3 -I tools/state.py check` commands, the hermetic-home test env, and the clone-first package rule.
 
+### TASK-70 Allow background precompute with active context edits
+
+- Background precompute now allows active projected `context_edit` entries (Pi recovery omissions and replacements) instead of blocking on any raw `context_edit`, and ignores edits summarized away before the newest compaction boundary. The planner mirrors Pi projection, and the plan and held summary record the ordered active projected edit ids; a new active edit during preparing aborts the job, including a threshold `take` with no intervening `observe`, and a changed id set makes a held summary stale, which falls back with one failed attempt. `/compact-at status` drops `blocked: context edits on this branch`; all other precompute rules, status rows, and the two-attempt cap stay unchanged.
+- Tests in `tests/compaction-plan.test.mjs`, `tests/precompute.test.mjs`, and `tests/compact-at.test.mjs` cover the stale pre-compaction edit, active omitted and replacement edits, changed ids during preparing, threshold `take` abort without observe, held and `take` staleness, status rows, and the harness boundary apply.
+- `README.md`, `docs/design.md`, and `backlog/decisions/decision-15` record the projected active-edit rule; `decision-15` supersedes `decision-10`'s context-edit clause and `backlog/decisions/decision-10` is marked superseded.
+
 ### TASK-69 Clarify second-round plan-review must-fix resolution
 
 - `.rig/playbooks/workflow.md` step 2 records that at the second plan-review round the reviewer's must-fix is applied in the plan, then `plan-review` is marked with `--status ok` and a note that the two-round budget forbids a third verdict round; the run-graph budget line says a second fail mark reaches the cap, and `tests/rig-graph.test.mjs` pins both.

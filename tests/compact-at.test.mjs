@@ -1661,6 +1661,16 @@ function precomputeBranch() {
 	]);
 }
 
+function editedPrecomputeBranch() {
+	return linkedEntries([
+		precomputeUserEntry("u1"),
+		precomputeAssistantEntry("a1"),
+		precomputeUserEntry("u2"),
+		precomputeAssistantEntry("a2"),
+		{ type: "context_edit", id: "ce1", targetId: "u1", replacement: null },
+	]);
+}
+
 function precomputeSettings(extra = {}) {
 	return { compaction: { keepRecentTokens: 15, ...extra } };
 }
@@ -1803,7 +1813,7 @@ test("completed turn_end at threshold applies the held background summary withou
 	});
 });
 
-test("error, aborted, outcome-less turns and context edits never take a held summary", async () => {
+test("error, aborted, and outcome-less turns never take a held summary, and changed context edits stale it", async () => {
 	await withAgentDir(async () => {
 		const { harness, fake, branch, plan } = await holdSummary();
 		harness.notifications.length = 0;
@@ -1839,6 +1849,47 @@ test("error, aborted, outcome-less turns and context edits never take a held sum
 		assert.equal(await harness.emit(completedTurnEvent()), undefined);
 		assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
 		assert.equal(fake.calls.length, before);
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			"precompute: failed (falls back to pi's normal compaction): context edits changed on this branch",
+		);
+	});
+});
+
+test("held summary applies at threshold with a pre-existing active context edit", async () => {
+	await withAgentDir(async () => {
+		const branch = editedPrecomputeBranch();
+		const { harness, fake, plan } = await holdSummary({ branch });
+		const summaryTokens = estimateSummaryTokens("background summary");
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			`precompute: held (summary ${formatTokens(summaryTokens)} tokens, kept ${formatTokens(plan.keptTokens)} tokens)`,
+		);
+
+		harness.state.usage = usage(300_000, 1_000_000, 30);
+		harness.notifications.length = 0;
+		const applied = await harness.emit(completedTurnEvent());
+		assert.ok(applied, "boundary result returned");
+		assert.equal(applied.entries.length, 1);
+		assert.deepEqual(applied.entries[0], {
+			type: "compaction",
+			summary: "background summary",
+			firstKeptEntryId: plan.firstKeptEntryId,
+			details: { readFiles: ["/notes.md"], modifiedFiles: [] },
+			usage: DRAFT_USAGE,
+		});
+		assert.equal(fake.calls.length, 1, "no extra summarizer call at the threshold hook");
+		assert.deepEqual(harness.notifications, [
+			{ message: "pi-compact-at: compacted at 300k tokens with the background summary.", type: "info" },
+		]);
+		await harness.run("status");
+		assert.equal(
+			singlePrecomputeLine(harness),
+			"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
+		);
+		assert.equal(fake.calls.length, 1);
 	});
 });
 
@@ -1892,6 +1943,26 @@ test("a pending background job is awaited by take at the threshold", async () =>
 		assert.equal(fake.calls.length, 1);
 		assert.equal(harness.notifications.at(-1).message, "pi-compact-at: compacted at 300k tokens with the background summary.");
 		assert.equal(harness.notifications.at(-1).type, "info");
+	});
+});
+
+test("completed turn_end at threshold aborts a preparing job when a new active edit appears without observe", async () => {
+	await withAgentDir(async () => {
+		const { harness, fake, branch } = await startPreparing({ branch: editedPrecomputeBranch() });
+		const signal = fake.calls[0].signal;
+		harness.state.branch = [
+			...branch,
+			{ type: "context_edit", id: "ce2", targetId: "a1", replacement: null },
+		];
+		harness.state.usage = usage(300_000, 1_000_000, 30);
+		harness.notifications.length = 0;
+		const turn = harness.emit(completedTurnEvent());
+		await flushMicrotasks();
+		fake.reject(0, new Error("aborted"));
+		assert.equal(await turn, undefined);
+		assert.equal(signal.aborted, true);
+		assert.equal(fake.calls.length, 1);
+		assert.equal(harness.notifications.filter((item) => item.message.includes("compacted at")).length, 0);
 	});
 });
 

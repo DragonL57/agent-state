@@ -21,6 +21,7 @@ export interface Plan {
 	preparation: CompactionPreparation;
 	compactionId: string | null;
 	summarizedIds: string[];
+	activeContextEditIds: string[];
 	firstKeptEntryId: string;
 	keptTokens: number;
 	tokensBefore: number;
@@ -29,6 +30,7 @@ export interface Plan {
 export interface HeldSummary {
 	compactionId: string | null;
 	summarizedIds: string[];
+	activeContextEditIds: string[];
 	lead: number;
 	keptTokens: number;
 	summaryTokens: number;
@@ -396,10 +398,23 @@ export function minimumPostSwapTokens(branch: SessionEntry[], keepRecentTokens: 
 	return systemTokens(projection.messages) + keepRecentTokens + 1;
 }
 
+function projectedContextEditIds(entries: ProjectedSessionEntry[]): string[] {
+	return entries
+		.filter((entry) => entry.sourceEntry.type === "context_edit")
+		.map((entry) => entry.sourceEntry.id);
+}
+
+export function activeContextEditIds(branch: SessionEntry[]): string[] {
+	return projectedContextEditIds(buildSessionProjection(branch).entries);
+}
+
+export function sameActiveContextEditIds(a: string[], b: string[]): boolean {
+	return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 export function planPrecompute(branch: SessionEntry[], keepRecentTokens: number): Plan | undefined {
 	if (branch.length === 0) return undefined;
 	if (branch[branch.length - 1].type === "compaction") return undefined;
-	if (branch.some((entry) => entry.type === "context_edit")) return undefined;
 
 	const projection = buildSessionProjection(branch);
 	const projectedEntries = projection.entries;
@@ -461,6 +476,7 @@ export function planPrecompute(branch: SessionEntry[], keepRecentTokens: number)
 		preparation,
 		compactionId,
 		summarizedIds,
+		activeContextEditIds: projectedContextEditIds(projectedEntries),
 		firstKeptEntryId,
 		keptTokens,
 		tokensBefore,
@@ -488,11 +504,12 @@ export function validateHeld(
 	| { status: "ready"; summaryTokens: number; keptTokens: number }
 	| { status: "stale" | "unfit"; reason: string } {
 	const { branch, limit } = input;
-	if (branch.some((entry) => entry.type === "context_edit")) return stale("context edits on this branch");
-	if (held.result.summary.trim().length === 0) return stale("summary is empty");
-
 	const projection = buildSessionProjection(branch);
 	const projectedEntries = projection.entries;
+	if (held.result.summary.trim().length === 0) return stale("summary is empty");
+	if (!sameActiveContextEditIds(held.activeContextEditIds, projectedContextEditIds(projectedEntries))) {
+		return stale("context edits changed on this branch");
+	}
 	const prevCompactionIndex = projectedEntries.findIndex(
 		(entry) => entry.sourceEntry.type === "compaction" && entry.messages.length > 0,
 	);

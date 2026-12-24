@@ -1,9 +1,11 @@
 import type { CompactionResult, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
+	activeContextEditIds,
 	estimateSummaryTokens,
 	leadTokens,
 	minimumPostSwapTokens,
 	planPrecompute,
+	sameActiveContextEditIds,
 	shortError,
 	validateHeld,
 	type HeldSummary,
@@ -79,10 +81,6 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 	let latestLimit: number | null = null;
 	let latestKeepRecentTokens: number | null = null;
 
-	function hasContextEdits(branch: SessionEntry[]): boolean {
-		return branch.some((entry) => entry.type === "context_edit");
-	}
-
 	function usageKnown(): boolean {
 		return (
 			latestUsedTokens !== null &&
@@ -112,6 +110,10 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 		job?.controller.abort();
 	}
 
+	function editIdsChanged(job: Job, branch: SessionEntry[]): boolean {
+		return !sameActiveContextEditIds(job.plan.activeContextEditIds, activeContextEditIds(branch));
+	}
+
 	function failCurrent(job: Job, reason: unknown): void {
 		if (currentJob !== job) return;
 		currentJob = null;
@@ -138,6 +140,7 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 		const candidate: HeldSummary = {
 			compactionId: job.plan.compactionId,
 			summarizedIds: job.plan.summarizedIds,
+			activeContextEditIds: job.plan.activeContextEditIds,
 			lead: cycleLead,
 			keptTokens: job.plan.keptTokens,
 			summaryTokens: estimateSummaryTokens(result.summary),
@@ -191,7 +194,7 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 
 	function observeIdle(branch: SessionEntry[], usedTokens: number, limit: number, keepRecentTokens: number): void {
 		const band = ensureBand(usedTokens, limit);
-		if (hasContextEdits(branch) || !validKeepRecent(keepRecentTokens)) return;
+		if (!validKeepRecent(keepRecentTokens)) return;
 		if (usedTokens >= limit || usedTokens < band.bandStart) return;
 		if (attempts >= 2) return;
 		if (minimumPostSwapTokens(branch, keepRecentTokens) > limit - band.lead) return;
@@ -202,7 +205,7 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 
 	function observeFailed(branch: SessionEntry[], usedTokens: number, limit: number, keepRecentTokens: number): void {
 		if (attempts >= 2) return;
-		if (hasContextEdits(branch) || !validKeepRecent(keepRecentTokens)) return;
+		if (!validKeepRecent(keepRecentTokens)) return;
 		if (lastAttemptedUsedTokens === usedTokens) return;
 		const band = ensureBand(usedTokens, limit);
 		if (usedTokens >= limit || usedTokens < band.bandStart) return;
@@ -234,7 +237,6 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 		const band = ensureBand(usedTokens, limit);
 		if (
 			attempts >= 2 ||
-			hasContextEdits(branch) ||
 			!validKeepRecent(keepRecentTokens) ||
 			usedTokens >= limit ||
 			usedTokens < band.bandStart ||
@@ -262,11 +264,9 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 		if (disposed) return;
 		setSnapshot(input);
 		if (state === "preparing") {
-			if (hasContextEdits(input.branch)) {
-				abortCurrentJob();
-				held = null;
-				state = "idle";
-				failureReason = null;
+			const job = currentJob;
+			if (job !== null && editIdsChanged(job, input.branch)) {
+				invalidate("context-edits-changed");
 			}
 			return;
 		}
@@ -294,6 +294,10 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 		if (state === "preparing") {
 			const job = currentJob;
 			if (job === null) return undefined;
+			if (editIdsChanged(job, input.branch)) {
+				invalidate("context-edits-changed");
+				return undefined;
+			}
 			await job.settled;
 			if (disposed) return undefined;
 		}
@@ -378,7 +382,6 @@ export function createPrecomputer(options: { summarize: SummarizeFn }): Precompu
 		if (branch === null || usedTokens === null || limit === null) {
 			return "precompute: idle (waiting for context usage)";
 		}
-		if (hasContextEdits(branch)) return "precompute: idle (blocked: context edits on this branch)";
 		if (usedTokens >= limit) {
 			return "precompute: idle (at threshold; the next completed turn uses pi's normal compaction)";
 		}

@@ -6,9 +6,11 @@ import {
 	sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent";
 import {
+	activeContextEditIds,
 	leadTokens,
 	minimumPostSwapTokens,
 	planPrecompute,
+	sameActiveContextEditIds,
 	shortError,
 	validateHeld,
 } from "../extensions/pi-compact-at/compaction-plan.ts";
@@ -387,7 +389,7 @@ test("planPrecompute treats a branch summary without summary text as context-inv
 	}
 });
 
-test("planPrecompute rejects empty, compacted-last, context-edited, and message-free branches", () => {
+test("planPrecompute rejects empty, compacted-last, and message-free branches", () => {
 	assert.equal(planPrecompute([], 1_000), undefined);
 
 	const compactedLast = link([
@@ -397,21 +399,6 @@ test("planPrecompute rejects empty, compacted-last, context-edited, and message-
 	]);
 	assert.equal(planPrecompute(compactedLast, 1_000), undefined);
 
-	const simple = link([
-		userEntry("u1", text("u1")),
-		assistantEntry("a1", text("a1")),
-		userEntry("u2", text("u2")),
-		assistantEntry("a2", text("a2")),
-	]);
-	assert.equal(
-		planPrecompute(link([...simple, contextEditEntry("ce1", "u1", { content: "edited" })]), 15),
-		undefined,
-	);
-	assert.equal(
-		planPrecompute(link([...simple, contextEditEntry("ce1", "u1", null)]), 15),
-		undefined,
-	);
-
 	const metadataOnly = link([
 		compactionEntry("comp1", { summary: "prev", firstKeptEntryId: "missing" }),
 		labelEntry("lab1"),
@@ -420,6 +407,154 @@ test("planPrecompute rejects empty, compacted-last, context-edited, and message-
 
 	const systemOnly = link([systemEntry("s1", "s".repeat(40))]);
 	assert.equal(planPrecompute(systemOnly, 1_000), undefined);
+});
+
+test("planPrecompute accepts projected context edits and ignores edits before the newest compaction", () => {
+	const simple = link([
+		userEntry("u1", text("u1")),
+		assistantEntry("a1", text("a1")),
+		userEntry("u2", text("u2")),
+		assistantEntry("a2", text("a2")),
+	]);
+	const omitted = link([...simple, contextEditEntry("ce1", "u1", null)]);
+	const omittedPlan = planPrecompute(omitted, 15);
+	assert.ok(omittedPlan);
+	assert.equal(omittedPlan.firstKeptEntryId, "u2");
+	assert.deepEqual(omittedPlan.activeContextEditIds, ["ce1"]);
+	assert.deepEqual(omittedPlan.preparation.messagesToSummarize, [simple[1].message]);
+	assert.deepEqual(activeContextEditIds(omitted), ["ce1"]);
+
+	const replaced = link([...simple, contextEditEntry("ce1", "u1", { content: "replacement text" })]);
+	const replacedPlan = planPrecompute(replaced, 15);
+	assert.ok(replacedPlan);
+	assert.deepEqual(replacedPlan.activeContextEditIds, ["ce1"]);
+	assert.equal(replacedPlan.preparation.messagesToSummarize[0].content, "replacement text");
+
+	const multiple = link([
+		...simple,
+		contextEditEntry("ce2", "u1", null),
+		contextEditEntry("ce1", "a1", { content: "edited a1" }),
+	]);
+	const multiplePlan = planPrecompute(multiple, 15);
+	assert.ok(multiplePlan);
+	assert.deepEqual(multiplePlan.activeContextEditIds, ["ce2", "ce1"]);
+	assert.deepEqual(multiplePlan.preparation.messagesToSummarize[0].content, [{ type: "text", text: "edited a1" }]);
+
+	const staleEditBeforeCompaction = link([
+		userEntry("m1", text("m1")),
+		assistantEntry("m2", text("m2")),
+		contextEditEntry("ce0", "m1", null),
+		userEntry("m3", text("m3")),
+		assistantEntry("m4", text("m4")),
+		compactionEntry("comp1", { summary: "prev summary", firstKeptEntryId: "m3", tokensBefore: 100 }),
+		userEntry("m5", text("m5")),
+		assistantEntry("m6", text("m6")),
+	]);
+	const stalePlan = planPrecompute(staleEditBeforeCompaction, 15);
+	assert.ok(stalePlan);
+	assert.equal(stalePlan.compactionId, "comp1");
+	assert.equal(stalePlan.firstKeptEntryId, "m5");
+	assert.deepEqual(stalePlan.activeContextEditIds, []);
+	assert.deepEqual(activeContextEditIds(staleEditBeforeCompaction), []);
+});
+
+test("validateHeld accepts matching active context edit ids and marks a changed edit set stale", () => {
+	const simple = link([
+		userEntry("u1", text("u1")),
+		assistantEntry("a1", text("a1")),
+		userEntry("u2", text("u2")),
+		assistantEntry("a2", text("a2")),
+	]);
+	const branch = link([...simple, contextEditEntry("ce1", "u1", null)]);
+	const plan = planPrecompute(branch, 15);
+	assert.ok(plan);
+	const summary = "valid active edit summary";
+	const held = {
+		compactionId: plan.compactionId,
+		summarizedIds: plan.summarizedIds,
+		activeContextEditIds: plan.activeContextEditIds,
+		lead: 10_000,
+		keptTokens: plan.keptTokens,
+		summaryTokens: expectedSummaryTokens(summary),
+		result: { summary, firstKeptEntryId: plan.firstKeptEntryId },
+	};
+	assert.deepEqual(validateHeld(held, { branch, limit: 1_000_000 }), {
+		status: "ready",
+		summaryTokens: expectedSummaryTokens(summary),
+		keptTokens: plan.keptTokens,
+	});
+	const changed = link([...branch, contextEditEntry("ce2", "a1", null)]);
+	const stale = validateHeld(held, { branch: changed, limit: 1_000_000 });
+	assert.equal(stale.status, "stale");
+	assert.equal(stale.reason, "context edits changed on this branch");
+	const keptPlan = planPrecompute(simple, 15);
+	assert.ok(keptPlan);
+	const keptHeld = {
+		compactionId: keptPlan.compactionId,
+		summarizedIds: keptPlan.summarizedIds,
+		activeContextEditIds: keptPlan.activeContextEditIds,
+		lead: 10_000,
+		keptTokens: keptPlan.keptTokens,
+		summaryTokens: expectedSummaryTokens(summary),
+		result: { summary, firstKeptEntryId: keptPlan.firstKeptEntryId },
+	};
+	assert.equal(validateHeld(keptHeld, { branch: simple, limit: 1_000_000 }).status, "ready");
+	const keptEditedBranch = link([...simple, contextEditEntry("ce2", "u2", null)]);
+	const keptStale = validateHeld(keptHeld, { branch: keptEditedBranch, limit: 1_000_000 });
+	assert.equal(keptStale.status, "stale");
+	assert.equal(keptStale.reason, "context edits changed on this branch");
+
+	const ordered = link([
+		...simple,
+		contextEditEntry("ceA", "u1", null),
+		contextEditEntry("ceB", "a1", { content: "edited a1" }),
+	]);
+	const orderedPlan = planPrecompute(ordered, 15);
+	assert.ok(orderedPlan);
+	const orderedHeld = {
+		compactionId: orderedPlan.compactionId,
+		summarizedIds: orderedPlan.summarizedIds,
+		activeContextEditIds: orderedPlan.activeContextEditIds,
+		lead: 10_000,
+		keptTokens: orderedPlan.keptTokens,
+		summaryTokens: expectedSummaryTokens(summary),
+		result: { summary, firstKeptEntryId: orderedPlan.firstKeptEntryId },
+	};
+	assert.equal(validateHeld(orderedHeld, { branch: ordered, limit: 1_000_000 }).status, "ready");
+	const swapped = link([
+		...simple,
+		contextEditEntry("ceB", "a1", { content: "edited a1" }),
+		contextEditEntry("ceA", "u1", null),
+	]);
+	const reordered = validateHeld(orderedHeld, { branch: swapped, limit: 1_000_000 });
+	assert.equal(reordered.status, "stale");
+	assert.equal(reordered.reason, "context edits changed on this branch");
+
+	const staleEditBeforeCompaction = link([
+		userEntry("m1", text("m1")),
+		assistantEntry("m2", text("m2")),
+		contextEditEntry("ce0", "m1", null),
+		userEntry("m3", text("m3")),
+		assistantEntry("m4", text("m4")),
+		compactionEntry("comp1", { summary: "prev summary", firstKeptEntryId: "m3", tokensBefore: 100 }),
+		userEntry("m5", text("m5")),
+		assistantEntry("m6", text("m6")),
+	]);
+	const stalePlan = planPrecompute(staleEditBeforeCompaction, 15);
+	assert.ok(stalePlan);
+	const staleHeld = {
+		compactionId: stalePlan.compactionId,
+		summarizedIds: stalePlan.summarizedIds,
+		activeContextEditIds: stalePlan.activeContextEditIds,
+		lead: 10_000,
+		keptTokens: stalePlan.keptTokens,
+		summaryTokens: expectedSummaryTokens(summary),
+		result: { summary, firstKeptEntryId: stalePlan.firstKeptEntryId },
+	};
+	assert.equal(validateHeld(staleHeld, { branch: staleEditBeforeCompaction, limit: 1_000_000 }).status, "ready");
+	assert.equal(sameActiveContextEditIds(["a", "b"], ["a", "b"]), true);
+	assert.equal(sameActiveContextEditIds(["a", "b"], ["b", "a"]), false);
+	assert.equal(sameActiveContextEditIds(["a"], ["a", "b"]), false);
 });
 
 test("system messages are excluded from summarized messages but counted in kept and before tokens", () => {
@@ -482,6 +617,7 @@ test("validateHeld accepts ready at the exact fit boundary and rejects one token
 	const held = {
 		compactionId: plan.compactionId,
 		summarizedIds: plan.summarizedIds,
+		activeContextEditIds: plan.activeContextEditIds,
 		lead,
 		keptTokens: plan.keptTokens,
 		summaryTokens,
@@ -522,6 +658,7 @@ test("validateHeld recomputes kept and summary tokens from the current branch an
 	const held = {
 		compactionId: plan.compactionId,
 		summarizedIds: plan.summarizedIds,
+		activeContextEditIds: plan.activeContextEditIds,
 		lead,
 		keptTokens: plan.keptTokens,
 		summaryTokens: storedSummaryTokens,
@@ -544,7 +681,7 @@ test("validateHeld recomputes kept and summary tokens from the current branch an
 	assert.deepEqual(grownUnfit, { status: "unfit", reason: "summary no longer fits" });
 });
 
-test("validateHeld marks stale kinds for context edit, empty summary, lineage, missing ids, and first kept", () => {
+test("validateHeld marks stale kinds for changed edit ids, empty summary, lineage, missing ids, and first kept", () => {
 	const branch = link([
 		userEntry("u1", text("u1")),
 		assistantEntry("a1", text("a1")),
@@ -558,6 +695,7 @@ test("validateHeld marks stale kinds for context edit, empty summary, lineage, m
 	const makeHeld = (overrides = {}, resultOverrides = {}) => ({
 		compactionId: plan.compactionId,
 		summarizedIds: plan.summarizedIds,
+		activeContextEditIds: plan.activeContextEditIds,
 		lead,
 		keptTokens: plan.keptTokens,
 		summaryTokens: expectedSummaryTokens(summary),
@@ -573,7 +711,7 @@ test("validateHeld marks stale kinds for context edit, empty summary, lineage, m
 	const editedBranch = link([...branch, contextEditEntry("ce1", "u1", null)]);
 	const edited = validateHeld(makeHeld(), { branch: editedBranch, limit });
 	assert.equal(edited.status, "stale");
-	assert.match(edited.reason, /context edit/);
+	assert.equal(edited.reason, "context edits changed on this branch");
 
 	const empty = validateHeld(makeHeld({}, { summary: "  \n\t " }), { branch, limit });
 	assert.equal(empty.status, "stale");
@@ -616,6 +754,7 @@ test("validateHeld marks stale kinds for context edit, empty summary, lineage, m
 	const compactedHeld = {
 		compactionId: compactedPlan.compactionId,
 		summarizedIds: compactedPlan.summarizedIds,
+		activeContextEditIds: compactedPlan.activeContextEditIds,
 		lead,
 		keptTokens: compactedPlan.keptTokens,
 		summaryTokens: expectedSummaryTokens(summary),

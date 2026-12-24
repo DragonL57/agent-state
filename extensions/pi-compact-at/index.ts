@@ -650,7 +650,6 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 		if (!snapshot.settings.enabled) return;
 		if (summarizer.availability(ctx).ok === false) return;
 		const branch = ctx.sessionManager.getBranch();
-		if (branch.some((entry) => entry.type === "context_edit")) return;
 		const draft = await precomputer.take({ branch, limit: snapshot.limit });
 		if (draft === undefined) return;
 		ctx.ui.notify(`pi-compact-at: compacted at ${formatTokens(snapshot.usedTokens)} tokens with the background summary.`, "info");

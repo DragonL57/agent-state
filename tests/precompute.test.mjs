@@ -222,7 +222,7 @@ test("record feeds status snapshots without starting or changing precompute stat
 	controller.record({ branch: editedBranch(), usedTokens: 320_000, limit: LIMIT, keepRecentTokens: KEEP });
 	assert.equal(
 		controller.statusLine(null),
-		"precompute: idle (blocked: context edits on this branch)",
+		"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
 	);
 	controller.record({ branch, usedTokens: BAND_START, limit: LIMIT, keepRecentTokens: KEEP });
 	assert.equal(summarizer.calls.length, 0);
@@ -315,34 +315,102 @@ test("band edges use the lead formula for small limits and later cycle starts", 
 	assert.equal(thirtyStart.statusLine(null), "precompute: preparing (background summary)");
 });
 
-test("context edits block precompute and abort a preparing job", async () => {
+test("preparing stays preparing while active edit ids match and aborts to idle when they change", async () => {
 	const summarizer = controlledSummarizer();
 	const edited = editedBranch();
-	const blocked = createPrecomputer({ summarize: summarizer.summarize });
-	observing(blocked, edited, BAND_START);
-	assert.equal(summarizer.calls.length, 0);
-	assert.equal(
-		blocked.statusLine(null),
-		"precompute: idle (blocked: context edits on this branch)",
-	);
+	const controller = createPrecomputer({ summarize: summarizer.summarize });
+	enterBand(controller, edited);
+	assert.equal(summarizer.calls.length, 1);
+	observing(controller, edited, BAND_START + 1_000);
+	assert.equal(summarizer.calls.length, 1);
+	assert.equal(summarizer.calls[0].signal.aborted, false);
+	assert.equal(controller.statusLine(null), "precompute: preparing (background summary)");
 
+	const changed = link([...edited, contextEditEntry("ce2", "a1", null)]);
+	observing(controller, changed, BAND_START + 2_000);
+	assert.equal(summarizer.calls[0].signal.aborted, true);
+	assert.equal(controller.statusLine(null), "precompute: idle (waiting for the next turn)");
+	summarizer.calls[0].reject(abortError());
+	await tick();
+	assert.equal(controller.statusLine(null), "precompute: idle (waiting for the next turn)");
+	assert.equal(summarizer.calls.length, 1);
+});
+
+test("precompute starts with active projected context edits and ignores stale edits before compaction", () => {
+	const summarizer = controlledSummarizer();
+	const edited = editedBranch();
+	const controller = createPrecomputer({ summarize: summarizer.summarize });
+	enterBand(controller, edited);
+	assert.equal(summarizer.calls.length, 1);
+	assert.deepEqual(summarizer.calls[0].plan.activeContextEditIds, ["ce1"]);
+	assert.equal(controller.statusLine(null), "precompute: preparing (background summary)");
+
+	const replacedSummarizer = controlledSummarizer();
+	const replaced = link([...simpleBranch(), contextEditEntry("ce1", "u1", { content: "replacement text" })]);
+	const replacedController = createPrecomputer({ summarize: replacedSummarizer.summarize });
+	enterBand(replacedController, replaced);
+	assert.equal(replacedSummarizer.calls.length, 1);
+	assert.deepEqual(replacedSummarizer.calls[0].plan.activeContextEditIds, ["ce1"]);
+	assert.equal(replacedController.statusLine(null), "precompute: preparing (background summary)");
+
+	const staleEditBeforeCompaction = link([
+		userEntry("m1", text("m1")),
+		assistantEntry("m2", text("m2")),
+		contextEditEntry("ce0", "m1", null),
+		userEntry("m3", text("m3")),
+		assistantEntry("m4", text("m4")),
+		compactionEntry("comp1", { summary: "prev summary", firstKeptEntryId: "m3", tokensBefore: 100 }),
+		userEntry("m5", text("m5")),
+		assistantEntry("m6", text("m6")),
+	]);
+	const staleSummarizer = controlledSummarizer();
+	const staleController = createPrecomputer({ summarize: staleSummarizer.summarize });
+	enterBand(staleController, staleEditBeforeCompaction);
+	assert.equal(staleSummarizer.calls.length, 1);
+	assert.deepEqual(staleSummarizer.calls[0].plan.activeContextEditIds, []);
+	assert.equal(staleController.statusLine(null), "precompute: preparing (background summary)");
+});
+
+
+test("failed-state retry starts with active projected context edits", async () => {
+	const summarizer = controlledSummarizer();
+	const controller = createPrecomputer({ summarize: summarizer.summarize });
+	const edited = editedBranch();
+	enterBand(controller, edited);
+	assert.equal(summarizer.calls.length, 1);
+	summarizer.calls[0].reject(new Error("first failure"));
+	await tick();
+	observing(controller, edited, BAND_START + 1_000);
+	assert.equal(summarizer.calls.length, 2);
+	assert.deepEqual(summarizer.calls[1].plan.activeContextEditIds, ["ce1"]);
+	assert.equal(controller.statusLine(null), "precompute: preparing (background summary)");
+});
+test("take at the threshold aborts a preparing job when active context edits changed without observe", async () => {
+	const summarizer = controlledSummarizer();
 	const controller = createPrecomputer({ summarize: summarizer.summarize });
 	const branch = simpleBranch();
 	enterBand(controller, branch);
 	assert.equal(summarizer.calls.length, 1);
-	observing(controller, edited, BAND_START + 1_000);
+	controller.record({ branch, usedTokens: LIMIT, limit: LIMIT, keepRecentTokens: KEEP });
+	const changed = link([...branch, contextEditEntry("ce1", "u1", null)]);
+	let resolvedBeforeSettle = false;
+	let draft = "pending";
+	const pending = controller.take({ branch: changed, limit: LIMIT }).then((value) => {
+		resolvedBeforeSettle = true;
+		draft = value;
+	});
+	await tick();
+	const resolvedWithoutWaiting = resolvedBeforeSettle;
+	summarizer.calls[0].reject(abortError());
+	await pending;
+	await tick();
+	assert.equal(resolvedWithoutWaiting, true);
+	assert.equal(draft, undefined);
 	assert.equal(summarizer.calls[0].signal.aborted, true);
 	assert.equal(
 		controller.statusLine(null),
-		"precompute: idle (blocked: context edits on this branch)",
+		"precompute: idle (at threshold; the next completed turn uses pi's normal compaction)",
 	);
-	summarizer.calls[0].reject(abortError());
-	await tick();
-	assert.equal(
-		controller.statusLine(null),
-		"precompute: idle (blocked: context edits on this branch)",
-	);
-	assert.equal(summarizer.calls.length, 1);
 });
 
 test("no room before the threshold skips starting a job", () => {
@@ -653,6 +721,27 @@ test("held revalidation on observe counts attempts and starts only one fresh job
 	assert.equal(await controller.take({ branch: changed, limit: LIMIT }), undefined);
 });
 
+test("held revalidation on observe treats changed active context edit ids as stale and restarts", async () => {
+	const branch = simpleBranch();
+	const plan = planPrecompute(branch, KEEP);
+	assert.ok(plan);
+	const summarizer = controlledSummarizer();
+	const controller = createPrecomputer({ summarize: summarizer.summarize });
+	enterBand(controller, branch);
+	summarizer.calls[0].resolve({
+		summary: SUMMARY,
+		firstKeptEntryId: plan.firstKeptEntryId,
+		tokensBefore: plan.tokensBefore,
+	});
+	await tick();
+	assert.equal(controller.statusLine(null), "precompute: held (summary 7 tokens, kept 30 tokens)");
+
+	observing(controller, editedBranch(), BAND_START + 1_000);
+	assert.equal(summarizer.calls.length, 2);
+	assert.deepEqual(summarizer.calls[1].plan.activeContextEditIds, ["ce1"]);
+	assert.equal(controller.statusLine(null), "precompute: preparing (background summary)");
+});
+
 test("held status updates kept token counts when the branch grows", async () => {
 	const summarizer = controlledSummarizer();
 	const controller = createPrecomputer({ summarize: summarizer.summarize });
@@ -735,7 +824,7 @@ test("take rejects stale or unfit held summaries without applying or starting an
 	assert.equal(await staleController.take({ branch: edited, limit: LIMIT }), undefined);
 	assert.equal(
 		staleController.statusLine(null),
-		"precompute: failed (falls back to pi's normal compaction): context edits on this branch",
+		"precompute: failed (falls back to pi's normal compaction): context edits changed on this branch",
 	);
 	assert.equal(staleSummarizer.calls.length, 1);
 	observing(staleController, branch, BAND_START + 1_000);
@@ -747,6 +836,23 @@ test("take rejects stale or unfit held summaries without applying or starting an
 		"precompute: failed (falls back to pi's normal compaction; retries paused until the next compaction, model change, or new session): second failure";
 	assert.equal(staleController.statusLine(null), pausedLine);
 	observing(staleController, branch, BAND_START + 2_000);
+
+	const keptStaleSummarizer = controlledSummarizer();
+	const keptStaleController = createPrecomputer({ summarize: keptStaleSummarizer.summarize });
+	enterBand(keptStaleController, branch);
+	keptStaleSummarizer.calls[0].resolve({
+		summary: SUMMARY,
+		firstKeptEntryId: plan.firstKeptEntryId,
+		tokensBefore: plan.tokensBefore,
+	});
+	await tick();
+	const keptEdited = link([...branch, contextEditEntry("ce1", "u2", null)]);
+	assert.equal(await keptStaleController.take({ branch: keptEdited, limit: LIMIT }), undefined);
+	assert.equal(
+		keptStaleController.statusLine(null),
+		"precompute: failed (falls back to pi's normal compaction): context edits changed on this branch",
+	);
+	assert.equal(keptStaleSummarizer.calls.length, 1);
 	assert.equal(staleSummarizer.calls.length, 2);
 	assert.equal(staleController.statusLine(null), pausedLine);
 

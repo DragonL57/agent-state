@@ -1,10 +1,13 @@
 ---
+superseded_by: decision-15
+updated_date: '2026-12-24T13:26:05Z'
 id: decision-10
 title: Background precompute for pi-compact-at
 date: '2026-12-23T12:42:00Z'
-status: accepted
+status: superseded
 ---
 ## Context
+<!-- SECTION:CONTEXT:BEGIN -->
 
 On this host pi 1.11.0 awaits a summarization call when auto compaction triggers at the threshold. `@lll9p/pi-better-compaction@0.7.4` loads from `settings.packages` before local `settings.extensions[]`. `ExtensionRunner.emit` awaits every `session_before_compact` handler in load order and keeps the last non-undefined result. On this host better-compaction has a configured `compactionModel` that differs from the session model, so its handler enters Branch 2 and calls pi's synchronous `compact()` (`src/native-fallback.ts:120-155`) before `pi-compact-at`'s handler runs. A held summary returned from `pi-compact-at`'s `session_before_compact` handler does not avoid the wait: better-compaction already summarized synchronously, and the held result would overwrite that summary while double-billing both calls.
 
@@ -12,7 +15,9 @@ Pi 1.11.0's `turn_end` boundary draft (`CompactionEntryDraft[]`, `dist/core/exte
 
 The background summary must match the model and thinking that better-compaction's configured-model fallback uses, or pi's default model and thinking. That config lives in the host-local `~/.pi/agent/extensions/pi-better-compaction/config.json`, is parsed with package-specific leniency that is not exported, and includes native-provider routes (`anthropic-messages` and `responsesCompactApis`) that precompute must not override. The owner chose to upgrade `pi-compact-at` rather than install `@nothumanwork/pi-background-compaction`, and the repository devDependency `@earendil-works/pi-coding-agent` is pinned to `1.11.0` to match the runtime and boundary-draft API.
 
+<!-- SECTION:CONTEXT:END -->
 ## Decision
+<!-- SECTION:DECISION:BEGIN -->
 
 - **Mechanism: `turn_end` boundary draft held until threshold.** While usage is below the resolved threshold `T` and inside a precompute band, `pi-compact-at` starts one background summary job. `cycleStart` is fixed at the first below-threshold observation after a reset (capped at `T`), and the lead is `min(60,000, max(8,000, floor((T - cycleStart) / 2)))` tokens, so the band starts at `max(0, T - lead)`. Before starting, `minimumPostSwapTokens(branch, keepRecentTokens)` estimates the system-message tokens plus `keepRecentTokens` plus one summary token; if that exceeds `limit - lead`, no job starts and status names the no-room state. The job calls pi 1.11.0's exported `compact()` with the model and thinking that better-compaction's Branch 2 would use: configured `compactionModel` and `compactionThinkingLevel` when config is enabled and a different model resolves through the model registry, otherwise the session model and thinking. `compact()` owns the prompt, split-turn merge, file details, usage, output limit, and retry and timeout policy, with `cacheRetention: "none"` (no cached-prefix discount); there is no separate prompt. One job runs per controller, never during streaming, and no draft is applied below `T`. Precompute starts only when the threshold is valid and on, compaction did not stop after futility, availability is ok, pi compaction is enabled, a context window exists, the branch has no `context_edit` entries, no held summary or job is active, failed attempts are below 2, and the minimum footprint fits. State lives only in controller memory; branch and compaction entries stay pi's, and the config is read-only.
 
@@ -26,7 +31,9 @@ The background summary must match the model and thinking that better-compaction'
 
 - **Rejected alternatives.** Returning a held result from `session_before_compact` was rejected because better-compaction's earlier handler already ran synchronous compaction on this host, double-billing both and still waiting; handler ordering is not a fix because the runner awaits every handler. Installing `@nothumanwork/pi-background-compaction` was rejected for the same hook-ordering problem with better-compaction, duplicate summarizer ownership, and living outside the tracked repository. Applying a draft early below `T` was rejected because it invalidates the prompt cache prefix earlier and shifts compaction timing; the held summary waits for `T`. Calling a different prompt or summarizer instead of pi's exported `compact()` was rejected because it duplicates better-compaction's prompt, split-turn merge, and file tags. Disabling better-compaction globally was rejected because it breaks manual and overflow compaction's model and native-provider behavior. Progressive summaries, transcript-mode cached requests, and a config toggle were deferred because they cost more code and provider-specific behavior; `/compact-at off` already disables compaction. Bounds kept: one job per controller, at most two failed attempts per cycle, abort on lifecycle events or signal, provider retries, timeout, and output limit stay pi's, and summary output is untrusted data.
 
+<!-- SECTION:DECISION:END -->
 ## Consequences
+<!-- SECTION:CONSEQUENCES:BEGIN -->
 
 - A completed turn at or above the threshold applies a valid held summary through pi's `turn_end` boundary draft and continues without a summarizer call at the hook. Deterministic tests prove zero summarizer calls there and check the draft shape; live provider latency and the token cost in real sessions are UNVERIFIED, and the prior-art 23-31 s compaction figure is external context only.
 - Draft-applied compactions emit only `entry_appended` (no `session_compact`, `compaction_start`, or `compaction_end`), so the extension relies on its status transition and one info notification; better-compaction has no `session_compact` handler, and `take` resets internal state on consumption.
@@ -36,3 +43,4 @@ The background summary must match the model and thinking that better-compaction'
 - The config adapter is pinned to better-compaction `0.7.4`; a package config change could route precompute differently from synchronous compaction until the adapter is re-pinned and retested. Pi's unexported `prepareCompaction`, projected cut, and file-op extraction are mirrored and pinned by tests, so a pi upgrade requires the same re-check.
 - The accepted `1.11.0` devDependency pin leaves one moderate transitive `semver` ReDoS advisory (GHSA-rfgr-cjwv-66j6) reported by `npm audit --json` as 2 moderate vulnerabilities (`semver` and the direct `@earendil-works/pi-coding-agent` via `semver`), with only a major downgrade to `0.79.3` available and not applied, and no package `install`, `preinstall`, or `postinstall` scripts; the dev-only local risk is accepted.
 - `README.md`, `docs/design.md`, this decision, and the `TASK-61` `CHANGELOG.md` entry record the strategy, boundary draft and event difference, config adapter and native-provider skip, unused-summary cost, missed paths, fallback rules, and rejected options.
+<!-- SECTION:CONSEQUENCES:END -->
