@@ -2,7 +2,7 @@
 id: decision-13
 title: Derive the next workflow node from marks and lint plan readiness
 date: '2026-12-23T18:18:00Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

@@ -238,6 +238,28 @@ function sampleLedger() {
 function markRecord(phase, ts, extra = {}) {
 	return { schema: 1, event: "mark", ts, phase, task: "TASK-60", ...extra };
 }
+
+const PHASES = [
+	"plan",
+	"plan-review",
+	"proceed",
+	"invariants",
+	"dispatch",
+	"review",
+	"verify",
+	"handoff",
+	"commit",
+];
+
+function chainRecords(task, phases = PHASES, extra = {}) {
+	return phases.map((phase, index) =>
+		markRecord(phase, `2026-12-22T10:00:${String(index + 1).padStart(2, "0")}Z`, {
+			task,
+			...(extra[phase] ?? {}),
+		}),
+	);
+}
+
 function setup() {
 	const root = mkdtempSync(join(tmpdir(), "riglog-"));
 	const ledgerDir = join(root, "state", "ledger");
@@ -290,10 +312,6 @@ test("mark appends a ledger line and check passes", (t) => {
 		"plan",
 		"--task",
 		"TASK-60",
-		"--unit",
-		"B",
-		"--status",
-		"ok",
 		"--note",
 		"ready",
 	]);
@@ -303,8 +321,8 @@ test("mark appends a ledger line and check passes", (t) => {
 	assert.equal(record.event, "mark");
 	assert.equal(record.phase, "plan");
 	assert.equal(record.task, "TASK-60");
-	assert.equal(record.unit, "B");
-	assert.equal(record.status, "ok");
+	assert.equal("unit" in record, false);
+	assert.equal("status" in record, false);
 	assert.equal(record.note, "ready");
 	assert.match(record.ts, /^\d{4}-\d{2}-\d{2}T.*Z$/);
 	assert.equal(Number.isNaN(Date.parse(record.ts)), false);
@@ -318,15 +336,20 @@ test("mark appends a ledger line and check passes", (t) => {
 	assert.match(checked.stdout, /ledger: 1 event\(s\), 0 problem\(s\)/);
 });
 
-test("mark refuses empty or blank --unit without changing the ledger", (t) => {
+test("mark reads legacy unit records and rejects the removed --unit flag", (t) => {
 	const env = setup();
 	t.after(() => rmSync(env.root, { recursive: true, force: true }));
 	const events = join(env.ledgerDir, "events.jsonl");
+	writeLedgerRaw(env, [markRecord("plan", "2026-12-22T10:00:00Z", { unit: "B" })]);
+	const before = readFileSync(events, "utf8");
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /ledger: 1 event\(s\), 0 problem\(s\)/);
 
-	for (const unitValue of ["", "   "]) {
+	for (const unitValue of ["B", "", "   "]) {
 		const bad = run(env, [
 			"mark",
-			"plan",
+			"plan-review",
 			"--task",
 			"TASK-60",
 			"--unit",
@@ -334,27 +357,19 @@ test("mark refuses empty or blank --unit without changing the ledger", (t) => {
 		]);
 		assert.equal(bad.status, 2, bad.stderr);
 		assert.match(bad.stderr, /--unit/);
-		assert.match(bad.stderr, /non-empty string/);
 		assert.doesNotMatch(bad.stderr, /Traceback/);
 		assert.equal(bad.stdout, "");
 	}
-	assert.equal(existsSync(events), false);
-
-	writeLedgerRaw(env, sampleLedger());
-	const before = readFileSync(events, "utf8");
-	const blank = run(env, ["mark", "plan", "--task", "TASK-60", "--unit", " "]);
-	assert.equal(blank.status, 2, blank.stderr);
-	assert.match(blank.stderr, /--unit/);
-	assert.match(blank.stderr, /non-empty string/);
-	assert.doesNotMatch(blank.stderr, /Traceback/);
 	assert.equal(readFileSync(events, "utf8"), before);
 
-	const valid = run(env, ["mark", "plan", "--task", "TASK-60", "--unit", " B "]);
-	assert.equal(valid.status, 0, valid.stderr);
-	assert.equal(JSON.parse(valid.stdout).unit, "B");
+	const ok = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
+	assert.equal(ok.status, 0, ok.stderr);
+	const record = JSON.parse(ok.stdout);
+	assert.equal("unit" in record, false);
 	const appended = readFileSync(events, "utf8").trim().split("\n");
-	assert.equal(appended.length, 3);
-	assert.equal(JSON.parse(appended[2]).unit, "B");
+	assert.equal(appended.length, 2);
+	assert.equal(JSON.parse(appended[0]).unit, "B");
+	assert.equal(JSON.parse(appended[1]).phase, "plan-review");
 });
 
 test("mark refuses an unknown phase, unknown status, and oversized note", (t) => {
@@ -1251,7 +1266,7 @@ test("two sequential marks append in order and check reports two events", (t) =>
 
 	const first = run(env, ["mark", "plan", "--task", "TASK-60"]);
 	assert.equal(first.status, 0, first.stderr);
-	const second = run(env, ["mark", "commit", "--task", "TASK-60"]);
+	const second = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
 	assert.equal(second.status, 0, second.stderr);
 
 	const lines = readFileSync(events, "utf8").trim().split("\n");
@@ -1259,7 +1274,7 @@ test("two sequential marks append in order and check reports two events", (t) =>
 	const records = lines.map((line) => JSON.parse(line));
 	assert.deepEqual(
 		records.map((record) => record.phase),
-		["plan", "commit"],
+		["plan", "plan-review"],
 	);
 	assert.equal(records[0].task, "TASK-60");
 	assert.equal(records[1].task, "TASK-60");
@@ -1269,41 +1284,9 @@ test("two sequential marks append in order and check reports two events", (t) =>
 	assert.match(checked.stdout, /ledger: 2 event\(s\), 0 problem\(s\)/);
 });
 
-test("mark accepts every phase and rejects invalid input without a traceback", (t) => {
+test("mark accepts every phase in graph order and rejects invalid input without a traceback", (t) => {
 	const env = setup();
 	t.after(() => rmSync(env.root, { recursive: true, force: true }));
-	const phases = [
-		"plan",
-		"plan-review",
-		"proceed",
-		"invariants",
-		"dispatch",
-		"review",
-		"verify",
-		"handoff",
-		"commit",
-		"stop",
-	];
-	for (const phase of phases) {
-		const marked = run(env, ["mark", phase, "--task", "TASK-60"]);
-		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
-		const record = JSON.parse(marked.stdout);
-		assert.equal(record.phase, phase);
-		assert.equal(record.task, "TASK-60");
-		assert.deepEqual(Object.keys(record).sort(), [
-			"event",
-			"phase",
-			"schema",
-			"task",
-			"ts",
-		]);
-	}
-	const failed = run(env, ["mark", "review", "--task", "TASK-60", "--status", "fail"]);
-	assert.equal(failed.status, 0, failed.stderr);
-	assert.equal(JSON.parse(failed.stdout).status, "fail");
-	const checked = run(env, ["check"]);
-	assert.equal(checked.status, 0, checked.stderr);
-	assert.match(checked.stdout, /ledger: 11 event\(s\), 0 problem\(s\)/);
 
 	for (const badTask of ["60", "TASK-XX"]) {
 		const bad = run(env, ["mark", "plan", "--task", badTask]);
@@ -1312,10 +1295,6 @@ test("mark accepts every phase and rejects invalid input without a traceback", (
 		assert.match(bad.stderr, /TASK-\d+/);
 		assert.doesNotMatch(bad.stderr, /Traceback/);
 	}
-	const trimmed = run(env, ["mark", "plan", "--task", " TASK-60 "]);
-	assert.equal(trimmed.status, 0, trimmed.stderr);
-	assert.equal(JSON.parse(trimmed.stdout).task, "TASK-60");
-
 	const missingTask = run(env, ["mark", "plan"]);
 	assert.equal(missingTask.status, 2);
 	assert.match(missingTask.stderr, /--task/);
@@ -1325,6 +1304,64 @@ test("mark accepts every phase and rejects invalid input without a traceback", (
 	assert.equal(unknown.status, 2);
 	assert.match(unknown.stderr, /bogus/);
 	assert.doesNotMatch(unknown.stderr, /Traceback/);
+
+	const trimmed = run(env, ["mark", "plan", "--task", " TASK-60 "]);
+	assert.equal(trimmed.status, 0, trimmed.stderr);
+	const trimmedRecord = JSON.parse(trimmed.stdout);
+	assert.equal(trimmedRecord.task, "TASK-60");
+	assert.deepEqual(Object.keys(trimmedRecord).sort(), [
+		"event",
+		"phase",
+		"schema",
+		"task",
+		"ts",
+	]);
+
+	const walk = [
+		["stop", null],
+		["plan-review", null],
+		["proceed", null],
+		["invariants", null],
+		["dispatch", null],
+		["review", "fail"],
+		["dispatch", null],
+		["review", null],
+		["verify", null],
+		["handoff", null],
+		["commit", null],
+	];
+	for (const [phase, status] of walk) {
+		const args = ["mark", phase, "--task", "TASK-60"];
+		if (status) args.push("--status", status);
+		const marked = run(env, args);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+		const record = JSON.parse(marked.stdout);
+		assert.equal(record.phase, phase);
+		assert.equal(record.task, "TASK-60");
+		if (status) {
+			assert.equal(record.status, status);
+			assert.deepEqual(Object.keys(record).sort(), [
+				"event",
+				"phase",
+				"schema",
+				"status",
+				"task",
+				"ts",
+			]);
+		} else {
+			assert.equal("status" in record, false);
+			assert.deepEqual(Object.keys(record).sort(), [
+				"event",
+				"phase",
+				"schema",
+				"task",
+				"ts",
+			]);
+		}
+	}
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /ledger: 12 event\(s\), 0 problem\(s\)/);
 });
 
 test("next derives every workflow node and terminal state from task marks", (t) => {
@@ -1450,7 +1487,7 @@ test("next derives every workflow node and terminal state from task marks", (t) 
 				step: 7,
 				phase: "verify",
 				title: "Verify and stop",
-				mark: "verify",
+				mark: null,
 				failed: true,
 				branches: [
 					"step 1 plan defect",
@@ -1487,11 +1524,84 @@ test("next derives every workflow node and terminal state from task marks", (t) 
 			expected: {
 				...base,
 				state: "stopped",
-				step: 3,
-				phase: "proceed",
-				title: "Resolve blockers and proceed",
-				mark: null,
 				reason: "stop condition reached",
+				note: "needs user",
+			},
+		},
+		{
+			marks: [plan, markRecord("stop", ts(9), { note: "needs user" })],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 2,
+				phase: "plan-review",
+				title: "Review the plan",
+				mark: "plan-review",
+				reason: "stop condition reached",
+				note: "needs user",
+			},
+		},
+		{
+			marks: [
+				plan,
+				markRecord("stop", ts(9), { note: "first" }),
+				markRecord("stop", "2026-12-22T10:00:10Z", { note: "last" }),
+			],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 2,
+				phase: "plan-review",
+				title: "Review the plan",
+				mark: "plan-review",
+				reason: "stop condition reached",
+				note: "last",
+			},
+		},
+		{
+			marks: [
+				plan,
+				planReview,
+				proceed,
+				invariants,
+				dispatch,
+				review,
+				{ ...verify, status: "fail" },
+				markRecord("stop", ts(9), { note: "needs user" }),
+			],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 7,
+				phase: "verify",
+				title: "Verify and stop",
+				mark: null,
+				failed: true,
+				branches: [
+					"step 1 plan defect",
+					"step 4 invariant defect",
+					"step 5 implementer defect",
+				],
+				reason: "stop condition reached",
+				note: "needs user",
+			},
+		},
+		{
+			marks: [
+				plan,
+				{ ...planReview, status: "fail", ts: ts(1) },
+				{ ...plan, ts: ts(2) },
+				{ ...planReview, status: "fail", ts: ts(3) },
+				markRecord("stop", ts(9), { note: "needs user" }),
+			],
+			expected: {
+				...base,
+				state: "stopped",
+				step: 2,
+				phase: "plan-review",
+				title: "Review the plan",
+				mark: null,
+				reason: "plan-review must-fix cap reached",
 				note: "needs user",
 			},
 		},
@@ -1519,12 +1629,41 @@ test("next prints the mark command, gates the plan before review, and skips the 
 	assert.equal(result.stderr, "");
 
 	writeLedgerRaw(env, [markRecord("verify", "2026-12-22T10:00:00Z", { status: "fail" })]);
+	result = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(result.status, 0, result.stderr);
+	const failedPayload = JSON.parse(result.stdout);
+	assert.equal(failedPayload.state, "next");
+	assert.equal(failedPayload.step, 7);
+	assert.equal(failedPayload.phase, "verify");
+	assert.equal(failedPayload.mark, null);
+	assert.equal(failedPayload.failed, true);
+	assert.deepEqual(failedPayload.branches, [
+		"step 1 plan defect",
+		"step 4 invariant defect",
+		"step 5 implementer defect",
+	]);
 	result = run(env, ["next", "--task", "TASK-60"]);
 	assert.equal(result.status, 0, result.stderr);
 	assert.match(
 		result.stdout,
 		/verify failed: fix the owning node \(step 1 plan defect, step 4 invariant defect, or step 5 implementer defect\)/,
 	);
+	assert.match(result.stdout, /mark plan --task TASK-60/);
+	assert.match(result.stdout, /mark invariants --task TASK-60/);
+	assert.match(result.stdout, /mark dispatch --task TASK-60/);
+	assert.match(result.stdout, /review runs again before verify/);
+
+	writeLedgerRaw(env, [
+		...chainRecords("TASK-60", PHASES.slice(0, 7), { verify: { status: "fail" } }),
+		markRecord("stop", "2026-12-22T10:01:00Z", { note: "needs user" }),
+	]);
+	result = run(env, ["next", "--task", "TASK-60"]);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(result.stdout, /mark plan --task TASK-60/);
+	assert.match(result.stdout, /mark invariants --task TASK-60/);
+	assert.match(result.stdout, /mark dispatch --task TASK-60/);
+	assert.match(result.stdout, /review runs again before verify/);
+	assert.doesNotMatch(result.stdout, /resume:/);
 
 	rmSync(join(env.ledgerDir, "events.jsonl"), { force: true });
 	writeTask(env.root, { doneWhen: null });
@@ -1635,9 +1774,9 @@ test("next prints done and stopped human lines without duplicating the note", (t
 	result = run(env, ["next", "--task", "TASK-60"]);
 	assert.equal(result.status, 0, result.stderr);
 	assert.equal(result.stderr, "");
-	assert.equal(
+	assert.match(
 		result.stdout.trim(),
-		"TASK-60: stopped; stop condition reached; note: needs user",
+		/^TASK-60: stopped; stop condition reached; resume: python3 -I \S+ mark plan --task TASK-60; note: needs user$/,
 	);
 	assert.equal(result.stdout.split("needs user").length - 1, 1);
 
@@ -1648,10 +1787,15 @@ test("next prints done and stopped human lines without duplicating the note", (t
 	assert.equal(data.state, "stopped");
 	assert.equal(data.reason, "stop condition reached");
 	assert.equal(data.note, "");
+	assert.equal(data.phase, "plan");
+	assert.equal(data.mark, "plan");
 	result = run(env, ["next", "--task", "TASK-60"]);
 	assert.equal(result.status, 0, result.stderr);
 	assert.equal(result.stderr, "");
-	assert.equal(result.stdout.trim(), "TASK-60: stopped; stop condition reached");
+	assert.match(
+		result.stdout.trim(),
+		/^TASK-60: stopped; stop condition reached; resume: python3 -I \S+ mark plan --task TASK-60$/,
+	);
 });
 
 test("check-plan accepts workspace isolation, multi-ID waits, prose fan-out, and single-unit fan-out", (t) => {
@@ -2134,6 +2278,15 @@ test("check validates strict JSON and optional fields at each line", (t) => {
 		{ ...base, note: "x".repeat(4097) },
 		{ ...base, owner: "extra" },
 		'{"schema": 1.0, "event": "mark", "ts": "2026-12-22T10:00:00Z", "phase": "plan", "task": "TASK-1"}',
+		{ ...base, unit: "B" },
+		{ ...base, skipped: "plan-review" },
+		{ ...base, skipped: [] },
+		{ ...base, skipped: ["proceed"] },
+		{ ...base, skipped: ["plan-review", "plan-review"] },
+		{ ...base, skipped: ["review", "plan-review"] },
+		{ ...base, skipped: ["plan-review", 3] },
+		{ ...base, skipped: null },
+		{ ...base, skipped: ["plan-review", "invariants", "dispatch", "review"] },
 	]);
 	const result = run(env, ["check"]);
 	assert.equal(result.status, 1);
@@ -2153,6 +2306,13 @@ test("check validates strict JSON and optional fields at each line", (t) => {
 		[11, /note is 4097 characters; keep it at 4096 or fewer/],
 		[12, /unknown field owner/],
 		[13, /schema must be 1/],
+		[15, /skipped must be a non-empty list/],
+		[16, /skipped must be a non-empty list/],
+		[17, /skipped phase 'proceed' is not skippable/],
+		[18, /skipped must list distinct phases/],
+		[19, /skipped must list phases in chain order/],
+		[20, /skipped must contain only phase strings/],
+		[21, /skipped must be a non-empty list/],
 	];
 	for (const [lineNumber, pattern] of expected) {
 		const matching = stderrLines.filter((line) =>
@@ -2165,6 +2325,8 @@ test("check validates strict JSON and optional fields at each line", (t) => {
 		);
 	}
 	assert.equal(stderrLines.length, expected.length);
+	assert.doesNotMatch(result.stderr, /^line 14:/m);
+	assert.doesNotMatch(result.stderr, /^line 22:/m);
 });
 
 test("mark handles a ledger without trailing newline and rejects non-regular paths", (t) => {
@@ -2173,12 +2335,12 @@ test("mark handles a ledger without trailing newline and rejects non-regular pat
 	const events = join(env.ledgerDir, "events.jsonl");
 	mkdirSync(env.ledgerDir, { recursive: true });
 	writeFileSync(events, JSON.stringify(sampleLedger()[0]));
-	const marked = run(env, ["mark", "plan", "--task", "TASK-60"]);
+	const marked = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
 	assert.equal(marked.status, 0, marked.stderr);
 	const lines = readFileSync(events, "utf8").trim().split("\n");
 	assert.equal(lines.length, 2);
 	assert.equal(JSON.parse(lines[0]).phase, "plan");
-	assert.equal(JSON.parse(lines[1]).phase, "plan");
+	assert.equal(JSON.parse(lines[1]).phase, "plan-review");
 	const checked = run(env, ["check"]);
 	assert.equal(checked.status, 0, checked.stderr);
 	assert.match(checked.stdout, /ledger: 2 event\(s\), 0 problem\(s\)/);
@@ -2207,4 +2369,665 @@ test("mark handles a ledger without trailing newline and rejects non-regular pat
 	assert.match(dirCheck.stderr, /not a regular file/);
 	assert.match(dirCheck.stderr, /events\.jsonl/);
 	assert.doesNotMatch(dirCheck.stderr, /Traceback/);
+});
+
+test("mark enforces the run graph successor order", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const refused = run(env, ["mark", "commit", "--task", "TASK-60"]);
+	assert.equal(refused.status, 2, refused.stderr);
+	assert.match(refused.stderr, /plan/);
+	assert.match(refused.stderr, /next --task TASK-60/);
+	assert.equal(existsSync(join(env.ledgerDir, "events.jsonl")), false);
+
+	assert.equal(run(env, ["mark", "plan", "--task", "TASK-60"]).status, 0);
+	const bad = run(env, ["mark", "commit", "--task", "TASK-60"]);
+	assert.equal(bad.status, 2, bad.stderr);
+	assert.match(bad.stderr, /plan-review/);
+	assert.equal(run(env, ["mark", "plan-review", "--task", "TASK-60"]).status, 0);
+	const repeat = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
+	assert.equal(repeat.status, 2, repeat.stderr);
+});
+
+test("verify fail returns to an owning node and bans skips during recovery", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(
+		env,
+		chainRecords("TASK-60", PHASES.slice(0, 7), { verify: { status: "fail" } }),
+	);
+	const next = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(next.status, 0, next.stderr);
+	const payload = JSON.parse(next.stdout);
+	assert.equal(payload.failed, true);
+	assert.equal(payload.mark, null);
+	assert.deepEqual(payload.branches, [
+		"step 1 plan defect",
+		"step 4 invariant defect",
+		"step 5 implementer defect",
+	]);
+	const human = run(env, ["next", "--task", "TASK-60"]);
+	assert.match(human.stdout, /mark dispatch/);
+	const wrong = run(env, ["mark", "handoff", "--task", "TASK-60"]);
+	assert.equal(wrong.status, 2, wrong.stderr);
+	assert.equal(run(env, ["mark", "dispatch", "--task", "TASK-60"]).status, 0);
+	const skipDuring = run(env, [
+		"mark",
+		"verify",
+		"--task",
+		"TASK-60",
+		"--skip",
+		"review",
+		"--note",
+		"skip review",
+	]);
+	assert.equal(skipDuring.status, 2, skipDuring.stderr);
+	assert.match(skipDuring.stderr, /verify/);
+	assert.match(skipDuring.stderr, /unresolved/);
+	assert.match(skipDuring.stderr, /next --task TASK-60/);
+	assert.equal(run(env, ["mark", "review", "--task", "TASK-60"]).status, 0);
+	assert.equal(run(env, ["mark", "verify", "--task", "TASK-60"]).status, 0);
+
+	writeLedgerRaw(
+		env,
+		chainRecords("TASK-61", ["plan", "plan-review"], {
+			"plan-review": { status: "fail" },
+		}),
+	);
+	assert.equal(run(env, ["mark", "plan", "--task", "TASK-61"]).status, 0);
+	const skipUnresolved = run(env, [
+		"mark",
+		"proceed",
+		"--task",
+		"TASK-61",
+		"--skip",
+		"plan-review",
+		"--note",
+		"single-file exemption",
+	]);
+	assert.equal(skipUnresolved.status, 2, skipUnresolved.stderr);
+	assert.match(skipUnresolved.stderr, /plan-review/);
+	assert.match(skipUnresolved.stderr, /unresolved/);
+	assert.match(skipUnresolved.stderr, /allowed next: plan-review/);
+	assert.doesNotMatch(skipUnresolved.stderr, /with --skip/);
+	assert.equal(run(env, ["mark", "plan-review", "--task", "TASK-61"]).status, 0);
+	assert.equal(run(env, ["mark", "proceed", "--task", "TASK-61"]).status, 0);
+	const skipAfter = run(env, [
+		"mark",
+		"verify",
+		"--task",
+		"TASK-61",
+		"--skip",
+		"invariants,dispatch,review",
+		"--note",
+		"ships no code",
+	]);
+	assert.equal(skipAfter.status, 0, skipAfter.stderr);
+	assert.deepEqual(JSON.parse(skipAfter.stdout).skipped, [
+		"invariants",
+		"dispatch",
+		"review",
+	]);
+});
+
+test("review fail return bans skips until review records without fail", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	writeLedgerRaw(env, chainRecords("TASK-60", PHASES.slice(0, 5)));
+	const failed = run(env, ["mark", "review", "--task", "TASK-60", "--status", "fail"]);
+	assert.equal(failed.status, 0, failed.stderr);
+	assert.equal(JSON.parse(failed.stdout).status, "fail");
+	assert.equal(run(env, ["mark", "dispatch", "--task", "TASK-60"]).status, 0);
+	const skipDuring = run(env, [
+		"mark",
+		"verify",
+		"--task",
+		"TASK-60",
+		"--skip",
+		"review",
+		"--note",
+		"x",
+	]);
+	assert.equal(skipDuring.status, 2, skipDuring.stderr);
+	assert.match(skipDuring.stderr, /review/);
+	assert.match(skipDuring.stderr, /unresolved/);
+	assert.match(skipDuring.stderr, /allowed next: review/);
+	assert.doesNotMatch(skipDuring.stderr, /with --skip/);
+	assert.equal(run(env, ["mark", "review", "--task", "TASK-60"]).status, 0);
+	const verified = run(env, ["mark", "verify", "--task", "TASK-60", "--status", "ok"]);
+	assert.equal(verified.status, 0, verified.stderr);
+});
+
+test("stop reads through to the pre-stop state and rejects a second stop", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	assert.equal(run(env, ["mark", "plan", "--task", "TASK-60"]).status, 0);
+	assert.equal(
+		run(env, ["mark", "stop", "--task", "TASK-60", "--note", "needs user"]).status,
+		0,
+	);
+	const second = run(env, ["mark", "stop", "--task", "TASK-60"]);
+	assert.equal(second.status, 2, second.stderr);
+	const next = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(next.status, 0, next.stderr);
+	const payload = JSON.parse(next.stdout);
+	assert.equal(payload.state, "stopped");
+	assert.equal(payload.phase, "plan-review");
+	assert.equal(payload.mark, "plan-review");
+	const human = run(env, ["next", "--task", "TASK-60"]);
+	assert.match(human.stdout, /mark plan-review/);
+	assert.equal(run(env, ["mark", "plan-review", "--task", "TASK-60"]).status, 0);
+});
+
+test("mark accepts status only on the verdict phases and omits it otherwise", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const rejected = run(env, ["mark", "plan", "--task", "TASK-60", "--status", "fail"]);
+	assert.equal(rejected.status, 2, rejected.stderr);
+	assert.match(rejected.stderr, /--status/);
+	assert.match(rejected.stderr, /plan-review, review, verify/);
+	const ok = run(env, ["mark", "plan", "--task", "TASK-60"]);
+	assert.equal(ok.status, 0, ok.stderr);
+	assert.equal("status" in JSON.parse(ok.stdout), false);
+	const review = run(env, [
+		"mark",
+		"plan-review",
+		"--task",
+		"TASK-60",
+		"--status",
+		"fail",
+	]);
+	assert.equal(review.status, 0, review.stderr);
+	assert.equal(JSON.parse(review.stdout).status, "fail");
+	for (const [phase, seed] of [
+		["plan-review", ["plan"]],
+		["review", PHASES.slice(0, 5)],
+		["verify", PHASES.slice(0, 6)],
+	]) {
+		writeLedgerRaw(env, chainRecords("TASK-61", seed));
+		const marked = run(env, ["mark", phase, "--task", "TASK-61", "--status", "ok"]);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+		assert.equal(JSON.parse(marked.stdout).status, "ok");
+	}
+});
+
+test("mark enforces every normal successor and the commit terminal state", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+	for (const phase of PHASES) {
+		const marked = run(env, ["mark", phase, "--task", "TASK-60"]);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+	}
+	assert.equal(readFileSync(events, "utf8").trim().split("\n").length, PHASES.length);
+
+	const afterCommit = run(env, ["mark", "plan", "--task", "TASK-60"]);
+	assert.equal(afterCommit.status, 2, afterCommit.stderr);
+	assert.match(afterCommit.stderr, /done at commit/);
+	assert.match(afterCommit.stderr, /next --task TASK-60/);
+	const stopAfterCommit = run(env, ["mark", "stop", "--task", "TASK-60"]);
+	assert.equal(stopAfterCommit.status, 2, stopAfterCommit.stderr);
+	assert.match(stopAfterCommit.stderr, /after commit/);
+	assert.equal(readFileSync(events, "utf8").trim().split("\n").length, PHASES.length);
+
+	const failReturn = [
+		["plan", []],
+		["plan-review", ["--status", "fail"]],
+		["plan", []],
+	];
+	for (const [phase, extra] of failReturn) {
+		const marked = run(env, ["mark", phase, "--task", "TASK-61", ...extra]);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+	}
+
+	writeLedgerRaw(env, [
+		markRecord("plan", "2026-12-22T10:00:00Z"),
+		markRecord("plan", "2026-12-22T10:00:01Z"),
+	]);
+	const resumed = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
+	assert.equal(resumed.status, 0, resumed.stderr);
+	writeLedgerRaw(env, [
+		markRecord("plan", "2026-12-22T10:00:00Z"),
+		markRecord("commit", "2026-12-22T10:00:01Z"),
+	]);
+	const doneRefused = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
+	assert.equal(doneRefused.status, 2, doneRefused.stderr);
+	assert.match(doneRefused.stderr, /done at commit/);
+});
+
+test("mark records the four skippable phases and a multi-phase skip", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const cases = [
+		{
+			task: "TASK-60",
+			phases: ["plan"],
+			phase: "proceed",
+			skip: "plan-review",
+			note: "single-file exemption",
+			skipped: ["plan-review"],
+		},
+		{
+			task: "TASK-61",
+			phases: ["plan", "plan-review", "proceed"],
+			phase: "dispatch",
+			skip: "invariants",
+			note: "ships no code",
+			skipped: ["invariants"],
+		},
+		{
+			task: "TASK-62",
+			phases: ["plan", "plan-review", "proceed", "invariants"],
+			phase: "review",
+			skip: "dispatch",
+			note: "main session writes the change",
+			skipped: ["dispatch"],
+		},
+		{
+			task: "TASK-63",
+			phases: ["plan", "plan-review", "proceed", "invariants", "dispatch"],
+			phase: "verify",
+			skip: "review",
+			note: "single-file exemption",
+			skipped: ["review"],
+		},
+		{
+			task: "TASK-64",
+			phases: ["plan", "plan-review", "proceed"],
+			phase: "verify",
+			skip: "invariants,dispatch,review",
+			note: "all three nodes do not apply",
+			skipped: ["invariants", "dispatch", "review"],
+		},
+	];
+	for (const entry of cases) {
+		writeLedgerRaw(env, chainRecords(entry.task, entry.phases));
+		const marked = run(env, [
+			"mark",
+			entry.phase,
+			"--task",
+			entry.task,
+			"--skip",
+			entry.skip,
+			"--note",
+			entry.note,
+		]);
+		assert.equal(marked.status, 0, `${entry.task} ${entry.phase}: ${marked.stderr}`);
+		const record = JSON.parse(marked.stdout);
+		assert.deepEqual(record.skipped, entry.skipped);
+		assert.equal("unit" in record, false);
+	}
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+});
+
+test("mark rejects invalid skip arguments and a first-mark skip", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+	writeLedgerRaw(env, chainRecords("TASK-65", ["plan"]));
+	const before = readFileSync(events, "utf8");
+	const reject = (args, pattern) => {
+		const result = run(env, args);
+		assert.equal(result.status, 2, `${args.join(" ")}: ${result.stdout}${result.stderr}`);
+		assert.equal(result.stdout, "");
+		assert.match(result.stderr, pattern);
+		assert.doesNotMatch(result.stderr, /Traceback/);
+	};
+	reject(["mark", "proceed", "--task", "TASK-65", "--skip", "plan-review"], /--note/);
+	reject(
+		[
+			"mark",
+			"proceed",
+			"--task",
+			"TASK-65",
+			"--skip",
+			"invariants",
+			"--note",
+			"exempt",
+		],
+		/--skip plan-review/,
+	);
+	reject(["mark", "proceed", "--task", "TASK-65"], /--skip plan-review/);
+	reject(
+		[
+			"mark",
+			"invariants",
+			"--task",
+			"TASK-65",
+			"--skip",
+			"plan-review,proceed",
+			"--note",
+			"exempt",
+		],
+		/not skippable/,
+	);
+	reject(
+		[
+			"mark",
+			"proceed",
+			"--task",
+			"TASK-65",
+			"--skip",
+			"plan-review,plan-review",
+			"--note",
+			"exempt",
+		],
+		/phase twice/,
+	);
+	reject(
+		[
+			"mark",
+			"verify",
+			"--task",
+			"TASK-65",
+			"--skip",
+			"review,plan-review",
+			"--note",
+			"exempt",
+		],
+		/chain order/,
+	);
+	reject(
+		["mark", "proceed", "--task", "TASK-65", "--skip", "", "--note", "exempt"],
+		/--skip/,
+	);
+	reject(
+		[
+			"mark",
+			"proceed",
+			"--task",
+			"TASK-65",
+			"--skip",
+			"plan-review",
+			"--note",
+			"   ",
+		],
+		/--note/,
+	);
+	assert.equal(readFileSync(events, "utf8"), before);
+	reject(
+		[
+			"mark",
+			"proceed",
+			"--task",
+			"TASK-70",
+			"--skip",
+			"plan-review",
+			"--note",
+			"exempt",
+		],
+		/first mark/,
+	);
+	assert.equal(readFileSync(events, "utf8"), before);
+});
+
+test("mark accepts a bootstrap first mark only with a note except plan and stop", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+	writeFileSync(
+		join(env.root, "backlog", "tasks", "task-67 - Bootstrap.md"),
+		"---\nid: TASK-67\n---\n",
+	);
+	assert.equal(run(env, ["mark", "plan", "--task", "TASK-60"]).status, 0);
+	assert.equal(run(env, ["mark", "stop", "--task", "TASK-61"]).status, 0);
+	const proceed = run(env, [
+		"mark",
+		"proceed",
+		"--task",
+		"TASK-62",
+		"--note",
+		"Phases: plan -> plan-review",
+	]);
+	assert.equal(proceed.status, 0, proceed.stderr);
+	const proceedRecord = JSON.parse(proceed.stdout);
+	assert.equal(proceedRecord.note, "Phases: plan -> plan-review");
+	assert.equal("skipped" in proceedRecord, false);
+	assert.equal("status" in proceedRecord, false);
+	const handoff = run(env, [
+		"mark",
+		"handoff",
+		"--task",
+		"TASK-66",
+		"--note",
+		"Phases: plan -> handoff",
+	]);
+	assert.equal(handoff.status, 0, handoff.stderr);
+	const done = run(env, [
+		"mark",
+		"commit",
+		"--task",
+		"TASK-67",
+		"--note",
+		"Phases: plan -> plan-review -> proceed -> invariants -> dispatch -> review -> verify -> handoff",
+	]);
+	assert.equal(done.status, 0, done.stderr);
+	const doneNext = run(env, ["next", "--task", "TASK-67", "--json"]);
+	assert.equal(doneNext.status, 0, doneNext.stderr);
+	assert.equal(JSON.parse(doneNext.stdout).state, "done");
+	const doneHuman = run(env, ["next", "--task", "TASK-67"]);
+	assert.equal(doneHuman.status, 0, doneHuman.stderr);
+	assert.match(doneHuman.stdout, /done at step 9/);
+
+	const lines = readFileSync(events, "utf8").trim().split("\n");
+	for (const [task, phase, extra, pattern] of [
+		["TASK-63", "proceed", [], /--note/],
+		["TASK-64", "invariants", ["--note", "   "], /--note/],
+		["TASK-65", "commit", [], /commit/],
+	]) {
+		const bad = run(env, ["mark", phase, "--task", task, ...extra]);
+		assert.equal(bad.status, 2, bad.stderr);
+		assert.match(bad.stderr, pattern);
+		assert.match(bad.stderr, /--note/);
+		assert.match(bad.stderr, /plan/);
+		assert.match(bad.stderr, /stop/);
+	}
+	assert.equal(readFileSync(events, "utf8").trim().split("\n").length, lines.length);
+	const checked = run(env, ["check"]);
+	assert.equal(checked.status, 0, checked.stderr);
+});
+
+test("mark keeps stop read-through legal and rejects stop misuse", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	assert.equal(run(env, ["mark", "plan", "--task", "TASK-60"]).status, 0);
+	assert.equal(run(env, ["mark", "plan-review", "--task", "TASK-60"]).status, 0);
+	assert.equal(run(env, ["mark", "proceed", "--task", "TASK-60"]).status, 0);
+	assert.equal(run(env, ["mark", "invariants", "--task", "TASK-60"]).status, 0);
+	const stop = run(env, ["mark", "stop", "--task", "TASK-60", "--note", "pause"]);
+	assert.equal(stop.status, 0, stop.stderr);
+	const resumed = run(env, ["mark", "dispatch", "--task", "TASK-60"]);
+	assert.equal(resumed.status, 0, resumed.stderr);
+	const second = run(env, [
+		"mark",
+		"stop",
+		"--task",
+		"TASK-60",
+		"--note",
+		"pause again",
+	]);
+	assert.equal(second.status, 0, second.stderr);
+	const consecutive = run(env, ["mark", "stop", "--task", "TASK-60"]);
+	assert.equal(consecutive.status, 2, consecutive.stderr);
+	assert.match(consecutive.stderr, /second consecutive stop/);
+	assert.match(consecutive.stderr, /next --task TASK-60/);
+	const skipFromStop = run(env, [
+		"mark",
+		"verify",
+		"--task",
+		"TASK-60",
+		"--skip",
+		"review",
+		"--note",
+		"exempt after stop",
+	]);
+	assert.equal(skipFromStop.status, 2, skipFromStop.stderr);
+	assert.match(skipFromStop.stderr, /from a stopped state/);
+
+	const nextStop = run(env, ["next", "--task", "TASK-60", "--json"]);
+	assert.equal(nextStop.status, 0, nextStop.stderr);
+	const payload = JSON.parse(nextStop.stdout);
+	assert.equal(payload.state, "stopped");
+	assert.equal(payload.phase, "review");
+	assert.equal(payload.mark, "review");
+	assert.equal(payload.note, "pause again");
+
+	const skipStop = run(env, [
+		"mark",
+		"stop",
+		"--task",
+		"TASK-61",
+		"--skip",
+		"plan-review",
+		"--note",
+		"pause",
+	]);
+	assert.equal(skipStop.status, 2, skipStop.stderr);
+	assert.match(skipStop.stderr, /--skip/);
+
+	for (const phase of PHASES) {
+		const marked = run(env, ["mark", phase, "--task", "TASK-62"]);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+	}
+	const commitStop = run(env, ["mark", "stop", "--task", "TASK-62"]);
+	assert.equal(commitStop.status, 2, commitStop.stderr);
+	assert.match(commitStop.stderr, /after commit/);
+
+	for (const [phase, status] of [
+		["plan", null],
+		["plan-review", "fail"],
+		["plan", null],
+		["plan-review", "fail"],
+		["stop", null],
+	]) {
+		const args = ["mark", phase, "--task", "TASK-63"];
+		if (status) args.push("--status", status);
+		const marked = run(env, args);
+		assert.equal(marked.status, 0, `${phase}: ${marked.stderr}`);
+	}
+	mkdirSync(join(env.root, "backlog", "tasks"), { recursive: true });
+	writeFileSync(
+		join(env.root, "backlog", "tasks", "task-63 - Cap.md"),
+		"---\nid: TASK-63\n---\n",
+	);
+	const capStop = run(env, ["next", "--task", "TASK-63", "--json"]);
+	assert.equal(capStop.status, 0, capStop.stderr);
+	const capPayload = JSON.parse(capStop.stdout);
+	assert.equal(capPayload.state, "stopped");
+	assert.equal(capPayload.phase, "plan-review");
+	assert.equal(capPayload.mark, null);
+	assert.equal(capPayload.reason, "plan-review must-fix cap reached");
+	const capHuman = run(env, ["next", "--task", "TASK-63"]);
+	assert.equal(capHuman.status, 0, capHuman.stderr);
+	assert.match(capHuman.stdout, /plan-review must-fix cap reached/);
+	assert.doesNotMatch(capHuman.stdout, /mark /);
+});
+
+test("stop after every pre-commit phase reads through to the next resume mark", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	for (const [index, phase] of PHASES.slice(0, -1).entries()) {
+		const resume = PHASES[index + 1];
+		writeLedgerRaw(env, chainRecords("TASK-60", PHASES.slice(0, index + 1)));
+		const stopped = run(env, ["mark", "stop", "--task", "TASK-60", "--note", "pause"]);
+		assert.equal(stopped.status, 0, `${phase} stop: ${stopped.stderr}`);
+		const next = run(env, ["next", "--task", "TASK-60", "--json"]);
+		assert.equal(next.status, 0, next.stderr);
+		const payload = JSON.parse(next.stdout);
+		assert.equal(payload.state, "stopped");
+		assert.equal(payload.phase, resume);
+		assert.equal(payload.mark, resume);
+		assert.equal(payload.note, "pause");
+		const resumed = run(env, ["mark", resume, "--task", "TASK-60"]);
+		assert.equal(resumed.status, 0, `${phase} resume: ${resumed.stderr}`);
+	}
+});
+
+test("mark restricts status, returns failed verify to owning nodes, and refuses corrupt ledgers", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const events = join(env.ledgerDir, "events.jsonl");
+	const nonVerdict = [
+		["plan", []],
+		["proceed", PHASES.slice(0, 2)],
+		["invariants", PHASES.slice(0, 3)],
+		["dispatch", PHASES.slice(0, 4)],
+		["handoff", PHASES.slice(0, 7)],
+		["stop", PHASES.slice(0, 8)],
+		["commit", PHASES.slice(0, 8)],
+	];
+	for (const status of ["ok", "fail"]) {
+		for (const [phase, seed] of nonVerdict) {
+			if (seed.length === 0) {
+				rmSync(events, { force: true });
+			} else {
+				writeLedgerRaw(env, chainRecords("TASK-60", seed));
+			}
+			const before = existsSync(events) ? readFileSync(events, "utf8") : null;
+			const bad = run(env, ["mark", phase, "--task", "TASK-60", "--status", status]);
+			assert.equal(bad.status, 2, `${phase} ${status}: ${bad.stderr}`);
+			assert.match(bad.stderr, /--status/);
+			assert.match(bad.stderr, /plan-review, review, verify/);
+			const after = existsSync(events) ? readFileSync(events, "utf8") : null;
+			assert.equal(after, before);
+		}
+	}
+
+	const chain = chainRecords("TASK-61", PHASES.slice(0, 7), {
+		"plan-review": { status: "ok" },
+		verify: { status: "fail" },
+	});
+	writeLedgerRaw(env, chain);
+	const refused = run(env, ["mark", "handoff", "--task", "TASK-61"]);
+	assert.equal(refused.status, 2, refused.stderr);
+	assert.match(refused.stderr, /plan/);
+	assert.match(refused.stderr, /invariants/);
+	assert.match(refused.stderr, /dispatch/);
+	assert.match(refused.stderr, /next --task TASK-61/);
+	assert.equal(readFileSync(events, "utf8").trim().split("\n").length, 7);
+
+	for (const [task, target] of [
+		["TASK-61", "plan"],
+		["TASK-62", "invariants"],
+		["TASK-63", "dispatch"],
+	]) {
+		writeLedgerRaw(
+			env,
+			chainRecords(task, PHASES.slice(0, 7), {
+				"plan-review": { status: "ok" },
+				verify: { status: "fail" },
+			}),
+		);
+		const accepted = run(env, ["mark", target, "--task", task]);
+		assert.equal(accepted.status, 0, `${task} ${target}: ${accepted.stderr}`);
+	}
+
+	writeLedgerRaw(
+		env,
+		chainRecords("TASK-61", PHASES.slice(0, 6), {
+			"plan-review": { status: "ok" },
+		}),
+	);
+	const verifyOk = run(env, [
+		"mark",
+		"verify",
+		"--task",
+		"TASK-61",
+		"--status",
+		"ok",
+	]);
+	assert.equal(verifyOk.status, 0, verifyOk.stderr);
+	assert.equal(JSON.parse(verifyOk.stdout).status, "ok");
+
+	writeLedgerRaw(env, [markRecord("plan", "2026-12-22T10:00:01Z"), "not json"]);
+	const before = readFileSync(events, "utf8");
+	const corrupt = run(env, ["mark", "plan-review", "--task", "TASK-60"]);
+	assert.equal(corrupt.status, 2, corrupt.stderr);
+	assert.match(corrupt.stderr, /line 2/);
+	assert.match(corrupt.stderr, /invalid JSON/);
+	assert.match(corrupt.stderr, /check/);
+	assert.doesNotMatch(corrupt.stderr, /Traceback/);
+	assert.equal(corrupt.stdout, "");
+	assert.equal(readFileSync(events, "utf8"), before);
 });

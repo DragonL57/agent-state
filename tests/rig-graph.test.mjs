@@ -74,6 +74,29 @@ const edgeTuples = (edges) =>
 const hasToken = (text, token) =>
 	new RegExp(`(?:^|[^A-Za-z0-9_-])${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|[^A-Za-z0-9_-])`).test(text);
 
+const assertDecision = (id) => {
+	const decisions = readdirSync(new URL("../backlog/decisions/", import.meta.url));
+	const file = decisions.find((name) => name.startsWith(id));
+	assert.ok(file, `${id} is missing`);
+	const text = read(`backlog/decisions/${file}`);
+	const frontmatter = text.match(/^---\n([\s\S]*?)\n---/);
+	assert.ok(frontmatter, `${id} has no frontmatter`);
+	assert.ok(frontmatter[1].includes(`id: ${id}`), `${id} frontmatter lost its id`);
+	for (const heading of ["## Context", "## Decision", "## Alternatives", "## Consequences"]) {
+		assert.ok(text.includes(`\n${heading}\n`), `${id} is missing ${heading}`);
+	}
+	return { frontmatter, text, flatText: flat(text) };
+};
+
+const changelogEntry = (taskId) => {
+	const unreleased = section(read("CHANGELOG.md"), "## [Unreleased]");
+	assert.ok(unreleased.includes(`### ${taskId}`), `the [Unreleased] section has no ### ${taskId} entry`);
+	const lines = unreleased.split("\n");
+	const heading = lines.findIndex((line) => line.startsWith(`### ${taskId}`));
+	const end = lines.findIndex((line, index) => index > heading && /^#{2,3}\s/.test(line));
+	return lines.slice(heading + 1, end === -1 ? lines.length : end).join("\n");
+};
+
 test("assertMermaidBlock rejects malformed Mermaid statements", () => {
 	for (const block of [
 		"flowchart TD\nA -> B",
@@ -109,6 +132,9 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 		"`.rig/playbooks/workflow.md` owns the binding procedure",
 		"`tools/riglog.py` records one mark per node in the host-local ledger",
 		"The run graph starts at Resume and ends at one local commit or a stop condition.",
+		"`tools/riglog.py mark` enforces the run graph transitions, records a `--skip` only with a non-empty `--note`, and `tools/riglog.py next` reads a trailing `stop` through to the resume node.",
+		"`tools/riglog.py mark` enforces the successor table, the owning-node fail returns, the first-mark note rule, the four `--skip` cases with a non-empty `--note`, and the recovery ban that rejects skips while a fail return is unresolved; `tools/riglog.py next` reads a trailing `stop` through to the resume mark, keeps a cap-reached stop with its cap reason, and lists the owning-node marks after a failed verify.",
+		"Handoff records the phase chain as `Phases: <phase> -> ...` in the task notes, and when the ledger has no marks for the task Resume falls back to that chain: it records the phase after the last phase with `--note <chain>`, reads through a trailing `stop` to take the successor of the phase before it, and treats a chain ending at `commit` as done with no mark. On a task with no marks on this host, the first mark is `plan`, or `stop`; any other phase in the chain, including `commit`, needs a non-empty `--note` naming that chain.",
 		"The policy graph shows where policy edits come from.",
 		"A gate that allows one cluster of observations with the same target updates one existing playbook, agent, skill, doc, or focused check; a contract change stays at the stop condition.",
 		"two failed fix attempts",
@@ -274,10 +300,22 @@ test("workflow.md carries the strict run graph, loop budgets, gate, and branch r
 	const graph = flat(section(workflow, "## The run graph"));
 	for (const phrase of [
 		"Resume is the entry node and writes no mark.",
-		"One node is each numbered step 1 through 9, in fixed order; no node is skipped, merged, or added except the single-file exemption in `AGENTS.md`.",
+		"One node is each numbered step 1 through 9, in fixed order; no node is merged or added, and a node is skipped only through one of the four skip cases in this section, including the single-file exemption in `AGENTS.md`.",
 		"Each node runs once per pass and writes its artifact and its mark.",
 		"A budgeted loop edge (plan review to plan, review must-fix to implementer) re-enters only its owning node within its two-round budget; the observation upgrade to policy stops at two failed fix attempts. A gate failure return repeats only to fix the failed check.",
 		"Every gate is a command or read-back whose output is the edge: a failed check returns to the node that owns the fix.",
+		"A skipped node does not run and is recorded in the `skipped` field of the mark that passes over it.",
+		"`tools/riglog.py mark` enforces this graph at write time: the normal successors run `plan` -> `plan-review` -> `proceed` -> `invariants` -> `dispatch` -> `review` -> `verify` -> `handoff` -> `commit`, and `commit` has no successor.",
+		"a failed `verify` returns to one of its owning nodes, `plan`, `invariants`, or `dispatch`, and after the fix the run reaches `verify` again through `review`.",
+		"A rejected mark exits 2, appends nothing, names every allowed next phase or that the task is done at `commit`, and points at `next --task <TASK-id>`.",
+		"`--status ok` and `--status fail` are accepted only on `plan-review`, `review`, and `verify`; omitting `--status` writes no `status` key.",
+		"`--skip <phase,phase>` on `mark` lists the exact phases passed over between the normal next phase and the requested phase, in chain order, and requires a non-empty `--note`; the record stores them in `skipped`.",
+		"The four skip cases are `plan-review` for the single-file exemption in `AGENTS.md`, `review` for the single-file exemption in `AGENTS.md`, `invariants` when the change ships no code, and `dispatch` when the main session writes the change itself (no delegated implementer).",
+		"`--skip` is rejected on a first mark, on a fail return, on `stop`, from a stopped state, and while any fail return is unresolved.",
+		"A fail return is unresolved from a `fail` mark on `plan-review`, `review`, or `verify` until that same phase records without `fail`; while any fail return is unresolved, `mark` rejects `--skip` and names the unresolved phase.",
+		"`mark stop` is legal after any phase except `commit` and is not legal as a second consecutive `stop`; the transition check and `next` read trailing `stop` marks through to the marks before them, so a stopped task resumes at the mark its pre-stop state reaches, and `next` prints that resume mark command or the owning-node marks after a failed verify on the stopped line.",
+		"A stop after a fail cap keeps the cap stopped payload and adds the stop note, and its human line prints no mark command.",
+		"On a task with no marks on this host, the first mark is `plan`, or `stop`; any other phase in the chain, including `commit`, is a first mark only with a non-empty `--note` naming the task's recorded phase chain.",
 		"The branch edges are:",
 		"Step 1 (plan) check-plan gate: passes to step 2, or returns to step 1.",
 		"Step 2 (plan-review): a must-fix verdict returns to step 1, or proceeds to step 3.",
@@ -386,6 +424,26 @@ test("workflow.md numbers each step with its ledger marks and keeps the gate in 
 	assert.ok(
 		normalPathIndex < proceedMarkIndex,
 		"workflow step 3 puts the proceed mark before the normal-path sentence",
+	);
+	assert.ok(
+		stepThree.includes(
+			"For a single-file change under the exemption in `AGENTS.md`, record `proceed` with `--skip plan-review` and a non-empty `--note` per the skip cases in `## The run graph`.",
+		),
+		"workflow step 3 does not point the single-file skip at the run graph rule",
+	);
+	const stepSeven = slices.get("7. **Verify and stop.**");
+	assert.ok(
+		stepSeven.includes(
+			"After a failed verify mark, re-enter its owning node, `plan`, `invariants`, or `dispatch`, fix the defect, and reach `review` again before recording `verify`; see `## The run graph`.",
+		),
+		"workflow step 7 does not name the owning-node return and review rerun",
+	);
+	const stepEight = slices.get("8. **Hand off the session state**");
+	assert.ok(
+		stepEight.includes(
+			'Append the recorded phase chain to the task notes as `Phases: <phase> -> ...`, joining the `phase` values of the `marks` array in order from `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" graph --task <TASK-id> --json`.',
+		),
+		"workflow step 8 does not append the recorded phase chain",
 	);
 });
 
@@ -511,18 +569,8 @@ test("parallel.md owns the ### Graph rig-graph plan block and its rules", () => 
 });
 
 test("decision-9 records the graph-view decision", () => {
-	const decisions = readdirSync(new URL("../backlog/decisions/", import.meta.url));
-	const file = decisions.find((name) => name.startsWith("decision-9"));
-	assert.ok(file, "decision-9 is missing");
-	const text = read(`backlog/decisions/${file}`);
-	const frontmatter = text.match(/^---\n([\s\S]*?)\n---/);
-	assert.ok(frontmatter, "decision-9 has no frontmatter");
-	assert.ok(frontmatter[1].includes("id: decision-9"), "decision-9 frontmatter lost its id");
+	const { frontmatter, flatText } = assertDecision("decision-9");
 	assert.ok(frontmatter[1].includes("status: accepted"), "decision-9 frontmatter lost its accepted status");
-	for (const heading of ["## Context", "## Decision", "## Alternatives", "## Consequences"]) {
-		assert.ok(text.includes(`\n${heading}\n`), `decision-9 is missing ${heading}`);
-	}
-	const flatText = flat(text);
 	for (const phrase of [
 		"TASK-60",
 		"Resume is the entry node and writes no mark.",
@@ -560,11 +608,9 @@ test("decision-9 records the graph-view decision", () => {
 });
 
 test("the CHANGELOG Unreleased section carries the TASK-60 entry", () => {
-	const changelog = read("CHANGELOG.md");
-	const unreleased = section(changelog, "## [Unreleased]");
-	assert.ok(unreleased.includes("### TASK-60"), "the [Unreleased] section has no ### TASK-60 entry");
-	assert.ok(unreleased.includes("riglog"), "the [Unreleased] section does not name riglog");
-	assert.ok(unreleased.includes("decision-9"), "the [Unreleased] section does not name decision-9");
+	const entry = changelogEntry("TASK-60");
+	assert.ok(entry.includes("riglog"), "the TASK-60 changelog entry does not name riglog");
+	assert.ok(entry.includes("decision-9"), "the TASK-60 changelog entry does not name decision-9");
 });
 
 
@@ -574,6 +620,12 @@ test("workflow.md Resume, run graph, and must-fix steps name riglog.py next and 
 	assert.ok(
 		flat(section(workflow, "## Resume")).includes(command),
 		"workflow Resume does not name the next command",
+	);
+	assert.ok(
+		flat(section(workflow, "## Resume")).includes(
+			"When the host-local ledger has no marks for the task and its notes carry a `Phases:` line, read the last phase in that chain; when it is `stop`, read through trailing stops to the phase before and take its successor; record the phase after the last phase with `--note <chain>`; treat a chain ending at `commit` as done, with no mark.",
+		),
+		"workflow Resume does not carry the phase-chain fallback",
 	);
 	assert.ok(
 		flat(section(workflow, "## The run graph")).includes(
@@ -622,17 +674,8 @@ test("workflow.md Resume, run graph, and must-fix steps name riglog.py next and 
 });
 
 test("decision-13 records the next-node and plan-readiness decision", () => {
-	const decisions = readdirSync(new URL("../backlog/decisions/", import.meta.url));
-	const file = decisions.find((name) => name.startsWith("decision-13"));
-	assert.ok(file, "decision-13 is missing");
-	const text = read(`backlog/decisions/${file}`);
-	const frontmatter = text.match(/^---\n([\s\S]*?)\n---/);
-	assert.ok(frontmatter, "decision-13 has no frontmatter");
-	assert.ok(frontmatter[1].includes("id: decision-13"), "decision-13 frontmatter lost its id");
-	assert.ok(frontmatter[1].includes("status: accepted"), "decision-13 frontmatter lost its accepted status");
-	for (const heading of ["## Context", "## Decision", "## Alternatives", "## Consequences"]) {
-		assert.ok(text.includes(`\n${heading}\n`), `decision-13 is missing ${heading}`);
-	}
+	const { frontmatter, text } = assertDecision("decision-13");
+	assert.ok(frontmatter[1].includes("status: superseded"), "decision-13 frontmatter lost its superseded status");
 	const context = flat(section(text, "## Context"));
 	assert.ok(context.includes("TASK-65"), "decision-13 Context does not name TASK-65");
 	const decision = flat(section(text, "## Decision"));
@@ -646,14 +689,51 @@ test("decision-13 records the next-node and plan-readiness decision", () => {
 });
 
 test("the CHANGELOG Unreleased section carries the TASK-65 entry", () => {
-	const changelog = read("CHANGELOG.md");
-	const unreleased = section(changelog, "## [Unreleased]");
-	assert.ok(unreleased.includes("### TASK-65"), "the [Unreleased] section has no ### TASK-65 entry");
-	const lines = unreleased.split("\n");
-	const heading = lines.findIndex((line) => line.startsWith("### TASK-65"));
-	assert.ok(heading !== -1, "the ### TASK-65 heading is not at the start of a line");
-	const end = lines.findIndex((line, index) => index > heading && /^#{2,3}\s/.test(line));
-	const entry = lines.slice(heading + 1, end === -1 ? lines.length : end).join("\n");
+	const entry = changelogEntry("TASK-65");
 	assert.ok(hasToken(entry, "next"), "the TASK-65 changelog entry body does not name the delimited next token");
 	assert.ok(hasToken(entry, "decision-13"), "the TASK-65 changelog entry body does not name decision-13");
+});
+
+test("decision-14 records the enforced run-graph decision", () => {
+	const { frontmatter, flatText } = assertDecision("decision-14");
+	assert.ok(frontmatter[1].includes("status: accepted"), "decision-14 frontmatter lost its accepted status");
+	for (const phrase of [
+		"TASK-66",
+		"decision-13",
+		"superseded",
+		"including `commit`",
+		"Leave marks order-free and rely on prose.",
+		"Lint historical mark order inside `riglog.py check`.",
+		"Keep the ledger in Git or sync it between hosts.",
+		"Allow permissive skips without a note or during fail recovery.",
+		"Add a verify-fail round cap in `riglog.py`.",
+		"Rewrite historical ledger lines or keep `--unit` writes.",
+		"Rejected",
+		"`--skip <phase,phase>`",
+		"skipped",
+		"recovery ban",
+		"review runs again before verify",
+		"stop after a fail cap",
+		"`Phases: <phase> -> ...`",
+		"`--note <chain>`",
+		"`marks` array",
+	]) {
+		assert.ok(flatText.includes(phrase), `decision-14 is missing: ${phrase}`);
+	}
+});
+
+test("the CHANGELOG Unreleased section carries the TASK-66 entry", () => {
+	const entry = changelogEntry("TASK-66");
+	for (const token of [
+		"--skip",
+		"skipped",
+		"decision-14",
+		"decision-13",
+		"workflow.md",
+		"README.md",
+		"review runs again before verify",
+		"Resume fallback",
+	]) {
+		assert.ok(hasToken(entry, token), `the TASK-66 changelog entry does not name ${token}`);
+	}
 });

@@ -3,7 +3,7 @@
 
 Commands:
 
-    mark       append one phase mark to the ledger
+    mark       enforce the run graph and append one phase mark
     check-plan validate a task's ### Graph rig-graph plan block
     report     report session and ledger speed metrics
     brief      print a one-line speed summary
@@ -11,9 +11,15 @@ Commands:
     next       print the next workflow node from task marks
     check      validate every ledger line
 
-The ledger is host-local at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger,
-else ~/.local/state/rig/ledger, with events in events.jsonl. Session JSONL
-files are read only.
+`mark` enforces the phase order, owning-node fail returns, the first-mark rule
+(`plan` and `stop` need no note; any other phase, including `commit`, needs a
+non-empty `--note` naming the recorded chain), skip cases with the recovery ban,
+status restriction, and read-through of trailing `stop` marks; rejection text
+lists only reachable non-skip phases and names any `--skip` ban, and `next` reads
+trailing stops through to the resume node.
+The ledger is host-local at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger, else
+~/.local/state/rig/ledger, with events in events.jsonl. Session JSONL files are
+read only.
 """
 from __future__ import annotations
 
@@ -28,7 +34,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-PHASES = (
+LINEAR_PHASES = (
     "plan",
     "plan-review",
     "proceed",
@@ -38,15 +44,22 @@ PHASES = (
     "verify",
     "handoff",
     "commit",
-    "stop",
 )
+PHASES = (*LINEAR_PHASES, "stop")
 STATUSES = ("ok", "fail")
+SKIPPABLE_PHASES = ("plan-review", "invariants", "dispatch", "review")
+STATUS_PHASES = ("plan-review", "review", "verify")
+OWNING_RETURNS = {
+    "plan-review": ("plan",),
+    "review": ("dispatch",),
+    "verify": ("plan", "invariants", "dispatch"),
+}
 ISOLATIONS = ("shared", "worktree", "workspace")
 EXPECTED_KEYS = ("files", "waits", "check", "isolation", "turns")
 TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite", "reasoning")
 COUNTED_TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite")
 LEDGER_KEYS = frozenset(
-    ("schema", "event", "ts", "phase", "task", "unit", "status", "note")
+    ("schema", "event", "ts", "phase", "task", "unit", "status", "note", "skipped")
 )
 NOTE_LIMIT = 4096
 DEFAULT_LIMIT = 20
@@ -81,14 +94,8 @@ WORKFLOW_NODES = {
     "commit": (9, "Learn and commit once"),
 }
 NEXT_PHASE = {
-    "plan": "plan-review",
-    "plan-review": "proceed",
-    "proceed": "invariants",
-    "invariants": "dispatch",
-    "dispatch": "review",
-    "review": "verify",
-    "verify": "handoff",
-    "handoff": "commit",
+    phase: LINEAR_PHASES[index + 1]
+    for index, phase in enumerate(LINEAR_PHASES[:-1])
 }
 VERIFY_BRANCHES = [
     "step 1 plan defect",
@@ -197,6 +204,35 @@ def median_wall_minutes(sessions: list[dict]) -> int | float:
     return round(statistics.median([session["wall_seconds"] / 60.0 for session in sessions]), 3)
 
 
+def skip_shape_problem(phases: list[str]) -> str | None:
+    for phase in phases:
+        if phase not in SKIPPABLE_PHASES:
+            return (
+                f"skipped phase {phase!r} is not skippable; "
+                f"skip only {', '.join(SKIPPABLE_PHASES)}"
+            )
+    if len(set(phases)) != len(phases):
+        return "skipped must list distinct phases; do not list a phase twice"
+    ordered = [phase for phase in LINEAR_PHASES if phase in phases]
+    if phases != ordered:
+        return f"skipped must list phases in chain order: {','.join(ordered)}"
+    return None
+
+
+def skipped_problems(value: object) -> list[str]:
+    if not isinstance(value, list) or not value:
+        return [
+            "skipped must be a non-empty list of phases drawn from "
+            + ", ".join(SKIPPABLE_PHASES)
+        ]
+    if any(not isinstance(item, str) for item in value):
+        return ["skipped must contain only phase strings"]
+    problem = skip_shape_problem(value)
+    if problem is None:
+        return []
+    return [problem]
+
+
 def validate_record(record: object) -> list[str]:
     if not isinstance(record, dict):
         return ["expected one JSON object per line"]
@@ -237,10 +273,12 @@ def validate_record(record: object) -> list[str]:
             problems.append("note must be a string")
         elif len(note) > NOTE_LIMIT:
             problems.append(f"note is {len(note)} characters; keep it at {NOTE_LIMIT} or fewer")
+    if "skipped" in record:
+        problems.extend(skipped_problems(record.get("skipped")))
     extra = sorted(key for key in record if key not in LEDGER_KEYS)
     if extra:
         problems.append(
-            f"unknown field {', '.join(extra)}; use only schema, event, ts, phase, task, unit, status, note"
+            f"unknown field {', '.join(extra)}; use only schema, event, ts, phase, task, unit, status, note, skipped"
         )
     return problems
 
@@ -308,6 +346,266 @@ def require_ledger() -> list[dict]:
     return records
 
 
+def split_trailing_stops(marks: list[dict]) -> tuple[list[dict], bool]:
+    end = len(marks)
+    while end > 0 and marks[end - 1]["phase"] == "stop":
+        end -= 1
+    return marks[:end], end != len(marks)
+
+
+def unresolved_fail_returns(marks: list[dict]) -> list[str]:
+    unresolved: set[str] = set()
+    for mark in marks:
+        phase = mark["phase"]
+        if phase not in OWNING_RETURNS:
+            continue
+        if mark.get("status") == "fail":
+            unresolved.add(phase)
+        else:
+            unresolved.discard(phase)
+    return [phase for phase in STATUS_PHASES if phase in unresolved]
+
+
+def advance_choices(phase: str) -> list[tuple[str, list[str]]]:
+    if phase not in NEXT_PHASE:
+        return []
+    choices = [(NEXT_PHASE[phase], [])]
+    index = LINEAR_PHASES.index(NEXT_PHASE[phase])
+    skipped: list[str] = []
+    while index < len(LINEAR_PHASES) and LINEAR_PHASES[index] in SKIPPABLE_PHASES:
+        skipped.append(LINEAR_PHASES[index])
+        index += 1
+        choices.append((LINEAR_PHASES[index], list(skipped)))
+    return choices
+
+
+def phrase_list(items: list[str]) -> str:
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    return f"{', '.join(items[:-1])}, or {items[-1]}"
+
+
+def choices_phrase(choices: list[tuple[str, list[str]]]) -> str:
+    parts = []
+    for target, skipped in choices:
+        if skipped:
+            parts.append(f"{target} with --skip {','.join(skipped)} and a non-empty --note")
+        else:
+            parts.append(target)
+    return phrase_list(parts)
+
+
+def skip_ban_reason(marks: list[dict]) -> str | None:
+    if marks and marks[-1]["phase"] == "stop":
+        return "--skip is rejected from a stopped state"
+    base, _has_stop = split_trailing_stops(marks)
+    if not base:
+        return "--skip is rejected on a first mark"
+    unresolved = unresolved_fail_returns(marks)
+    if unresolved:
+        return (
+            f"--skip is rejected while the fail return on "
+            f"{', '.join(unresolved)} is unresolved"
+        )
+    last = base[-1]
+    if last["phase"] in OWNING_RETURNS and last.get("status") == "fail":
+        return f"--skip is rejected on a fail return after failed {last['phase']}"
+    return None
+
+
+def first_mark_text(has_stop: bool) -> str:
+    bootstrap = [phase for phase in LINEAR_PHASES if phase != "plan"]
+    allowed = ["plan"] if has_stop else ["plan", "stop"]
+    summary = (
+        f"allowed next: {' or '.join(allowed)}, or any other phase in the chain "
+        f"({', '.join(bootstrap)}) with a non-empty --note"
+    )
+    if has_stop:
+        summary += " (--skip is rejected from a stopped state)"
+    return summary
+
+
+def allowed_advance_text(phase: str, marks: list[dict], has_stop: bool) -> str:
+    choices = advance_choices(phase)
+    ban = skip_ban_reason(marks)
+    if ban:
+        choices = [choice for choice in choices if not choice[1]]
+    summary = f"allowed next: {choices_phrase(choices)}"
+    if ban:
+        summary += f" ({ban})"
+    if not has_stop:
+        summary += ", or stop at a stop condition"
+    return summary
+
+
+def allowed_next_text(marks: list[dict]) -> str:
+    base, has_stop = split_trailing_stops(marks)
+    if not base:
+        return first_mark_text(has_stop)
+    last = base[-1]
+    phase = last["phase"]
+    if phase == "commit":
+        return "the task is done at commit; take no further mark"
+    if phase in OWNING_RETURNS and last.get("status") == "fail":
+        summary = (
+            f"allowed next: {phrase_list(list(OWNING_RETURNS[phase]))} "
+            f"({skip_ban_reason(marks)})"
+        )
+        if not has_stop:
+            summary += ", or stop at a stop condition"
+        return summary
+    return allowed_advance_text(phase, marks, has_stop)
+
+
+def mark_rejection(task_id: str, reason: str, marks: list[dict]) -> RiglogError:
+    return RiglogError(
+        f"{reason}; {allowed_next_text(marks)}; "
+        f"run `python3 -I tools/riglog.py next --task {task_id}` to see the next node"
+    )
+
+
+def parse_skip_list(task_id: str, raw: str, marks: list[dict]) -> list[str]:
+    pieces = [piece.strip() for piece in raw.split(",")]
+    if not raw.strip() or any(not piece for piece in pieces):
+        raise mark_rejection(
+            task_id,
+            f"--skip {raw!r} must list comma-separated phases such as plan-review",
+            marks,
+        )
+    problem = skip_shape_problem(pieces)
+    if problem:
+        raise mark_rejection(task_id, f"--skip {raw!r}: {problem}", marks)
+    return pieces
+
+
+def validate_stop(
+    task_id: str, skip_raw: str | None, marks: list[dict]
+) -> list[str]:
+    if marks and marks[-1]["phase"] == "stop":
+        raise mark_rejection(
+            task_id, "stop is not legal as a second consecutive stop", marks
+        )
+    base, _has_stop = split_trailing_stops(marks)
+    if base and base[-1]["phase"] == "commit":
+        raise mark_rejection(
+            task_id, "stop is not allowed after commit; the task is done", marks
+        )
+    if skip_raw is not None:
+        raise mark_rejection(
+            task_id, "stop is not a normal advance; --skip is rejected on stop", marks
+        )
+    return []
+
+
+def check_skip_args(
+    task_id: str,
+    has_note: bool,
+    skip_raw: str | None,
+    marks: list[dict],
+) -> list[str]:
+    if skip_raw is None:
+        return []
+    ban = skip_ban_reason(marks)
+    if ban:
+        raise mark_rejection(task_id, ban, marks)
+    if not has_note:
+        raise mark_rejection(task_id, "--skip requires a non-empty --note", marks)
+    return parse_skip_list(task_id, skip_raw, marks)
+
+
+def validate_first_mark(
+    task_id: str, phase: str, has_note: bool, marks: list[dict]
+) -> list[str]:
+    if phase == "plan":
+        return []
+    if not has_note:
+        raise mark_rejection(
+            task_id,
+            f"a first mark of {phase!r} requires a non-empty --note naming the "
+            "task's recorded phase chain; only plan and stop need no --note",
+            marks,
+        )
+    return []
+
+
+def validate_skip_gap(
+    task_id: str,
+    phase: str,
+    last_phase: str,
+    requested_skip: list[str],
+    marks: list[dict],
+) -> list[str]:
+    for target, skipped in advance_choices(last_phase):
+        if target != phase or not skipped:
+            continue
+        if requested_skip != skipped:
+            expected = ",".join(skipped)
+            provided = ",".join(requested_skip) if requested_skip else "(none)"
+            raise mark_rejection(
+                task_id,
+                f"phase {phase!r} after {last_phase!r} requires --skip {expected} "
+                f"with a non-empty --note; got --skip {provided}",
+                marks,
+            )
+        return skipped
+    raise mark_rejection(
+        task_id, f"phase {phase!r} is not allowed after {last_phase!r}", marks
+    )
+
+
+def validate_advance(
+    task_id: str,
+    phase: str,
+    last: dict,
+    requested_skip: list[str],
+    marks: list[dict],
+) -> list[str]:
+    last_phase = last["phase"]
+    if last_phase == "commit":
+        raise mark_rejection(
+            task_id,
+            f"phase {phase!r} is not allowed after commit; the task is done",
+            marks,
+        )
+    if last_phase in OWNING_RETURNS and last.get("status") == "fail":
+        if phase in OWNING_RETURNS[last_phase]:
+            return []
+        raise mark_rejection(
+            task_id,
+            f"phase {phase!r} is not an owning-node return after failed {last_phase}",
+            marks,
+        )
+    if phase == NEXT_PHASE[last_phase]:
+        if requested_skip:
+            raise mark_rejection(
+                task_id,
+                f"phase {phase!r} is the direct next phase after {last_phase!r} "
+                "and takes no --skip",
+                marks,
+            )
+        return []
+    return validate_skip_gap(task_id, phase, last_phase, requested_skip, marks)
+
+
+def validate_mark(
+    task_id: str,
+    phase: str,
+    note: str | None,
+    skip_raw: str | None,
+    marks: list[dict],
+) -> list[str]:
+    if phase == "stop":
+        return validate_stop(task_id, skip_raw, marks)
+    base, _has_stop = split_trailing_stops(marks)
+    has_note = isinstance(note, str) and bool(note.strip())
+    requested_skip = check_skip_args(task_id, has_note, skip_raw, marks)
+    if not base:
+        return validate_first_mark(task_id, phase, has_note, marks)
+    return validate_advance(task_id, phase, base[-1], requested_skip, marks)
+
+
 def cmd_mark(args: argparse.Namespace) -> int:
     if args.phase not in PHASES:
         raise RiglogError(
@@ -327,14 +625,16 @@ def cmd_mark(args: argparse.Namespace) -> int:
             f"--task {args.task!r} is not a task id of the form TASK-N; "
             "pass digits after TASK-, for example TASK-60"
         )
-
-    unit = None
-    if args.unit is not None:
-        unit = args.unit.strip() if isinstance(args.unit, str) else ""
-        if not unit:
-            raise RiglogError(
-                f"--unit {args.unit!r} must be a non-empty string; pass a unit id such as A"
-            )
+    records = require_ledger()
+    task_marks = sorted_task_marks(records, task)
+    if args.status is not None and args.phase not in STATUS_PHASES:
+        raise mark_rejection(
+            task,
+            f"--status {args.status!r} is accepted only on {', '.join(STATUS_PHASES)}; "
+            f"omit --status on phase {args.phase!r}",
+            task_marks,
+        )
+    skipped = validate_mark(task, args.phase, args.note, args.skip, task_marks)
     record: dict = {
         "schema": 1,
         "event": "mark",
@@ -342,12 +642,12 @@ def cmd_mark(args: argparse.Namespace) -> int:
         "phase": args.phase,
         "task": task,
     }
-    if unit is not None:
-        record["unit"] = unit
     if args.status is not None:
         record["status"] = args.status
     if args.note is not None:
         record["note"] = args.note
+    if skipped:
+        record["skipped"] = skipped
     line = json.dumps(record, allow_nan=False)
     directory = ledger_dir()
     events = ledger_file()
@@ -960,14 +1260,6 @@ def node_payload(task_id: str, phase: str) -> dict:
     }
 
 
-def branches_phrase(branches: list[str]) -> str:
-    if not branches:
-        return ""
-    if len(branches) == 1:
-        return branches[0]
-    return f"{', '.join(branches[:-1])}, or {branches[-1]}"
-
-
 def stopped_payload(task_id: str, phase: str, reason: str) -> dict:
     payload = node_payload(task_id, phase)
     payload["state"] = "stopped"
@@ -983,7 +1275,7 @@ def sorted_task_marks(records: list[dict], task_id: str) -> list[dict]:
     )
 
 
-def next_state(task_id: str, marks: list[dict]) -> dict:
+def base_next_state(task_id: str, marks: list[dict]) -> dict:
     if not marks:
         return node_payload(task_id, "plan")
     last = marks[-1]
@@ -991,11 +1283,6 @@ def next_state(task_id: str, marks: list[dict]) -> dict:
     fail_count = sum(
         1 for mark in marks if mark["phase"] == phase and mark.get("status") == "fail"
     )
-    if phase == "stop":
-        note = last.get("note") if isinstance(last.get("note"), str) else ""
-        payload = stopped_payload(task_id, "proceed", "stop condition reached")
-        payload["note"] = note
-        return payload
     if phase == "plan-review" and last.get("status") == "fail":
         if fail_count >= 2:
             return stopped_payload(
@@ -1009,6 +1296,7 @@ def next_state(task_id: str, marks: list[dict]) -> dict:
     if phase == "verify" and last.get("status") == "fail":
         payload = node_payload(task_id, "verify")
         payload["failed"] = True
+        payload["mark"] = None
         payload["branches"] = list(VERIFY_BRANCHES)
         return payload
     if phase == "commit":
@@ -1023,6 +1311,35 @@ def next_state(task_id: str, marks: list[dict]) -> dict:
             "run `python3 -I tools/riglog.py check` to inspect the ledger"
         )
     return node_payload(task_id, target)
+
+
+def next_state(task_id: str, marks: list[dict]) -> dict:
+    base, has_stop = split_trailing_stops(marks)
+    payload = base_next_state(task_id, base)
+    if not has_stop:
+        return payload
+    note = marks[-1].get("note") if isinstance(marks[-1].get("note"), str) else ""
+    if payload["state"] == "stopped":
+        payload["note"] = note
+        return payload
+    if payload["state"] == "done":
+        return payload
+    payload["state"] = "stopped"
+    payload["reason"] = "stop condition reached"
+    payload["note"] = note
+    return payload
+
+
+def verify_failure_text(task_id: str, script: Path, branches: list[str]) -> str:
+    commands = [
+        f"python3 -I {script} mark {phase} --task {task_id}"
+        for phase in OWNING_RETURNS["verify"]
+    ]
+    return (
+        f"; verify failed: fix the owning node ({phrase_list(branches)})"
+        f"; record one of: {phrase_list(commands)}"
+        "; review runs again before verify"
+    )
 
 
 def cmd_next(args: argparse.Namespace) -> int:
@@ -1050,26 +1367,37 @@ def cmd_next(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(payload, allow_nan=False))
         return 0
+    script = Path(__file__).resolve()
     if payload["state"] == "next":
-        script = Path(__file__).resolve()
+        if payload["failed"] and payload["branches"]:
+            line = (
+                f"{args.task}: next step {payload['step']} {payload['title']}"
+                + verify_failure_text(args.task, script, payload["branches"])
+            )
+            print(line)
+            return 0
         line = (
             f"{args.task}: next step {payload['step']} {payload['title']}; "
             f"record: python3 -I {script} mark {payload['mark']} --task {args.task}"
         )
-        if payload["failed"] and payload["branches"]:
-            line += (
-                f"; verify failed: fix the owning node ({branches_phrase(payload['branches'])})"
-            )
         print(line)
         return 0
     if payload["state"] == "done":
         print(f"{args.task}: done at step 9 (commit marked).")
         return 0
     line = f"{args.task}: stopped; {payload['reason']}"
+    if payload["failed"] and payload["branches"]:
+        line += verify_failure_text(args.task, script, payload["branches"])
+    elif payload["mark"]:
+        line += (
+            f"; resume: python3 -I {script} mark {payload['mark']} --task {args.task}"
+        )
     if payload["note"]:
         line += f"; note: {payload['note']}"
     print(line)
     return 0
+
+
 def resolve_sessions(args: argparse.Namespace) -> tuple[Path, bool]:
     if args.sessions:
         directory = Path(args.sessions)
@@ -1508,7 +1836,7 @@ def main(argv: list[str]) -> int:
     mark = commands.add_parser("mark", help="append one phase mark to the ledger")
     mark.add_argument("phase")
     mark.add_argument("--task", required=True)
-    mark.add_argument("--unit")
+    mark.add_argument("--skip")
     mark.add_argument("--status")
     mark.add_argument("--note")
 

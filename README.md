@@ -46,12 +46,12 @@ The rig is an agentic computation graph: a run is a path through fixed nodes, an
 - **Node:** one workflow step or one planned unit.
 - **Edge:** the handoff from one node to the next.
 - **Gate:** a command or read-back whose output picks the edge.
-- **Scheduler:** the orchestrator session that runs `tools/riglog.py next` to pick the next node from the ledger and records each mark.
+- **Scheduler:** the orchestrator session that runs `tools/riglog.py next` to pick the next node from the ledger and records each mark. `tools/riglog.py mark` enforces the run graph transitions, records a `--skip` only with a non-empty `--note`, and `tools/riglog.py next` reads a trailing `stop` through to the resume node.
 - **Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges.
 
 `.rig/playbooks/workflow.md` owns the binding procedure, and `tools/riglog.py` records one mark per node in the host-local ledger.
 
-The run graph starts at Resume and ends at one local commit or a stop condition. The plan-review loop re-enters step 1 for at most two rounds, the review must-fix loop re-enters the implementer for at most two rounds, and a failed check returns to the node that owns the fix.
+The run graph starts at Resume and ends at one local commit or a stop condition. The plan-review loop re-enters step 1 for at most two rounds, the review must-fix loop re-enters the implementer for at most two rounds, and a failed check returns to the node that owns the fix. `tools/riglog.py mark` enforces the successor table, the owning-node fail returns, the first-mark note rule, the four `--skip` cases with a non-empty `--note`, and the recovery ban that rejects skips while a fail return is unresolved; `tools/riglog.py next` reads a trailing `stop` through to the resume mark, keeps a cap-reached stop with its cap reason, and lists the owning-node marks after a failed verify. Handoff records the phase chain as `Phases: <phase> -> ...` in the task notes, and when the ledger has no marks for the task Resume falls back to that chain: it records the phase after the last phase with `--note <chain>`, reads through a trailing `stop` to take the successor of the phase before it, and treats a chain ending at `commit` as done with no mark. On a task with no marks on this host, the first mark is `plan`, or `stop`; any other phase in the chain, including `commit`, needs a non-empty `--note` naming that chain.
 
 ```mermaid
 flowchart TD
