@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-70 Add a project AGENTS.md at the repository root
+
+- The new root `AGENTS.md` gives sessions started in this repository the repo-specific facts: the global contract authority, the `pi/` to `~/.pi/agent` render boundary, the `{{AGENT_STATE}}` rule for `pi/` sources, and the sensitive-path list in `pi/HARNESS.md`. It also names the Backlog task code, the `npm run check` and `python3 -I tools/state.py check` commands, the hermetic-home test env, and the clone-first package rule.
+
 ### TASK-69 Clarify second-round plan-review must-fix resolution
 
 - `.rig/playbooks/workflow.md` step 2 records that at the second plan-review round the reviewer's must-fix is applied in the plan, then `plan-review` is marked with `--status ok` and a note that the two-round budget forbids a third verdict round; the run-graph budget line says a second fail mark reaches the cap, and `tests/rig-graph.test.mjs` pins both.
