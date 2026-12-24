@@ -3,8 +3,10 @@ title = "Final-round plan-review must-fix has no recorded next step under the ca
 date = 2026-12-24
 targets = ["playbook:workflow"]
 kind = "gap"
-status = "open"
+status = "done"
 task = "TASK-66"
+resolution = "workflow step 2 and the loop-budget line now record the second-round path: apply the reviewer's must-fix in the plan, mark plan-review with --status ok and a note that the two-round budget forbids a third verdict round, while a second fail mark reaches the cap; tests/rig-graph.test.mjs pins both sentences (commit 536b823). (commit 536b823)"
+resolved = 2026-12-24
 +++
 
 ## What happened
