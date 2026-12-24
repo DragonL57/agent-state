@@ -36,7 +36,7 @@ Each node writes one ledger mark with `python3 -I "$AGENT_STATE_DIR/tools/riglog
 
 Three loop edges carry a budget:
 
-- Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.
+- Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; at the second round apply the must-fix and record `plan-review` with `--status ok` per step 2, while a second fail mark reaches the cap and stops at a stop condition in `AGENTS.md`.
 - Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.
 - Observation upgrade to policy: the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` stops at two failed fix attempts on the same edit, as that playbook states.
 
@@ -95,7 +95,7 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
    `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark plan --task <TASK-id>`
 2. **Review the plan.** Send the plan to `spec-reviewer` before any code exists, except for a single-file change under the exemption. Send it to `taste-reviewer` when the plan carries an architecture sketch or a code-shape choice the user will see. Send it to `uiux-reviewer` when the plan touches anything `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 gives that reviewer. Set the budget from `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3. Fix what they find and continue without a user approval gate; report what you rejected and why in the final report.
 
-   When a must-fix verdict returns the work to step 1, add `--status fail` to the mark command.
+   When a must-fix verdict returns the work to step 1, add `--status fail` to the mark command; at the second round, apply the reviewer's must-fix in the plan, then mark `plan-review` with `--status ok` and a note that the two-round budget forbids a third verdict round.
 
    `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark plan-review --task <TASK-id>`
 3. **Resolve blockers and proceed.** Build on the reviewed plan. Apply each plan default and each reviewer's user decision with a safe default, record the choice in the task notes, and continue. When a user-only answer with no safe default blocks the next edit, ask the whole set once in one numbered message with a recommended answer per question, and stop only for that answer. Where no stop condition in `AGENTS.md` holds, do not wait at a checkpoint; start the next step, and record the normal-path mark:

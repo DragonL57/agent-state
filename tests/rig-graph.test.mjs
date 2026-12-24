@@ -328,7 +328,7 @@ test("workflow.md carries the strict run graph, loop budgets, gate, and branch r
 		"Step 9 (commit): finishes the run.",
 		"When the repository has `backlog/`, step 1 completes only when `python3 -I \"$AGENT_STATE_DIR/tools/riglog.py\" check-plan <TASK-id>` exits 0. Without `backlog/`, step 1 keeps the plan and its `### Graph` block in the task note and skips the gate.",
 		"Three loop edges carry a budget:",
-		"Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.",
+		"Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; at the second round apply the must-fix and record `plan-review` with `--status ok` per step 2, while a second fail mark reaches the cap and stops at a stop condition in `AGENTS.md`.",
 		"Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.",
 		"Observation upgrade to policy: the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` stops at two failed fix attempts on the same edit, as that playbook states.",
 	]) {
@@ -642,6 +642,12 @@ test("workflow.md Resume, run graph, and must-fix steps name riglog.py next and 
 	assert.ok(step2.includes("--status fail"), "workflow step 2 does not name --status fail");
 	assert.ok(step2.includes("must-fix"), "workflow step 2 fail rule does not name must-fix");
 	assert.ok(step2.includes("step 1"), "workflow step 2 fail rule does not name step 1");
+	assert.ok(
+		step2.includes(
+			"at the second round, apply the reviewer's must-fix in the plan, then mark `plan-review` with `--status ok` and a note that the two-round budget forbids a third verdict round.",
+		),
+		"workflow step 2 does not record the second-round must-fix action and plan-review ok",
+	);
 	const step6 = flat(
 		workflow.slice(
 			workflow.indexOf("6. **Review**"),

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-69 Clarify second-round plan-review must-fix resolution
+
+- `.rig/playbooks/workflow.md` step 2 records that at the second plan-review round the reviewer's must-fix is applied in the plan, then `plan-review` is marked with `--status ok` and a note that the two-round budget forbids a third verdict round; the run-graph budget line says a second fail mark reaches the cap, and `tests/rig-graph.test.mjs` pins both.
+
 ### TASK-68 Remove the speak-like-you-eat extension
 
 - The tracked `pi/settings.json` drops `npm:speak-like-you-eat` from `packages`. `~/.pi/agent/bin/pi remove npm:speak-like-you-eat` removes the matching `~/.pi/agent/settings.json` entry and uninstalls the package from `~/.pi/agent/npm`; `tools/state.py sync` keeps merging the tracked `packages` list into `~/.pi/agent/settings.json` and does not remove host entries on its own.
