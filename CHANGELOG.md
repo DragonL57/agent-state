@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### TASK-68 Remove the speak-like-you-eat extension
+
+- The tracked `pi/settings.json` drops `npm:speak-like-you-eat` from `packages`. `~/.pi/agent/bin/pi remove npm:speak-like-you-eat` removes the matching `~/.pi/agent/settings.json` entry and uninstalls the package from `~/.pi/agent/npm`; `tools/state.py sync` keeps merging the tracked `packages` list into `~/.pi/agent/settings.json` and does not remove host entries on its own.
+
 ### TASK-66 Enforce the run graph on riglog marks and record skipped nodes
 
 - `tools/riglog.py mark` reads the task marks, enforces the fixed phase order with `commit` terminal, the owning-node fail returns (`plan-review` to `plan`, `review` to `dispatch`, failed `verify` to `plan`, `invariants`, or `dispatch` with a review rerun before verify), the first-mark rule (`plan` and `stop` need no note; any other phase in the chain, including `commit`, needs a non-empty `--note` naming the recorded chain), stop read-through with a consecutive-stop ban, and the status restriction to `plan-review`, `review`, and `verify`; a rejected transition exits 2 without appending, names every reachable non-skip allowed next phase or that the task is done at `commit`, and points at `next --task <TASK-id>`.
