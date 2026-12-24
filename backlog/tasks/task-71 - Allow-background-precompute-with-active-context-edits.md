@@ -1,11 +1,11 @@
 ---
-id: TASK-70
+id: TASK-71
 title: Allow background precompute with active context edits
 status: Done
 assignee:
   - '@thelong'
 created_date: '2026-12-24T13:07:27Z'
-updated_date: '2026-12-24T14:09:07Z'
+updated_date: '2026-12-24T14:43:34Z'
 labels: []
 dependencies: []
 priority: medium
@@ -29,7 +29,7 @@ The live session reported "precompute: idle (blocked: context edits on this bran
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-# TASK-70 plan: projected active context edits in background precompute
+# TASK-71 plan: projected active context edits in background precompute
 
 ## Context and interpretation
 
@@ -59,7 +59,7 @@ Interpretation: "active context edits" means `context_edit` entries present in `
 - **Unit D — documentation and records.** Owns `README.md`, `docs/design.md`, `CHANGELOG.md`, the superseded `backlog/decisions/decision-10 - Background-precompute-for-pi-compact-at.md` metadata, and new `backlog/decisions/decision-15 - Allow-background-precompute-with-active-context-edits.md`. Runs in parallel with C on disjoint files.
   1. `README.md`: in the background precompute and command bullets, replace the no-context-edits rule with projected active edit ids, changed-ids staleness, pre-compaction edits ignored, and remove the `blocked: context edits on this branch` status copy; keep every other fact.
   2. `docs/design.md`: in the `pi-compact-at` paragraph, replace `no context edits exist` apply condition with matching active context-edit ids, mention projection and changed-edit staleness, and add `decision-15` to the decision list.
-  3. `CHANGELOG.md`: add a `### TASK-70 Allow background precompute with active context edits` entry under `[Unreleased]` naming the projected active edit rule, stale-edit fix, tests, and superseded `decision-10`.
+  3. `CHANGELOG.md`: add a `### TASK-71 Allow background precompute with active context edits` entry under `[Unreleased]` naming the projected active edit rule, stale-edit fix, tests, and superseded `decision-10`.
   4. Create `decision-15` via `backlog decision create "Allow background precompute with active context edits" -s accepted --plain`, fill Context, Decision, Alternatives, and Consequences by editing the created file, noting it supersedes the context-edit clause of `decision-10`; mark `decision-10` with `backlog decision edit decision-10 -s superseded --superseded-by decision-15`.
 
 ## Tests and checks
@@ -76,7 +76,7 @@ Interpretation: "active context edits" means `context_edit` entries present in `
 - Default: the `blocked: context edits on this branch` status copy is removed because no state emits it; the other status rows keep their order.
 - Out of scope: changing Pi's `context_edit` semantics, replacing `compact()` prompts, adding precompute config toggles, live provider latency measurement, and any `pi/` rendered source, security scanner, or dependency change.
 
-Done when: npm run check && python3 -I tools/riglog.py check-plan TASK-70 && python3 -I tools/riglog.py next --task TASK-70
+Done when: npm run check && python3 -I tools/riglog.py check-plan TASK-71 && python3 -I tools/riglog.py next --task TASK-71
 
 ### Graph
 
@@ -95,17 +95,19 @@ Plan review round 1: spec-reviewer changes needed (take preparing comparison bef
 
 Invariants landed as failing tests in tests/compaction-plan.test.mjs and tests/precompute.test.mjs: 4 failures against raw context-edit blocking (omitted/replacement plan, stale edit before compaction, active edit start, take preparing abort without observe); baseline 53 tests in those two files with 49 pass, 4 fail for the missing behavior.
 
-Unit C and D implemented in one shared-checkout wave. C: compaction-plan.ts, precompute.ts, index.ts, three test files; npm run check exit 0 447 tests pass, typecheck clean, 0 observation problems. D: README, docs/design, CHANGELOG, decision-15 created accepted, decision-10 marked superseded. Diff 342 insertions/61 deletions tracked plus new decision-15 and task-70.
+Unit C and D implemented in one shared-checkout wave. C: compaction-plan.ts, precompute.ts, index.ts, three test files; npm run check exit 0 447 tests pass, typecheck clean, 0 observation problems. D: README, docs/design, CHANGELOG, decision-15 created accepted, decision-10 marked superseded. Diff 342 insertions/61 deletions tracked plus new decision-15 and task-71.
 
 Review round 1 (6 reviewers, 2 batches: A code+tests 381 lines, B docs/records 58 lines): spec-A clean; taste-A clean (2 minors: duplicated active-id comparison observe/take, abortPreparingJob vs invalidate overlap); test-A changes needed (must-fix: no observeFailed retry test with active edit; mutation probe showed old guard restored passes; minors: kept-message edit staleness, threshold take test not at threshold/harness preparing edit); uiux clean (README copy minors: Pi capitalization, bare take/observe, id set vs ordered list); spec-B clean (decision-15 billing overclaim, source attribution, docs/design supersession pointer); docs clean (same supersession pointer). Must-fix returned to dispatch; all valid minors accepted.
 
 Review round 1 must-fix fixed and correction checks clean: test-reviewer clean (must-fix observeFailed active-edit retry test and harness test hardened after minor), spec-A clean, taste-A clean, uiux clean, spec-B clean, docs clean. Reviewers: 6 round-1 (spec-A 342.5s/10 turns, taste-A 195.5s/10, test-A 429.1s/10, uiux-A 256.2s/8, spec-B 490.2s/12, docs-B 102.1s/5); correction checks 6 (test 180.2s/6 then 229.9s/5 after test micro-fix, spec-A 148.9s/6, taste 495.8s/8, uiux 72.5s/8, spec-B 144.6s/7, docs 68.3s/4). All must-fix fixed; all valid minors fixed; only waived minor: docs/design/decision/CHANGELOG use Pi while README uses lowercase pi in changed copy, matching surrounding design/decision convention and not a misstatement. Model substitutions: none.
 
-Verification: npm run check exit 0 (449 tests pass, tsc --noEmit clean, observation check 10 files 0 problems); git diff --check exit 0; python3 -I tools/state.py check exit 0; check-plan TASK-70 exit 0; next exit 0. Live session probe on current branch: rawEdits [5090722e], activeEdits [], planPrecompute ok true with activeContextEditIds [], statusLine 'precompute: idle (starts at 290.79k tokens)' (no context-edit block). Done when clauses: npm run check met; check-plan met; next exit 0 met. Not covered: live provider latency and window reload of the running session (patched extension takes effect on reload/new session).
+Verification: npm run check exit 0 (449 tests pass, tsc --noEmit clean, observation check 10 files 0 problems); git diff --check exit 0; python3 -I tools/state.py check exit 0; check-plan TASK-71 exit 0; next exit 0. Live session probe on current branch: rawEdits [5090722e], activeEdits [], planPrecompute ok true with activeContextEditIds [], statusLine 'precompute: idle (starts at 290.79k tokens)' (no context-edit block). Done when clauses: npm run check met; check-plan met; next exit 0 met. Not covered: live provider latency and window reload of the running session (patched extension takes effect on reload/new session).
 
 Handoff evidence: AC1 active projected edits and pre-compaction ignored verified by tests/compaction-plan tests and live branch probe; AC2 preparing abort in observe/take and harness turn_end, changed held fallback, no blocked status verified by tests and live probe; AC3 449 tests pass under npm run check; AC4 README/docs/CHANGELOG/decision-15 accepted and decision-10 superseded by decision-15 verified by read-back and backlog decision list.
 
 Phases: plan -> plan-review -> plan -> plan-review -> proceed -> invariants -> dispatch -> review -> dispatch -> review -> verify -> handoff
+
+ID collision after pull: origin/main landed TASK-70 Add a project AGENTS.md at the repository root before this commit was pushed. backlog doctor renumbered this task from TASK-70 to TASK-71, and decision-15, CHANGELOG, and this record point to TASK-71. The rebased feature commit bce874c keeps its original TASK-70 subject from before the collision.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
