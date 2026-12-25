@@ -128,7 +128,7 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 		"**Edge:** the handoff from one node to the next.",
 		"**Gate:** a command or read-back whose output picks the edge.",
 		"**Scheduler:** the orchestrator session that runs `tools/riglog.py next` to pick the next node from the ledger and records each mark.",
-		"**Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges.",
+		"**Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges; the review must-fix edge resumes the unit's implementer and the raising reviewer's sessions.",
 		"`.rig/playbooks/workflow.md` owns the binding procedure",
 		"`tools/riglog.py` records one mark per node in the host-local ledger",
 		"The run graph starts at Resume and ends at one local commit or a stop condition.",
@@ -141,6 +141,10 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 	]) {
 		assert.ok(graphSection.includes(phrase), `README graph section is missing: ${phrase}`);
 	}
+	assert.ok(
+		graphSection.includes("the review must-fix loop resumes the unit's implementer and the raising reviewer's sessions for at most two rounds, and a failed check returns to the node that owns the fix."),
+		"README graph paragraph does not describe the resumed review handoff",
+	);
 	const definitions = graphSectionRaw
 		.split("\n")
 		.map((line) => line.trim())
@@ -236,7 +240,7 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 			"G3->S5 (fail: rework unit)",
 			"G3->S6 (pass)",
 			"S6->G4 (no label)",
-			"G4->S5 (must-fix: back to implementer, max 2 rounds)",
+			"G4->S5 (must-fix: resume implementer, max 2 rounds)",
 			"G4->S7 (clean)",
 			"S7->G5 (no label)",
 			"G5->S1 (fail: plan defect)",
@@ -322,14 +326,14 @@ test("workflow.md carries the strict run graph, loop budgets, gate, and branch r
 		"Step 3 (proceed) records `proceed` on the normal path, or `mark stop` at a stop condition.",
 		"Step 4 (invariants): goes to step 5.",
 		"Step 5 (dispatch) implementer-check gate: passes to step 6, or a failed check returns to the node that owns the fix.",
-		"Step 6 (review): a must-fix verdict returns to step 5, or proceeds to step 7.",
+		"Step 6 (review): a must-fix verdict returns to step 5 and resumes the unit's implementer session, or proceeds to step 7.",
 		"Step 7 (verify): a failed check returns to the node that owns the fix, or proceeds to step 8.",
 		"Step 8 (handoff): goes to step 9.",
 		"Step 9 (commit): finishes the run.",
 		"When the repository has `backlog/`, step 1 completes only when `python3 -I \"$AGENT_STATE_DIR/tools/riglog.py\" check-plan <TASK-id>` exits 0. Without `backlog/`, step 1 keeps the plan and its `### Graph` block in the task note and skips the gate.",
 		"Three loop edges carry a budget:",
 		"Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; at the second round apply the must-fix and record `plan-review` with `--status ok` per step 2, while a second fail mark reaches the cap and stops at a stop condition in `AGENTS.md`.",
-		"Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.",
+		"Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds and resumes the unit's implementer session; the correction check resumes the raising reviewer's session with only the delta; reaching the cap stops at a stop condition in `AGENTS.md`.",
 		"Observation upgrade to policy: the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` stops at two failed fix attempts on the same edit, as that playbook states.",
 	]) {
 		assert.ok(graph.includes(phrase), `workflow.md run graph is missing: ${phrase}`);
@@ -826,5 +830,12 @@ test("the CHANGELOG Unreleased section carries the TASK-66 entry", () => {
 		"Resume fallback",
 	]) {
 		assert.ok(hasToken(entry, token), `the TASK-66 changelog entry does not name ${token}`);
+	}
+});
+
+test("the CHANGELOG Unreleased section carries the TASK-72 entry", () => {
+	const entry = changelogEntry("TASK-72");
+	for (const token of ["parallel.md", "review.md", "decision-17"]) {
+		assert.ok(hasToken(entry, token), `the TASK-72 changelog entry does not name ${token}`);
 	}
 });

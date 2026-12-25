@@ -4,9 +4,10 @@ Read this at plan time (workflow step 1) for any work that writes two or more fi
 
 ## The fan-out default
 
-When a task or batch has two or more units that write disjoint files, spawn one agent per unit in one message. A single serial implementer is the exception the plan justifies in one clause. Three moments carry the work:
+When a task or batch has two or more units that write disjoint files, spawn one agent per unit in one message. A single serial implementer is the exception the plan justifies in one clause. Four moments carry the work:
 
-- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, spawn 2 to 4 `Explore` agents in one message. Read-only recon needs no isolation and no go-ahead; budget 25 turns per agent.
+- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, fan it out: spawn 2 to 4 read-only `Explore` agents in one message, each with its area, search breadth, paths, and a 25-turn budget. Read-only recon needs no isolation and no go-ahead.
+- Plan drafts: when the work has two or more units with disjoint files, spawn one read-only `Plan` agent per unit in one message from a shared settled-facts brief, each with its unit's owned files and a 25-turn budget; the orchestrator verifies each draft and writes the merged plan, its card, and its graph.
 - Build units: after the plan, spawn one `implementer` per ready unit in one message; budget 50 turns per unit, and narrow the unit instead of raising the budget.
 - Review batches: after units land, launch every reviewer of a batch in one message (the review playbook owns the roles and budgets).
 
@@ -40,6 +41,10 @@ Persistent worktrees (`git worktree add`) and rig workspace create keep the user
 ## The brief is the whole context
 
 Give each agent the goal, the files it owns, and its check command in the brief; step 5's brief covers the rest. Do not rely on context outside the brief: a fresh agent knows only what its brief contains. Do not split a task into a brief you cannot write. Put the brief on a durable path inside the repo or the workspace, and when it points at `/tmp`, repeat the essentials in the prompt.
+
+Every drafting brief names the task, the routed playbooks, the settled facts, the rejected approaches, the unit's owned files, the plan template, and the plan-readiness card fields; the draft returns only its unit's steps, and the orchestrator owns the plan, card, and graph.
+
+Resume the same agent for a must-fix or a correction check, passing only the accepted finding or the delta and the current revision; when a resume cannot run, such as a worktree unit whose temporary tree the tool removed, brief a fresh agent with the full brief and report the fallback.
 
 Every unit brief also carries the owned file list, the invariants, the anti-goals and banned patterns, the check command, and the reply fields. A reference example is labelled "example of quality, not a template to copy"; the unit learns from its quality and chooses its own form.
 

@@ -3,7 +3,7 @@ updated_date: '2026-12-22T12:55:00Z'
 id: decision-7
 title: Fan out units by default with an eight-subagent cap and a temporary worktree exemption
 date: '2026-12-22T12:55:00Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

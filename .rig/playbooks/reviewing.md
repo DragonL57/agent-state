@@ -40,7 +40,7 @@ Eight rules hold for every reviewer.
 - **A3 Report a missing reviewer as the finding.** A change above the single-file exemption owes `spec-reviewer` and `taste-reviewer`, and their absence goes at the top of the report as `Unverified`. `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 names the roles a documented rule and a behavior change add, and the sensitive-path read in `pi/HARNESS.md`.
 - **A4 Re-check a `must-fix` with one read-only command before reporting it, say under `Checked` what you ran, and drop or downgrade a finding that does not survive.** Three re-checks per review, inside A2's two-minute cap. The cross-model refutation is the orchestrator's, in `{{AGENT_STATE}}/.rig/playbooks/review.md` step 5.
 - **A5 Name the commit or tree state your approval covers.** An approval covers one tree: a later commit, a mid-review fix, or a hand-resolved merge voids it, and those files need a fresh read.
-- **A6 Send findings to the author; do not apply the fix yourself.**
+- **A6 Send findings to the author; do not apply the fix yourself.** A correction check resumes your session with the new revision and only the delta; name the revision your verdict covers under A5.
 - **A7 Record turns, minutes, and each finding's severity in the report.** `{{AGENT_STATE}}/.rig/playbooks/review.md` step 6 adds each outcome to the task notes: fixed, waived, or wrong.
 - **A8 Name a reviewer failure that has now appeared twice, with both review ids, in the report.** A false must-fix, a missed weakened test, and a finding filed against the wrong role are the three to watch.
 

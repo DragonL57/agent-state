@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-72 Fan out plan research and drafting and resume review handoffs
+
+- `.rig/playbooks/workflow.md` step 1 now fans a multi-area sweep to 2 to 4 read-only `Explore` agents in one message with a 25-turn budget and spawns one read-only `Plan` agent per disjoint-file unit from a shared settled-facts brief, with the orchestrator verifying each draft and writing the merged plan, card, and graph. `.rig/playbooks/parallel.md` names the four fan-out moments, the drafting brief contents, and the resume fallback rule.
+- `.rig/playbooks/workflow.md` step 6, `.rig/playbooks/review.md` steps 4-5, `.rig/playbooks/reviewing.md` A6, and `pi/agents/implementer.md` resume the unit's implementer session for an accepted must-fix and the raising reviewer's session for the correction check with the new revision and only the delta, falling back to a fresh agent only when resume cannot run and reporting the fallback.
+- The workflow run graph branch and loop edges, README Loop definition, graph paragraph, and mermaid review edge label name the resumed review handoff; README rows 1 and 6 name the step 1 fan-out and the resumed handoff respectively. `tests/rig-fanout.test.mjs`, `tests/rig-graph.test.mjs`, and `backlog/decisions/decision-17` record and pin the rules; live wall-time gain stays UNVERIFIED until the next multi-area task is compared against the dated baseline.
+
 ### TASK-67 Scope plan review reads and add a plan-readiness card
 
 - `pi/agents/spec-reviewer.md` reads `reviewing.md` before every review; a diff review reads `docs.md`, `product.md`, `security.md`, and `performance.md`, while a plan review reads only the playbooks the plan routes and no other playbooks, and judges the supplied plan-readiness card against S1, S2, S4, and the routed S6, S7, and S8 checks. The checks preamble and closing line cover a diff or a plan.

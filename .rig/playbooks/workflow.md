@@ -17,7 +17,7 @@ The branch edges are:
 - Step 3 (proceed) records `proceed` on the normal path, or `mark stop` at a stop condition.
 - Step 4 (invariants): goes to step 5.
 - Step 5 (dispatch) implementer-check gate: passes to step 6, or a failed check returns to the node that owns the fix.
-- Step 6 (review): a must-fix verdict returns to step 5, or proceeds to step 7.
+- Step 6 (review): a must-fix verdict returns to step 5 and resumes the unit's implementer session, or proceeds to step 7.
 - Step 7 (verify): a failed check returns to the node that owns the fix, or proceeds to step 8.
 - Step 8 (handoff): goes to step 9.
 - Step 9 (commit): finishes the run.
@@ -37,7 +37,7 @@ Each node writes one ledger mark with `python3 -I "$AGENT_STATE_DIR/tools/riglog
 Three loop edges carry a budget:
 
 - Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; at the second round apply the must-fix and record `plan-review` with `--status ok` per step 2, while a second fail mark reaches the cap and stops at a stop condition in `AGENTS.md`.
-- Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds; reaching the cap stops at a stop condition in `AGENTS.md`.
+- Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds and resumes the unit's implementer session; the correction check resumes the raising reviewer's session with only the delta; reaching the cap stops at a stop condition in `AGENTS.md`.
 - Observation upgrade to policy: the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` stops at two failed fix attempts on the same edit, as that playbook states.
 
 ## Roles
@@ -73,7 +73,7 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
 
    When the project has a knowledge file, read it before the plan, as the `project-knowledge` skill says.
 
-   Run the information sweep before drafting: read the task entry, relevant repository files, git status and recent history, and open observations; resolve every unknown a repository read, command, or public source can settle; record every user-only unknown with a recommended default. Do not ask a question a command can answer. Run the command, and report the result. When the sweep spans two or more independent areas, spawn 2 to 4 `Explore` agents in one message for the areas that do not decide the plan, and read the files that do. Read-only recon runs beside plan review. When a task is difficult, mature, or controversial, plan, execute, and verify it like any other.
+   Run the information sweep before drafting: read the task entry, relevant repository files, git status and recent history, and open observations; resolve every unknown a repository read, command, or public source can settle; record every user-only unknown with a recommended default. Do not ask a question a command can answer. Run the command, and report the result. When the sweep spans two or more independent areas, fan it out: spawn 2 to 4 read-only `Explore` agents in one message for the areas that do not decide the plan, each with its area, search breadth, paths, and a 25-turn budget, and read the files that decide it yourself. Do not run a multi-area sweep serially. Read-only recon runs beside plan review. When the work has two or more units with disjoint files, spawn one read-only `Plan` agent per unit in one message, each with the shared settled-facts brief, its unit's owned files, and a 25-turn budget, to return only its unit's steps in the plan's format; verify each draft against the repository and write the merged plan, its card, and its graph yourself. The drafting brief follows `{{AGENT_STATE}}/.rig/playbooks/parallel.md`; the plan's decisions stay with the orchestrator. When a task is difficult, mature, or controversial, plan, execute, and verify it like any other.
 
    - **Route the task.** Read the playbook for each condition that matches, and include its sketch when the playbook defines one:
      - product scope, a user flow, or a new or changed AI feature: `{{AGENT_STATE}}/.rig/playbooks/product.md`;
@@ -134,7 +134,7 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
    When a stream needs a running stack, name every workspace the batch needs in the current-turn go-ahead request, create its workspace before spawning the implementer, commit step 4's failing tests on the workspace branch, and put the workspace path, URL, and check command in the brief, following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`.
 
    `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark dispatch --task <TASK-id>`
-6. **Review** using `{{AGENT_STATE}}/.rig/playbooks/review.md`. Review each landed unit or stream while others keep running; launch every reviewer of a round in one message, and launch under-cap split batches concurrently, per `{{AGENT_STATE}}/.rig/playbooks/review.md`. A single stream takes its own round; a batch takes one round only when its combined diff stays within the 400-line cap, with one verdict per stream or tree.
+6. **Review** using `{{AGENT_STATE}}/.rig/playbooks/review.md`. Review each landed unit or stream while others keep running; launch every reviewer of a round in one message, and launch under-cap split batches concurrently, per `{{AGENT_STATE}}/.rig/playbooks/review.md`. A single stream takes its own round; a batch takes one round only when its combined diff stays within the 400-line cap, with one verdict per stream or tree. When a must-fix returns the work to step 5, resume the unit's implementer session with the accepted finding, and resume the raising reviewer's session for the correction check with only the delta and the new revision, per `{{AGENT_STATE}}/.rig/playbooks/review.md`; re-brief a fresh agent only when resume cannot run and report the fallback.
 
    When a must-fix verdict returns the work to step 5, add `--status fail` to the mark command.
 
