@@ -139,6 +139,21 @@ pi exposes the manager as `/agent-state <verb>` through the `extensions/pi-state
 
 The `agent-state` skill documents the manager. `pi/skills/agent-state/SKILL.md`, `docs/design.md`, `docs/rendering.md`, and `docs/security.md` hold the details.
 
+## Mistral Vibe (opt-in derived slice)
+
+The rig can derive an opt-in Mistral Vibe host from the same canonical sources, with pi remaining the default. `backlog/docs/specs/vibe-host.md` is the authoritative specification; `backlog/decisions/decision-19` records the rationale and supersedes decision-5 as a whole.
+
+### Vibe commands
+
+```bash
+export AGENT_STATE_DIR=~/agent-state
+python3 -I ~/agent-state/tools/state.py sync                            # unset selector: pi only, as before
+AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py sync     # derived Vibe home only
+AGENT_STATE_HOSTS=pi,vibe python3 -I ~/agent-state/tools/state.py sync  # both homes
+AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py check
+AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py info     # names each selected home
+```
+
 ## pi setup
 
 Clone the repository beside the pi home and render as in the quick start, then restart pi:

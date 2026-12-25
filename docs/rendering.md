@@ -128,6 +128,89 @@ The clone at <root> sits inside the home it renders (<home>). Clone beside the h
 
 `sync` and `pull` exit 1 with that error; `pull` performs its Git fast-forward before the render guard runs. `status` prints `cannot render: <error>` beside the Git summary, and `check` prints `agent-state: <error>` and exits 1. Clone beside the home, for example `~/agent-state`, and set `AGENT_STATE_DIR` when the clone lives elsewhere. The check runs on resolved paths, so a symlinked home or a `..` in `AGENT_PI_HOME` cannot hide the nesting.
 
+## The derived Vibe home (TASK-76)
+
+The clone can also render an opt-in Mistral Vibe home derived from the same canonical sources. The authoritative product truth is `backlog/docs/specs/vibe-host.md`; this section owns the Vibe render map, selector matrix, overlay order, profile schema, and combined validation. Pi rendering above is unchanged, and an unset selector still renders only the pi home byte-for-byte.
+
+### Host selection matrix
+
+`AGENT_STATE_HOSTS` selects the render targets; `AGENT_PI_HOME` (default `~/.pi/agent`) and `AGENT_VIBE_HOME` (default `~/.vibe`) override the corresponding homes. An `AGENT_VIBE_HOME` override never opts in Vibe; only the selector does. `VIBE_HOME` is the Vibe runtime home, distinct from the render override.
+
+| Selector | Result |
+| --- | --- |
+| unset | pi home only |
+| `pi` | pi home only |
+| `vibe` | Vibe home only |
+| `pi,vibe` | both homes |
+| `vibe,pi` | malformed (order-sensitive contract); error before any write |
+| set-but-empty or whitespace-only | error before any write |
+| empty item (`pi,,vibe`) | error before any write |
+| duplicate after trimming | error before any write |
+| unknown name or malformed value | error before any write |
+
+The contract is closed and order-sensitive: only unset, `pi`, `vibe`, and `pi,vibe` in that order are valid, and `vibe,pi` is malformed and refused before writes. Surrounding whitespace on a non-empty name is trimmed. Unselected homes and their `config.json` stay untouched. `hosts` remains a usage error; `info` prints `state:`, one `pi:` or `vibe:` line per selected home, and `origin:`.
+
+### Vibe source and output map
+
+| Vibe home path | Canonical source | Derivation |
+| --- | --- | --- |
+| `AGENTS.md` | `pi/AGENTS.md` | Include expansion, exact contract overlays from `vibe/overlay.json`, token rewrite. Required; a missing source is an error before any write. |
+| `HARNESS.md` | `vibe/HARNESS.md` | Small host header plus ordered canonical includes; include expansion, focused harness overlays, token rewrite. A missing source prunes the home copy only when no harness overlay fragments target it; targeting fragments refuse before any write. |
+| `agents/<role>.toml` | `pi/agents/<role>.md` | Strict frontmatter read, include expansion, exact role overlays, tool mapping, fixed-schema TOML encode + reparse. Exactly twelve profiles. |
+| `skills/agent-state/**` | `pi/skills/agent-state/**` | Exact skill overlays; the only derived skill. Other skill directories are not copied or rendered. |
+
+### Overlay and include order
+
+Derivation runs in one fixed order: include expansion first (`{{include: <clone-relative path>}}`, same refusal rules as pi), then simultaneous exact overlays, then the `{{AGENT_STATE}}` token rewrite. Every old fragment must match exactly once in the expanded original text; old fragments must not overlap; replacements apply left to right in original-position order and replacement text is never rescanned, so array order and newly introduced match text cannot change the result. A missing, duplicate, or overlapping match, or an unknown overlay key, fails loudly before any write. No Vibe overlay flows back into pi output; pi serializes the original expanded Markdown while Vibe serializes only derived domain objects.
+
+### Profile schema and tools
+
+Each of the twelve profiles (`implementer`, `scout`, `planner`, `plan-critic`, `review-coordinator`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, `security-reviewer`, `performance-reviewer`) is fixed-schema TOML with exactly four keys: `description`, `agent_type`, `enabled_tools`, `instructions`. `agent_type` is always `"subagent"`; no model, thinking, or pi extension keys are emitted. The encoder emits deterministic TOML basic strings with explicit quote, backslash, newline, control-character, and Unicode escaping, then reparses and asserts exact domain-object equality; reparsing alone is not evidence of unchanged content.
+
+Declared card tools map through `DEFAULT_VIBE_TOOL_MAP` plus overlay role maps: `read` -> `read_file`, `bash` -> `bash`, `write` -> `write_file` + `edit`, `edit`/`replace`/`replace_match`/`insert` -> `edit`, `grep`/`find`/`ls` -> `bash`, `skill` -> `skill`; `websearch`, `webfetch`, `todo`, `codemode`, and `mcp__*` map to no Vibe tool. `skill` is always present, and an empty mapped allowlist is refused because it would grant every tool. The result: the implementer gets `read_file`, `bash`, `write_file`, `edit`, `skill`; all eleven other roles get `read_file`, `bash`, `skill`. These static tool allowlists are not effective shell-permission proof; effective shell permissions remain UNVERIFIED.
+
+Instruction-limit enforcement is owned separately from profile parsing and must not be conflated:
+
+- The render schema (the renderer's fixed-schema reparse) and the installed local-harness `DeclaredAgentTypeProfile` validator own the 65,536/65,537-character instruction boundary: 65,536 expanded characters pass and 65,537 fail.
+- Installed `AgentProfile.from_toml` and `AgentRegistry` discovery are separate runtime checks (`config_error is None`, registry override application) and are not the length enforcer.
+
+### Owned trees and host-only preservation
+
+`agents/` and `skills/agent-state/` in the Vibe home are renderer-owned trees, plus the mapped `AGENTS.md` and `HARNESS.md` leaves. Removed sources, hand-placed files, and empty orphan directories inside owned trees are drift and `sync` prunes them. Unknown root files and every host-only file survive: Vibe `config.toml`, `hooks.toml`, `trusted_folders.toml`, `.env`, `vibehistory`, logs, sessions, locks, caches, `shell-tool/`, `worktrees/`, plugin data, and every unmapped file or symlink target are preserved and never read for rendering. Source or owned-tree symlinks abort before writes; a mapped leaf symlink is replaced without touching its target.
+
+### Combined prewrite validation
+
+Every selected plan is built and fully validated before any write to any home. Equal or ancestor-nested selected homes, and clone/home nesting in either direction, are refused. A failure in any selected plan — selector syntax, overlay drift, include refusal, malformed source, profile schema or length rejection — leaves both homes unchanged; render does not write the Git index. Literal-secret scanning is not part of sync or render: `snapshot` separately scans tracked, modified, and new-untracked JSON/TOML candidates before staging and leaves the index byte-identical on refusal. The apply phase remains non-transactional for mid-apply I/O errors, and that limit is reported.
+
+### Temporary pi+vibe sync and check
+
+Use fresh temporary homes and a scrubbed environment; never point the manager at the owner's real homes. Test/renderer processes use temporary homes only and TASK-76 performs no real-home manager sync, but host-managed Vibe session logging may independently write real `~/.vibe` logs; those logs are not inspected.
+
+```bash
+root="$PWD"
+tmp="$(mktemp -d)"
+mkdir -p "$tmp/home" "$tmp/runtime-vibe" "$tmp/pi" "$tmp/vibe"
+env -i PATH=/usr/local/bin:/usr/bin:/bin \
+  HOME="$tmp/home" VIBE_HOME="$tmp/runtime-vibe" \
+  AGENT_STATE_TEST=1 AGENT_STATE_DIR="$root" \
+  AGENT_PI_HOME="$tmp/pi" AGENT_VIBE_HOME="$tmp/vibe" \
+  AGENT_STATE_HOSTS=pi,vibe \
+  python3 -I "$root/tools/state.py" sync
+env -i PATH=/usr/local/bin:/usr/bin:/bin \
+  HOME="$tmp/home" VIBE_HOME="$tmp/runtime-vibe" \
+  AGENT_STATE_TEST=1 AGENT_STATE_DIR="$root" \
+  AGENT_PI_HOME="$tmp/pi" AGENT_VIBE_HOME="$tmp/vibe" \
+  AGENT_STATE_HOSTS=pi,vibe \
+  python3 -I "$root/tools/state.py" check
+rm -rf "$tmp"
+```
+
+With `AGENT_STATE_TEST=1`, every selected home override must be set or the manager exits 1 before writing. The test suite uses the same pattern with sentinel homes under temporary roots.
+
+### Pi baseline preservation
+
+The immutable 168-file pi baseline is compared by relative paths, bytes, and modes, including missing/extra entries, for both omitted-selector and explicit-`pi` runs; zero differences are required. `git diff --exit-code -- extensions pi .rig pi/HARNESS.md` must pass: `extensions/`, canonical pi content, and `pi/HARNESS.md` stay zero-diff. Vibe 3.2.9 is the only runtime evidence target; other Vibe versions and effective shell permissions are UNVERIFIED, and TASK-76 performs no real-home manager sync (host-managed Vibe session logging may independently write real `~/.vibe` logs, which are not inspected).
+
 ## Hermetic test and check
 
 Set `AGENT_PI_HOME` to a temporary directory and `AGENT_STATE_TEST=1` to make the guard explicit. With `AGENT_STATE_TEST=1` and no `AGENT_PI_HOME`, the manager exits 1 with `AGENT_PI_HOME must be set when AGENT_STATE_TEST=1` before writing anything. `AGENT_STATE_DIR` points at the clone under test.

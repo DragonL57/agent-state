@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""agent-state: one Git-backed configuration, maintained for pi.
+"""agent-state: one Git-backed configuration, rendered for pi and Mistral Vibe.
 
-The repository is the source. Each machine keeps one *clone* of it (its own
-branch is never used: everything lives on `main`) and renders the pi home from
-it:
+The repository is the source. Each machine keeps one *clone* and renders only
+its selected homes. AGENT_STATE_HOSTS is unset for pi, or explicitly pi, vibe,
+or pi,vibe; empty items, duplicates, and unknown names are refused.
+AGENT_PI_HOME and AGENT_VIBE_HOME override ~/.pi/agent and ~/.vibe respectively;
+setting the Vibe override alone does not select Vibe. config.json is not a
+selector.
 
-    ~/.pi/agent     pi's home; rendered from pi/ (AGENTS.md, HARNESS.md, agents,
-                    prompts, workflows and skills, plus settings.json, subagents.json,
-                    mcp-adapter.json, pi-permissions.jsonc and bin/pi)
 Commands:
 
-    pull      fetch and fast-forward this clone, then render the pi home
-    status    what changed in the tree, and which rendered file drifted
+    pull      fetch and fast-forward this clone, then render the selected homes
+    status    print the Git summary and host-labelled drift; render or selector
+              errors appear as cannot render while status keeps exit 0
     snapshot  stage, validate, and commit locally
     push      upload existing commits; never commits
-    sync      render the pi home from the clone without touching git
-    check     print one line per rendered file that drifted (hook payload)
-    info      print the pi home and where the clone lives
+    sync      build every selected plan, then apply them through one shared engine
+    check     print host-labelled drift; invalid selection exits 1, while a
+              missing checkout retains the hook's exit-0 exception
+    info      print the clone, each selected pi/vibe home, and origin
+
+The old hosts verb remains a usage error. All selected plans are validated
+before any home write. Pi rendering remains available through
+render_pi(root, home); Vibe derives its contract, HARNESS, TOML roles, and
+minimal agent-state skill through deterministic exact overlays.
 
 The design rule is the parent package's: no command both writes a commit and
 uploads it, and nothing runs Git from a lifecycle hook.
@@ -30,7 +37,8 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
+import tomllib
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 REPO = "DragonL57/agent-state"
@@ -58,16 +66,44 @@ HOST_ONLY = (
     "cache/",
     "downloads/",
     ".last-cleanup",
+    # Vibe's home: configuration, credentials, sessions, caches, and runtime
+    # state stay host-local. is_forbidden uses root-anchored, case-insensitive
+    # matching, including dot-suffixed backups; canonical JSON/TOML sources stay trackable.
+    "config.toml",
+    "hooks.toml",
+    "trusted_folders.toml",
+    ".trusted_folders.toml.lock",
+    "vibehistory",
+    "cache.toml",
+    "logs/",
+    "locks/",
+    "shell-tool/",
+    "worktrees/",
+    "plugin-data/",
+    "skills-registry-cache/",
+    "connector_bootstrap_cache.json",
+    ".connector_bootstrap_cache.json.lock",
+    "whoami_cache.json",
+    "model_catalog_cache.json",
+    "managed_config_cache.json",
+    "ui_startup_config.json",
+    "utility_model_cache.json",
+    "experiment_eval_cache.json",
+    "experiment_held_eval_cache.json",
+    "scheduled-loops.json",
+    "goal.json",
 )
 
 # A tracked template of a host-only file: `.env.example` documents the keys
 # without holding one.
 TEMPLATE_SUFFIXES = (".example", ".sample", ".template")
 
-# Tracked pi source tree, relative to the repo root.
-# Filled from the resolved root, never read from the working directory: a
-# command may run from anywhere and still must render the same tree.
+# Canonical pi content used by pi rendering and as input to Vibe derivation.
 PI = Path("pi")
+# Vibe-owned derivation inputs (overlay.json and HARNESS.md), not a second
+# canonical role/skill tree; derived roles and skills still come from PI.
+VIBE = Path("vibe")
+# _bind fills both roots from the checkout root, never the process working directory.
 # A tracked name there is the tracked subset rendered into the home's own file:
 # credentials are never tracked, but the command wiring is.
 SETTINGS = "settings.json"
@@ -79,8 +115,90 @@ PERMISSIONS = "pi-permissions.jsonc"
 
 
 def _bind(root: Path) -> None:
-    global PI
+    global PI, VIBE
     PI = root / "pi"
+    VIBE = root / "vibe"
+
+
+HOST_HOMES = {
+    "pi": ("AGENT_PI_HOME", "~/.pi/agent"),
+    "vibe": ("AGENT_VIBE_HOME", "~/.vibe"),
+}
+HOST_NAMES = tuple(HOST_HOMES)
+VIBE_MAX_INSTRUCTION_CHARS = 65536
+VIBE_SKILL = "agent-state"
+
+
+def selected_hosts(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """Return the explicitly selected hosts, with pi as the unset default.
+
+    The selector is deliberately not read from config.json.  In particular, an
+    AGENT_VIBE_HOME override is only a path override; it never opts in Vibe.
+    """
+    source = os.environ if env is None else env
+    if not isinstance(source, Mapping):
+        raise StateError("AGENT_STATE_HOSTS must be a string selector.")
+    if "AGENT_STATE_HOSTS" not in source:
+        return ("pi",)
+    raw = source["AGENT_STATE_HOSTS"]
+    if not isinstance(raw, str) or not raw.strip():
+        raise StateError("AGENT_STATE_HOSTS must name pi, vibe, or pi,vibe; set-empty is invalid.")
+    names: list[str] = []
+    for item in raw.split(","):
+        name = item.strip()
+        if not name:
+            raise StateError("AGENT_STATE_HOSTS contains an empty host item; use pi, vibe, or pi,vibe.")
+        if name not in HOST_HOMES:
+            raise StateError(f"Unknown host {name!r} in AGENT_STATE_HOSTS. Use: pi, vibe, or pi,vibe.")
+        if name in names:
+            raise StateError(f"Duplicate host {name!r} in AGENT_STATE_HOSTS; list each host once.")
+        names.append(name)
+    selected = tuple(names)
+    if selected not in (("pi",), ("vibe",), ("pi", "vibe")):
+        raise StateError("AGENT_STATE_HOSTS must be unset, pi, vibe, or pi,vibe in that order.")
+    return selected
+
+
+def _hosts_argument(hosts, env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    if hosts is None:
+        return selected_hosts(env)
+    if isinstance(hosts, str):
+        return selected_hosts({"AGENT_STATE_HOSTS": hosts})
+    try:
+        values = list(hosts)
+    except TypeError as error:
+        raise StateError("Hosts must be a selector string or an iterable of host names.") from error
+    if not values:
+        raise StateError("Hosts must contain only non-empty pi or vibe names.")
+    names: list[str] = []
+    for value in values:
+        if not isinstance(value, str):
+            raise StateError("Hosts must contain only non-empty pi or vibe names.")
+        name = value.strip()
+        if name not in HOST_HOMES:
+            raise StateError("Each hosts item must independently be one pi or vibe name.")
+        names.append(name)
+    return selected_hosts({"AGENT_STATE_HOSTS": ",".join(names)})
+
+
+def home_for(host: str, env: Mapping[str, str] | None = None) -> Path:
+    """Resolve one selected home without consulting any other host's variables."""
+    if host not in HOST_HOMES:
+        raise StateError(f"Unknown host {host!r}. Use: pi, vibe, or pi,vibe.")
+    source = os.environ if env is None else env
+    variable, default = HOST_HOMES[host]
+    value = source.get(variable)
+    if value is None or value == "":
+        if source.get("AGENT_STATE_TEST"):
+            raise StateError(f"{variable} must be set when AGENT_STATE_TEST=1")
+        value = default
+    if not isinstance(value, str):
+        raise StateError(f"{variable} must be a path string.")
+    return Path(value).expanduser().resolve()
+
+
+def host_home(host: str) -> Path:
+    return home_for(host)
 
 
 SECRET_KEY = re.compile(r"(?:api[-_]?key|token|secret|password|authorization)", re.I)
@@ -230,23 +348,117 @@ def literal_secrets(value, path="$", issues: list[str] | None = None) -> list[st
     return issues
 
 
-def inspect_json(root: Path) -> list[str]:
-    """Every tracked JSON file that still exists is checked, not just two names: the tree is now larger."""
+def _candidate_paths(root: Path) -> list[str]:
+    """Tracked, modified, and new-untracked paths, without reading file contents."""
+    commands = (
+        ("ls-files", "-z"),
+        ("ls-files", "-m", "-z"),
+        ("ls-files", "-o", "--exclude-standard", "-z"),
+    )
+    paths: list[str] = []
+    for command in commands:
+        paths.extend(part for part in git(root, *command).split("\0") if part)
+    return list(dict.fromkeys(paths))
+
+
+def _refuse_candidate_host_only(paths: list[str]) -> None:
+    # This pass intentionally precedes every parser and every file read.
+    leaked = [path for path in paths if is_forbidden(path)]
+    if leaked:
+        raise StateError("Refused host-only files before reading: " + ", ".join(map(repr, leaked)))
+
+
+def _toml_error_location(error: tomllib.TOMLDecodeError) -> str:
+    line = getattr(error, "lineno", None)
+    column = getattr(error, "colno", None)
+    if line is not None and column is not None:
+        return f" at line {line}, column {column}"
+    return ""
+
+
+def _canonical_inspection_parts(rel: str) -> tuple[str, tuple[str, ...]]:
+    """Validate one caller-supplied Git-style relative candidate path."""
+    if not isinstance(rel, str) or not rel or "\x00" in rel:
+        raise StateError("JSON/TOML candidate paths must be non-empty strings without NUL.")
+    # Git candidates use root-relative POSIX paths. Inspect backslashes as
+    # separators for attacks, but do not accept a second, non-canonical spelling.
+    normalized = rel.replace("\\", "/")
+    if (
+        normalized.startswith("/")
+        or re.match(r"^[A-Za-z]:", normalized)
+        or Path(normalized).is_absolute()
+    ):
+        raise StateError(f"Absolute JSON/TOML candidate path: {rel!r}")
+    parts = normalized.split("/")
+    if ".." in parts:
+        raise StateError(f"Traversing JSON/TOML candidate path: {rel!r}")
+    if rel != normalized or any(part in {"", ".", ".."} for part in parts):
+        raise StateError(f"Non-canonical JSON/TOML candidate path: {rel!r}")
+    return normalized, tuple(parts)
+
+
+def inspect_json(root: Path, paths: list[str] | None = None) -> list[str]:
+    """Scan every candidate JSON/TOML file before staging, including untracked files."""
+    candidates = _candidate_paths(root) if paths is None else list(paths)
+    if any(not isinstance(rel, str) for rel in candidates):
+        raise StateError("Candidate paths must be strings.")
+    _refuse_candidate_host_only(candidates)
+    validated = [
+        _canonical_inspection_parts(rel)
+        for rel in candidates
+        if rel.casefold().endswith((".json", ".toml"))
+    ]
     issues: list[str] = []
-    for rel in git(root, "ls-files", "-z", "--", "*.json").split("\0"):
-        if not rel:
+    base = Path(root).resolve()
+    for normalized, parts in validated:
+        path = base.joinpath(*parts)
+        current = base
+        refused = False
+        for part in parts:
+            current = current / part
+            if current.is_symlink():
+                issues.append(f"{normalized}: refused symlinked JSON/TOML")
+                refused = True
+                break
+        if refused:
             continue
-        path = root / rel
         try:
-            data = json.loads(path.read_text())
+            resolved = path.resolve(strict=False)
+            resolved.relative_to(base)
+        except ValueError:
+            issues.append(f"{normalized}: refused JSON/TOML outside checkout")
+            continue
+        except OSError:
+            issues.append(f"{normalized}: cannot be read")
+            continue
+        try:
+            raw = resolved.read_bytes()
         except FileNotFoundError:
             continue
-        except (json.JSONDecodeError, OSError) as error:
-            issues.append(f"{rel}: invalid JSON ({error})")
+        except OSError:
+            issues.append(f"{normalized}: cannot be read")
+            continue
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            issues.append(f"{normalized}: invalid UTF-8")
+            continue
+        try:
+            if normalized.casefold().endswith(".json"):
+                data = json.loads(text)
+            else:
+                data = tomllib.loads(text)
+        except json.JSONDecodeError as error:
+            issues.append(f"{normalized}: invalid JSON ({error.msg} at line {error.lineno}, column {error.colno})")
+            continue
+        except tomllib.TOMLDecodeError as error:
+            issues.append(f"{normalized}: invalid TOML{_toml_error_location(error)}")
             continue
         for issue in literal_secrets(data):
-            issues.append(f"{rel}:{issue}")
+            issues.append(f"{normalized}:{issue}")
     return issues
+
+inspect_serialized = inspect_json
 
 
 # -------------------------------------------------------------------- renders
@@ -287,7 +499,7 @@ class OwnedTree:
 
 
 class RenderPlan:
-    __slots__ = ("files", "removes", "merges", "trees")
+    __slots__ = ("files", "removes", "merges", "trees", "host", "home")
 
     def __init__(
         self,
@@ -295,11 +507,15 @@ class RenderPlan:
         removes: list[RemoveAction],
         merges: list[MergeAction],
         trees: list[OwnedTree],
+        host: str = "pi",
+        home: Path | None = None,
     ) -> None:
         self.files = files
         self.removes = removes
         self.merges = merges
         self.trees = trees
+        self.host = host
+        self.home = home
 
 
 TEXT_SUFFIXES = (".md", ".sh", ".py", ".js")
@@ -680,8 +896,923 @@ def _validate_tree(home: Path, tree: OwnedTree) -> None:
         _validate_leaf(home, action.target)
 
 
-def render_plan(root: Path, home: Path) -> RenderPlan:
-    """Read every tracked source and validate the home before any write."""
+# -------------------------------------------------------------- Vibe derivation
+
+CANONICAL_TOOL_NAMES = frozenset(
+    {
+        "read",
+        "bash",
+        "write",
+        "edit",
+        "replace",
+        "replace_match",
+        "insert",
+        "grep",
+        "find",
+        "ls",
+        "websearch",
+        "webfetch",
+        "todo",
+        "codemode",
+        "mcp__*",
+        "skill",
+    }
+)
+DEFAULT_VIBE_TOOL_MAP = {
+    "read": ("read_file",),
+    "bash": ("bash",),
+    "write": ("write_file", "edit"),
+    "edit": ("edit",),
+    "replace": ("edit",),
+    "replace_match": ("edit",),
+    "insert": ("edit",),
+    "grep": ("bash",),
+    "find": ("bash",),
+    "ls": ("bash",),
+    "websearch": (),
+    "webfetch": (),
+    "todo": (),
+    "codemode": (),
+    "mcp__*": (),
+    "skill": ("skill",),
+}
+VIBE_OUTPUT_TOOL_NAMES = frozenset({"read_file", "bash", "write_file", "edit", "skill"})
+CARD_KEYS = frozenset({"description", "tools", "exclude_extensions", "thinking"})
+PROFILE_KEYS = frozenset({"description", "agent_type", "enabled_tools", "instructions"})
+
+
+class AgentCard:
+    __slots__ = ("description", "tools", "instructions")
+
+    def __init__(self, description: str, tools: list[str] | tuple[str, ...], instructions: str) -> None:
+        if isinstance(tools, (str, bytes)) or not isinstance(tools, (list, tuple)):
+            raise StateError("AgentCard.tools must be a list of tool names.")
+        self.description = description
+        self.tools = list(tools)
+        self.instructions = instructions
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, AgentCard)
+            and self.description == other.description
+            and self.tools == other.tools
+            and self.instructions == other.instructions
+        )
+
+    def __repr__(self) -> str:
+        return f"AgentCard(description={self.description!r}, tools={self.tools!r}, instructions={self.instructions!r})"
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "description": self.description,
+            "tools": list(self.tools),
+            "instructions": self.instructions,
+        }
+
+
+class Overlay:
+    """Normalized exact fragments and the minimal derived-skill allowlist."""
+
+    __slots__ = (
+        "tool_map",
+        "skill_allowlist",
+        "contract_overlays",
+        "harness_overlays",
+        "role_overlays",
+        "skill_overlays",
+    )
+
+    def __init__(self, data: Mapping[str, object] | None = None, **kwargs: object) -> None:
+        if data is not None and kwargs:
+            raise StateError("Overlay accepts either a mapping or keyword fields, not both.")
+        source = kwargs if data is None and kwargs else data
+        normalized = _normalize_overlay({} if source is None else source)
+        self.tool_map = normalized["tool_map"]
+        self.skill_allowlist = normalized["skill_allowlist"]
+        self.contract_overlays = normalized["contract_overlays"]
+        self.harness_overlays = normalized["harness_overlays"]
+        self.role_overlays = normalized["role_overlays"]
+        self.skill_overlays = normalized["skill_overlays"]
+
+
+def _overlay_error(context: str, message: str) -> StateError:
+    return StateError(f"{context}: {message}")
+
+
+def _fragment(value: object, context: str) -> tuple[str, str]:
+    if isinstance(value, Mapping):
+        old_keys = [key for key in ("old", "before", "match", "find") if key in value]
+        new_keys = [key for key in ("new", "after", "replacement", "replace") if key in value]
+        if len(old_keys) != 1 or len(new_keys) != 1:
+            raise _overlay_error(context, "each overlay needs exactly one old and one new fragment.")
+        old = value[old_keys[0]]
+        new = value[new_keys[0]]
+        if not isinstance(old, str) or not isinstance(new, str):
+            raise _overlay_error(context, "each overlay needs string old and new fragments.")
+        allowed = {"old", "new", "before", "after", "match", "replacement", "find", "replace"}
+        if any(key not in allowed for key in value):
+            raise _overlay_error(context, "unknown overlay fragment field.")
+    elif isinstance(value, tuple) and len(value) == 2:
+        old, new = value
+        if not isinstance(old, str) or not isinstance(new, str):
+            raise _overlay_error(context, "each overlay needs string old and new fragments.")
+    else:
+        raise _overlay_error(context, "each overlay must be an old/new object.")
+    if not old:
+        raise _overlay_error(context, "an overlay old fragment must not be empty.")
+    return old, new
+
+
+def _fragments(value: object, context: str) -> tuple[tuple[str, str], ...]:
+    if value is None:
+        raise _overlay_error(context, "overlays must be a list, not null.")
+    if isinstance(value, Mapping) and "overlays" in value:
+        if set(value) != {"overlays"}:
+            raise _overlay_error(context, "unknown fields beside overlays.")
+        return _fragments(value["overlays"], context)
+    if isinstance(value, Mapping):
+        return (_fragment(value, context),)
+    if isinstance(value, tuple) and len(value) == 2 and all(isinstance(item, str) for item in value):
+        return (_fragment(value, context),)
+    if not isinstance(value, (list, tuple)):
+        raise _overlay_error(context, "overlays must be a list of old/new fragments.")
+    return tuple(_fragment(item, f"{context}[{index}]") for index, item in enumerate(value))
+
+
+def _tool_map(value: object, context: str) -> dict[str, tuple[str, ...]]:
+    if not isinstance(value, Mapping):
+        raise _overlay_error(context, "tool_map must be an object.")
+    result: dict[str, tuple[str, ...]] = {}
+    for name, mapped in value.items():
+        if not isinstance(name, str) or name not in CANONICAL_TOOL_NAMES:
+            raise _overlay_error(context, f"unknown canonical tool {name!r}.")
+        if isinstance(mapped, str):
+            values = (mapped,)
+        elif isinstance(mapped, (list, tuple)):
+            values = tuple(mapped)
+        else:
+            raise _overlay_error(context, f"tool mapping for {name!r} must be a string or array.")
+        if any(not isinstance(tool, str) or not tool for tool in values):
+            raise _overlay_error(context, f"tool mapping for {name!r} contains an invalid name.")
+        if len(set(values)) != len(values):
+            raise _overlay_error(context, f"tool mapping for {name!r} contains duplicates.")
+        result[name] = values
+    return result
+
+
+def _role_overlay(value: object, context: str) -> dict[str, object]:
+    if isinstance(value, list):
+        return {"instruction_overlays": _fragments(value, context)}
+    if not isinstance(value, Mapping):
+        raise _overlay_error(context, "a role overlay must be an object or fragment list.")
+    data = dict(value)
+    result: dict[str, object] = {}
+    missing = object()
+    tool_value = missing
+    for key in ("tool_map", "tool_mapping", "tools"):
+        if key in data:
+            if tool_value is not missing:
+                raise _overlay_error(context, "duplicate role tool mapping.")
+            tool_value = data.pop(key)
+    if tool_value is not missing:
+        result["tool_map"] = _tool_map(tool_value, context + ".tool_map")
+    instruction_value = missing
+    for key in ("instruction_overlays", "instructions", "body", "overlays", "replacements", "fragments"):
+        if key in data:
+            if instruction_value is not missing:
+                raise _overlay_error(context, "duplicate role instruction overlays.")
+            instruction_value = data.pop(key)
+    if instruction_value is not missing:
+        result["instruction_overlays"] = _fragments(instruction_value, context + ".instructions")
+    description_value = missing
+    for key in ("description_overlays", "description"):
+        if key in data:
+            if description_value is not missing:
+                raise _overlay_error(context, "duplicate role description overlays.")
+            description_value = data.pop(key)
+    if description_value is not missing:
+        result["description_overlays"] = _fragments(description_value, context + ".description")
+    if data:
+        if any(not isinstance(key, str) for key in data):
+            raise _overlay_error(context, "unknown role overlay field names must be strings.")
+        raise _overlay_error(context, "unknown role overlay field(s): " + ", ".join(sorted(data)))
+    return result
+
+
+def _overlay_target_parts(value: object, context: str) -> tuple[str, tuple[str, ...]]:
+    if not isinstance(value, str) or not value:
+        raise StateError(f"{context}: target names must be non-empty strings.")
+    normalized = value.replace("\\", "/")
+    if (
+        normalized.startswith("/")
+        or re.match(r"^[A-Za-z]:", normalized)
+        or Path(normalized).is_absolute()
+    ):
+        raise StateError(f"{context}: absolute overlay targets are refused.")
+    parts = tuple(normalized.split("/"))
+    if any(part in {"", ".", ".."} for part in parts):
+        raise StateError(f"{context}: non-canonical overlay target.")
+    return normalized, parts
+
+
+def _role_identity(value: object, context: str, *, generic: bool = False, _stable: bool = True) -> str:
+    _normalized, parts = _overlay_target_parts(value, context)
+    if not generic and len(parts) == 1:
+        basename = parts[0][:-3] if parts[0].endswith(".md") else parts[0]
+    else:
+        candidates = list(parts)
+        if candidates and candidates[0] == "pi":
+            candidates = candidates[1:]
+        if (
+            len(candidates) != 2
+            or candidates[0] != "agents"
+            or not candidates[1].endswith(".md")
+        ):
+            raise StateError(f"{context}: invalid role target.")
+        basename = candidates[1][:-3]
+    if basename in {"", ".", ".."}:
+        raise StateError(f"{context}: invalid role basename.")
+    if _stable and _role_identity(basename, context, _stable=False) != basename:
+        raise StateError(f"{context}: role identity changes when normalized again.")
+    return basename
+
+
+def _skill_identity_detail(
+    value: object, context: str, *, generic: bool = False, _stable: bool = True
+) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    _normalized, parts = _overlay_target_parts(value, context)
+    candidates = list(parts)
+    stripped: list[str] = []
+    if generic:
+        if len(candidates) >= 2 and candidates[0] == "pi" and candidates[1] == "skills":
+            candidates = candidates[2:]
+            stripped.extend(("pi", "skills"))
+        elif len(candidates) >= 2 and candidates[0] == "skills":
+            candidates = candidates[1:]
+            stripped.append("skills")
+        if not stripped:
+            raise StateError(f"{context}: invalid generic skill target.")
+    else:
+        # Collection/helper compatibility strips pi/ and skills/ independently.
+        if len(candidates) >= 2 and candidates[0] == "pi":
+            candidates = candidates[1:]
+            stripped.append("pi")
+            if len(candidates) == 1 and candidates[0] == "skills":
+                raise StateError(f"{context}: empty skill target.")
+        if len(candidates) >= 2 and candidates[0] == "skills":
+            candidates = candidates[1:]
+            stripped.append("skills")
+    if not candidates:
+        raise StateError(f"{context}: empty skill target.")
+    if candidates[-1] in stripped:
+        raise StateError(f"{context}: repeated terminal skill prefix.")
+    identity = "/".join(candidates)
+    if _stable and _skill_identity_detail(identity, context, _stable=False)[0] != identity:
+        raise StateError(f"{context}: skill identity changes when normalized again.")
+    reserved = tuple(part for part in parts if part in {"pi", "skills"})
+    return identity, tuple(stripped), reserved
+
+
+def _skill_identity(value: object, context: str, *, generic: bool = False, _stable: bool = True) -> str:
+    return _skill_identity_detail(value, context, generic=generic, _stable=_stable)[0]
+
+
+def _role_overlays(value: object, context: str, *, normalized: bool = False) -> dict[str, dict[str, object]]:
+    if not isinstance(value, Mapping):
+        raise _overlay_error(context, "role_overlays must be an object keyed by role name.")
+    result: dict[str, dict[str, object]] = {}
+    for name, role in value.items():
+        if normalized:
+            if not isinstance(name, str) or not name:
+                raise _overlay_error(context, "role names must be non-empty strings.")
+            identity = name
+        else:
+            identity = _role_identity(name, context)
+        if identity in result:
+            raise _overlay_error(context, f"duplicate role overlay for {identity!r}.")
+        result[identity] = _role_overlay(role, f"{context}.{identity}")
+    return result
+
+
+def _skill_items(value: object, context: str, *, normalized: bool = False):
+    if not isinstance(value, Mapping):
+        raise _overlay_error(context, "skill_overlays must be an object keyed by skill or file.")
+    if normalized:
+        for name, fragments in value.items():
+            if not isinstance(name, str) or not name:
+                raise _overlay_error(context, "skill overlay names must be non-empty strings.")
+            if _skill_identity(name, context) != name:
+                raise StateError(f"{context}: skill identity changes when normalized again.")
+            yield name, fragments, f"{context}.{name}"
+        return
+    for name, fragments in value.items():
+        # Validate the outer name even when a mapping group has no children.
+        outer, _outer_stripped, outer_reserved = _skill_identity_detail(name, context)
+        if isinstance(fragments, Mapping) and not any(
+            key in fragments for key in ("old", "before", "match", "find", "overlays")
+        ):
+            for child, child_fragments in fragments.items():
+                child_identity, _child_stripped, child_reserved = _skill_identity_detail(child, context)
+                if child_identity == outer or child_identity.startswith(f"{outer}/"):
+                    identity = child_identity
+                else:
+                    identity = f"{outer}/{child_identity}"
+                terminal = identity.rsplit("/", 1)[-1]
+                if terminal in outer_reserved and terminal in child_reserved:
+                    raise StateError(f"{context}: repeated skill prefix in grouped target.")
+                if _skill_identity_detail(identity, context, _stable=False)[0] != identity:
+                    raise StateError(f"{context}: skill identity changes when normalized again.")
+                yield identity, child_fragments, f"{context}.{name}.{child}"
+            continue
+        yield outer, fragments, f"{context}.{name}"
+
+
+def _skill_overlays(value: object, context: str, *, normalized: bool = False) -> dict[str, tuple[tuple[str, str], ...]]:
+    result: dict[str, tuple[tuple[str, str], ...]] = {}
+    for identity, fragments, item_context in _skill_items(value, context, normalized=normalized):
+        if identity in result:
+            raise _overlay_error(context, f"duplicate skill overlay for {identity!r}.")
+        result[identity] = _fragments(fragments, item_context)
+    return result
+
+
+def _normalize_overlay(data: Mapping[str, object]) -> dict[str, object]:
+    if not isinstance(data, Mapping):
+        raise StateError("Vibe overlay must be a JSON object.")
+    remaining = dict(data)
+    if any(not isinstance(key, str) for key in remaining):
+        raise StateError("Vibe overlay field names must be strings.")
+    missing = object()
+    provided: set[str] = set()
+
+    def take(names: tuple[str, ...], label: str, default: object = missing) -> object:
+        present = [name for name in names if name in remaining]
+        if len(present) > 1:
+            raise StateError("Vibe overlay has duplicate aliases: " + ", ".join(present))
+        if present:
+            provided.add(label)
+            return remaining.pop(present[0])
+        return default
+
+    tool_value = take(("tool_map", "tool_mapping", "tools"), "tool_map", {})
+    allow_value = take(("skill_allowlist", "allowed_skills"), "skill_allowlist")
+    skills_value = take(("skills",), "skills")
+    if allow_value is missing and isinstance(skills_value, list):
+        allow_value = skills_value
+        skills_value = missing
+        provided.discard("skills")
+        provided.add("skill_allowlist")
+    elif isinstance(skills_value, list):
+        raise StateError("Duplicate overlay alias for the skill allowlist.")
+    if allow_value is missing:
+        allow_value = [VIBE_SKILL]
+    if not isinstance(allow_value, (list, tuple)) or not allow_value:
+        raise StateError("Vibe skill_allowlist must be a non-empty array.")
+    allowlist = tuple(allow_value)
+    if any(not isinstance(name, str) or not name for name in allowlist):
+        raise StateError("Vibe skill_allowlist contains an invalid skill name.")
+    if len(set(allowlist)) != len(allowlist):
+        raise StateError("Vibe skill_allowlist contains duplicates.")
+    if set(allowlist) != {VIBE_SKILL}:
+        raise StateError(f"The minimal Vibe surface allows only the {VIBE_SKILL!r} skill.")
+    if skills_value is not missing and not isinstance(skills_value, Mapping):
+        raise StateError("Vibe skills must be an allowlist array or an overlay object.")
+
+    contract_value = take(("contract_overlays", "contract"), "contract", [])
+    harness_value = take(("harness_overlays", "harness"), "harness", [])
+    roles_value = take(("role_overlays", "roles", "agents"), "roles", {})
+    skill_value = take(("skill_overlays", "skill"), "skill_overlays", {})
+    overlays_value = take(("overlays", "replacements", "fragments", "files"), "generic")
+
+    targets: dict[str, dict[str, object]] = {"contract": {}, "harness": {}, "role": {}, "skill": {}}
+    sources: dict[str, str] = {}
+    collections: dict[str, str] = {}
+
+    def add_target(kind: str, name: str, value: object, source: str) -> None:
+        if kind == "role" and _role_identity(name, "canonical role identity") != name:
+            raise StateError(f"{source}: role identity changes when normalized again.")
+        if kind == "skill" and _skill_identity(name, "canonical skill identity") != name:
+            raise StateError(f"{source}: skill identity changes when normalized again.")
+        key = name if kind in {"role", "skill"} else kind
+        registry_key = f"{kind}:{key}"
+        if registry_key in sources:
+            raise StateError(
+                f"Duplicate overlay target {key!r} for {kind}: {sources[registry_key]} and {source}."
+            )
+        sources[registry_key] = source
+        targets[kind][key] = value
+
+    def add_role_collection(value: object, source: str) -> None:
+        if "role" in collections:
+            raise StateError(f"Duplicate overlay alias for role collection: {collections['role']} and {source}.")
+        collections["role"] = source
+        if not isinstance(value, Mapping):
+            raise StateError(f"{source}: role overlays must be an object keyed by role name.")
+        for name, role in value.items():
+            identity = _role_identity(name, source)
+            add_target("role", identity, role, f"{source}.{name}")
+
+    def add_skill_collection(value: object, source: str) -> None:
+        if "skill" in collections:
+            raise StateError(f"Duplicate overlay alias for skill collection: {collections['skill']} and {source}.")
+        collections["skill"] = source
+        for identity, fragments, item_context in _skill_items(value, source):
+            add_target("skill", identity, fragments, item_context)
+
+    def normalized_target(name: object) -> str:
+        normalized, _parts = _overlay_target_parts(name, "generic target")
+        return normalized[3:] if normalized.startswith("pi/") else normalized
+
+    def generic_identity(name: object, *, collection: bool) -> tuple[str, str]:
+        full_normalized, _parts = _overlay_target_parts(name, "generic target")
+        normalized = normalized_target(name)
+        if normalized in {"roles", "agents", "role_overlays"}:
+            if not collection:
+                raise StateError("A generic list target must name one derived file, not a collection alias.")
+            return "role_collection", normalized
+        if normalized in {"skills", "skill", "skill_overlays"}:
+            if not collection:
+                raise StateError("A generic list target must name one derived file, not a collection alias.")
+            return "skill_collection", normalized
+        if normalized in {"contract", "AGENTS.md"}:
+            return "contract", "contract"
+        if normalized in {"harness", "HARNESS.md", "vibe/HARNESS.md"}:
+            return "harness", "harness"
+        try:
+            identity = _role_identity(full_normalized, "generic role target", generic=True)
+        except StateError:
+            pass
+        else:
+            return "role", identity
+        try:
+            identity = _skill_identity(full_normalized, "generic skill target", generic=True)
+        except StateError:
+            raise StateError("Unknown Vibe overlay target.") from None
+        return "skill", identity
+
+    def add_generic(name: object, value: object, source: str) -> None:
+        kind, identity = generic_identity(name, collection=True)
+        if kind == "role_collection":
+            add_role_collection(value, source)
+            return
+        if kind == "skill_collection":
+            add_skill_collection(value, source)
+            return
+        add_target(kind, identity, value, source)
+
+    if "contract" in provided:
+        add_target("contract", "contract", contract_value, "top-level contract")
+    if "harness" in provided:
+        add_target("harness", "harness", harness_value, "top-level harness")
+    if "roles" in provided:
+        add_role_collection(roles_value, "top-level roles")
+    if "skill_overlays" in provided:
+        add_skill_collection(skill_value, "top-level skill_overlays")
+    if "skills" in provided:
+        add_skill_collection(skills_value, "top-level skills")
+
+    if "generic" in provided:
+        if isinstance(overlays_value, list):
+            grouped: dict[tuple[str, str, str, str], list[object]] = {}
+            list_aliases: dict[str, tuple[str, str]] = {}
+            for item in overlays_value:
+                if not isinstance(item, Mapping):
+                    raise StateError("Vibe overlay lists must contain target/old/new objects.")
+                target_keys = [key for key in ("path", "file", "target") if key in item]
+                if len(target_keys) != 1:
+                    raise StateError("Duplicate or missing overlay target alias in a generic list item.")
+                target_key = target_keys[0]
+                raw_target = item[target_key]
+                if not isinstance(raw_target, str) or not raw_target:
+                    raise StateError("Vibe overlay list items need a non-empty path, file, or target.")
+                kind, identity = generic_identity(raw_target, collection=False)
+                registry_key = f"{kind}:{identity}"
+                raw_alias = (target_key, raw_target)
+                if registry_key in list_aliases and list_aliases[registry_key] != raw_alias:
+                    raise StateError(f"Duplicate overlay target alias {identity!r} in one generic list.")
+                list_aliases[registry_key] = raw_alias
+                fragment = {key: value for key, value in item.items() if key not in {"path", "file", "target"}}
+                grouped.setdefault((kind, identity, target_key, raw_target), []).append(fragment)
+            for (kind, identity, _field, raw_target), fragments in grouped.items():
+                add_target(kind, identity, fragments, f"generic list {normalized_target(raw_target)}")
+        elif isinstance(overlays_value, Mapping):
+            for name, value in overlays_value.items():
+                _overlay_target_parts(name, "generic target")
+                add_generic(name, value, f"generic {name}")
+        else:
+            raise StateError("Vibe overlays must be an object keyed by derived source or a list of targeted fragments.")
+
+    if remaining:
+        raise StateError("Unknown Vibe overlay field(s): " + ", ".join(sorted(remaining)))
+    return {
+        "tool_map": _tool_map(tool_value, "Vibe overlay.tool_map"),
+        "skill_allowlist": allowlist,
+        "contract_overlays": _fragments(targets["contract"].get("contract", []), "Vibe overlay.contract"),
+        "harness_overlays": _fragments(targets["harness"].get("harness", []), "Vibe overlay.harness"),
+        # Registration has already canonicalized and flattened these targets.
+        "role_overlays": _role_overlays(targets["role"], "Vibe overlay.roles", normalized=True),
+        "skill_overlays": _skill_overlays(targets["skill"], "Vibe overlay.skills", normalized=True),
+    }
+
+
+def _coerce_overlay(value: Overlay | Mapping[str, object] | None) -> Overlay:
+    if value is None:
+        return Overlay({})
+    if isinstance(value, Overlay):
+        return value
+    if not isinstance(value, Mapping):
+        raise StateError("Vibe overlay must be an object.")
+    role_fields = {"instruction_overlays", "description_overlays", "instructions", "body", "overlays"}
+    full_fields = {"role_overlays", "roles", "agents", "contract_overlays", "contract", "skill_allowlist", "skill_overlays"}
+    if role_fields.intersection(value) and not full_fields.intersection(value):
+        return Overlay({"role_overlays": {"*": value}})
+    return Overlay(value)
+
+
+def apply_exact_overlays(text: str, overlays) -> str:
+    """Apply simultaneous, unique, non-overlapping replacements to original text."""
+    if not isinstance(text, str):
+        raise StateError("Overlay input must be text.")
+    fragments = _fragments(overlays, "overlay")
+    matches: list[tuple[int, int, str]] = []
+    for index, (old, new) in enumerate(fragments):
+        starts: list[int] = []
+        start = text.find(old)
+        while start >= 0:
+            starts.append(start)
+            start = text.find(old, start + 1)
+        if len(starts) != 1:
+            raise StateError(
+                f"Overlay fragment {index} must match exactly once in the original text; found {len(starts)}."
+            )
+        matches.append((starts[0], starts[0] + len(old), new))
+    matches.sort(key=lambda item: (item[0], item[1]))
+    previous_end = -1
+    for start, end, _new in matches:
+        if start < previous_end:
+            raise StateError("Overlay old fragments overlap in the original text.")
+        previous_end = end
+    output: list[str] = []
+    cursor = 0
+    for start, end, new in matches:
+        output.extend((text[cursor:start], new))
+        cursor = end
+    output.append(text[cursor:])
+    return "".join(output)
+
+
+apply_overlays = apply_exact_overlays
+
+
+def _clone_source(path: Path, root: Path) -> Path:
+    root = root.resolve()
+    raw = str(path)
+    source = Path(path)
+    normalized_raw = raw.replace(os.altsep, os.sep) if os.altsep else raw
+    anchor = source.anchor
+    normalized_anchor = anchor.replace(os.altsep, os.sep) if os.altsep and anchor else anchor
+    if normalized_anchor and normalized_raw.startswith(normalized_anchor):
+        normalized_raw = normalized_raw[len(normalized_anchor) :]
+    components = normalized_raw.split(os.sep) if normalized_raw else []
+    if not raw or any(part in {"", ".", ".."} for part in components) or ".." in source.parts:
+        raise StateError(f"{source} is not a canonical clone-relative path. Fix the tracked source.")
+    candidate = source if source.is_absolute() else root / source
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError as error:
+        try:
+            candidate.resolve(strict=False).relative_to(root)
+        except ValueError:
+            raise StateError(f"{candidate} is outside the clone {root}.") from error
+        raise StateError(f"{candidate} is outside the clone {root}.") from error
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise StateError(f"{current} is a symlink. Fix the tracked source.")
+        if current != candidate and current.exists() and not current.is_dir():
+            raise StateError(f"{current} is not a directory. Fix the tracked source.")
+    try:
+        candidate.resolve(strict=False).relative_to(root)
+    except ValueError as error:
+        raise StateError(f"{candidate} is outside the clone {root}.") from error
+    return candidate
+
+
+def _read_clone_text(path: Path, root: Path, *, required: bool = True) -> str | None:
+    candidate = _clone_source(path, root)
+    if not candidate.exists():
+        if required:
+            raise StateError(f"{candidate} is missing. Restore the tracked source.")
+        return None
+    if not candidate.is_file():
+        raise StateError(f"{candidate} is not a file. Fix the tracked source.")
+    try:
+        return candidate.read_text()
+    except (OSError, UnicodeDecodeError) as error:
+        raise StateError(f"{candidate} cannot be read ({error}). Fix the tracked source.") from error
+
+
+def _expand_derived(text: str, origin: Path, root: Path) -> str:
+    if not INCLUDE_TOKEN.search(text):
+        return text
+    return _expand_includes(text, origin, root, (origin.resolve(),), _tracked_files(root))
+
+
+def _derive_text(text: str, origin: Path, root: Path, fragments) -> str:
+    expanded = _expand_derived(text, origin, root)
+    return rewrite_paths(apply_exact_overlays(expanded, fragments), root)
+
+
+def _plain_scalar(value: str, key: str, origin: Path) -> str:
+    if not value or value != value.strip():
+        raise StateError(f"{origin} has an empty or malformed {key} scalar.")
+    if value[0] in "!&*{}[],#|>@`%\"'" or value.startswith(("- ", "? ", ": ")):
+        raise StateError(f"{origin} uses an unsupported YAML construct in {key}.")
+    if any(char in value for char in "[]{}"):
+        raise StateError(f"{origin} uses a flow collection in {key}; plain scalars only.")
+    if "#" in value or ": " in value:
+        raise StateError(f"{origin} uses a comment or mapping construct in {key}.")
+    if re.search(r"(?:^|\s)[&*!]", value):
+        raise StateError(f"{origin} uses an anchor or tag in {key}.")
+    if value.casefold() in {"true", "false", "null", "~"} or re.fullmatch(r"[-+]?\d+(?:\.\d+)?", value):
+        raise StateError(f"{origin} has a wrong-type {key} scalar; expected text.")
+    return value
+
+
+def read_card_frontmatter(text: str, origin: Path | str = "<card>") -> tuple[dict[str, str], str]:
+    """Read only the folded-YAML subset used by canonical pi role cards."""
+    origin_path = Path(origin) if not isinstance(origin, Path) else origin
+    if not isinstance(text, str):
+        raise StateError(f"{origin_path} is not text.")
+    lines = text.split("\n")
+    if not lines or lines[0] != "---":
+        raise StateError(f"{origin_path} must start with an opening --- line.")
+    closing = None
+    for index in range(1, len(lines)):
+        if lines[index] == "---":
+            closing = index
+            break
+        if any(char in lines[index] for char in "\r\u2028\u2029\u0085\v\f\x1c\x1d\x1e") or "\t" in lines[index]:
+            raise StateError(f"{origin_path} frontmatter allows only LF lines and no tabs.")
+    if closing is None:
+        raise StateError(f"{origin_path} has no closing --- line.")
+    front_region = "\n".join(lines[: closing + 1])
+    if any(char in front_region for char in "\r\u2028\u2029\u0085\v\f\x1c\x1d\x1e") or any(
+        "\t" in line for line in lines[1:closing]
+    ):
+        raise StateError(f"{origin_path} frontmatter allows only LF lines and no tabs.")
+    front_lines = lines[1:closing]
+    body = "\n".join(lines[closing + 1 :])
+    if not body.strip():
+        raise StateError(f"{origin_path} has an empty role body.")
+    keys: dict[str, str] = {}
+    index = 0
+    while index < len(front_lines):
+        line = front_lines[index]
+        if not line or line[0] in " \t":
+            raise StateError(f"{origin_path} has malformed frontmatter indentation.")
+        match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_.-]*):(.*)", line)
+        if match is None:
+            raise StateError(f"{origin_path} has a malformed frontmatter line.")
+        key, rest = match.groups()
+        if key not in CARD_KEYS:
+            raise StateError(f"{origin_path} has unknown frontmatter key {key!r}.")
+        if key in keys:
+            raise StateError(f"{origin_path} has duplicate frontmatter key {key!r}.")
+        if key == "description":
+            if rest.strip() != ">-":
+                raise StateError(f"{origin_path} description must use the >- folded form.")
+            index += 1
+            folded: list[str] = []
+            fold_indent: int | None = None
+            while index < len(front_lines) and front_lines[index].startswith(" "):
+                line = front_lines[index]
+                indent = len(line) - len(line.lstrip(" "))
+                if fold_indent is None:
+                    fold_indent = indent
+                elif indent != fold_indent:
+                    raise StateError(f"{origin_path} has inconsistent folded-description indentation.")
+                part = line.strip()
+                if not part:
+                    raise StateError(f"{origin_path} has a blank folded-description line.")
+                if part[0] in "!&*{}[],#|>@`%\"'" or any(char in part for char in "[]{}"):
+                    raise StateError(f"{origin_path} uses an unsupported YAML construct in description.")
+                if re.search(r"(?:^|\s)[&*!]", part):
+                    raise StateError(f"{origin_path} uses an anchor or tag in description.")
+                folded.append(part)
+                index += 1
+            if not folded:
+                raise StateError(f"{origin_path} has an empty folded description.")
+            keys[key] = " ".join(folded)
+            continue
+        value = rest.strip()
+        keys[key] = _plain_scalar(value, key, origin_path)
+        index += 1
+    if "description" not in keys or not keys["description"].strip():
+        raise StateError(f"{origin_path} requires a non-empty description.")
+    if "tools" not in keys:
+        raise StateError(f"{origin_path} requires a tools scalar.")
+    names = keys["tools"].split(",")
+    if any(not name.strip() for name in names):
+        raise StateError(f"{origin_path} has an empty tools item.")
+    tools = [name.strip() for name in names]
+    if any(name not in CANONICAL_TOOL_NAMES for name in tools):
+        raise StateError(f"{origin_path} declares an unknown tool; known pi card tools only.")
+    if len(set(tools)) != len(tools):
+        raise StateError(f"{origin_path} declares duplicate tools.")
+    if "exclude_extensions" in keys:
+        extensions = keys["exclude_extensions"].split(",")
+        if any(not item.strip() for item in extensions):
+            raise StateError(f"{origin_path} has an empty exclude_extensions item.")
+        for item in extensions:
+            _plain_scalar(item.strip(), "exclude_extensions", origin_path)
+    if "thinking" in keys:
+        _plain_scalar(keys["thinking"], "thinking", origin_path)
+    return keys, body
+
+
+_frontmatter = read_card_frontmatter
+
+
+def _validate_role_overlay_targets(overlay: Overlay, names: set[str]) -> None:
+    unknown = sorted(set(overlay.role_overlays) - {"*"} - names)
+    if unknown:
+        raise StateError("Unknown Vibe role overlay target(s): " + ", ".join(unknown))
+    wildcard = overlay.role_overlays.get("*", {})
+    fragments = (
+        wildcard.get("instruction_overlays", ())
+        + wildcard.get("description_overlays", ())
+    )
+    if fragments and not names:
+        raise StateError("Unknown Vibe role overlay target '*': zero applicable targets.")
+
+
+def _role_parts(overlay: Overlay, name: str) -> tuple[dict[str, tuple[str, ...]], tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]:
+    maps: dict[str, tuple[str, ...]] = {}
+    instructions: list[tuple[str, str]] = []
+    descriptions: list[tuple[str, str]] = []
+    for key in ("*", name):
+        if key == name and key == "*":
+            continue
+        role = overlay.role_overlays.get(key, {})
+        maps.update(role.get("tool_map", {}))
+        instructions.extend(role.get("instruction_overlays", ()))
+        descriptions.extend(role.get("description_overlays", ()))
+    return maps, tuple(instructions), tuple(descriptions)
+
+
+def compile_role(root: Path, canonical_card: Path | str, overlay: Overlay | Mapping[str, object] | None = None) -> AgentCard:
+    """Compile one canonical pi card into the host-neutral Vibe domain object."""
+    root = root.resolve()
+    if isinstance(canonical_card, Path):
+        path = _clone_source(canonical_card, root)
+        raw = _read_clone_text(path, root)
+        assert raw is not None
+        name = path.stem
+    elif isinstance(canonical_card, str) and ("\n" in canonical_card or canonical_card.startswith("---")):
+        path = root / "pi" / "agents" / "inline.md"
+        raw = canonical_card
+        name = "inline"
+    elif isinstance(canonical_card, str):
+        path = _clone_source(Path(canonical_card), root)
+        raw = _read_clone_text(path, root)
+        assert raw is not None
+        name = path.stem
+    else:
+        raise StateError("canonical_card must be a path or card text.")
+    if name.casefold() == "main":
+        raise StateError(f"{path} would render as Vibe's reserved agent name 'main'.")
+    keys, body = read_card_frontmatter(raw, path)
+    normalized = _coerce_overlay(overlay)
+    role_maps, instruction_overlays, description_overlays = _role_parts(normalized, name)
+    description = _derive_text(keys["description"], path, root, description_overlays)
+    instructions = _derive_text(body, path, root, instruction_overlays)
+    if not description.strip() or not instructions.strip():
+        raise StateError(f"{path} has an empty description or instructions after overlays.")
+    tool_map = dict(DEFAULT_VIBE_TOOL_MAP)
+    tool_map.update(normalized.tool_map)
+    tool_map.update(role_maps)
+    declared = [item.strip() for item in keys["tools"].split(",")]
+    tools: list[str] = []
+    for declared_name in declared:
+        if declared_name not in tool_map:
+            raise StateError(f"{path} has no Vibe mapping for tool {declared_name!r}.")
+        for mapped in tool_map[declared_name]:
+            if mapped not in VIBE_OUTPUT_TOOL_NAMES:
+                raise StateError(f"{path} maps {declared_name!r} to unavailable Vibe tool {mapped!r}.")
+            if mapped not in tools:
+                tools.append(mapped)
+    if not tools:
+        raise StateError(f"{path} maps no declared tool; an empty Vibe allowlist would grant every tool.")
+    if "skill" not in tools:
+        tools.append("skill")
+    return AgentCard(description, tools, instructions)
+
+
+def toml_basic_string(value: str) -> str:
+    """Encode one deterministic ASCII TOML basic string without losing text."""
+    if not isinstance(value, str):
+        raise StateError("TOML basic-string input must be text.")
+    output: list[str] = ['"']
+    for char in value:
+        code = ord(char)
+        if char == '"':
+            output.append('\\"')
+        elif char == "\\":
+            output.append("\\\\")
+        elif char == "\n":
+            output.append("\\n")
+        elif char == "\r":
+            output.append("\\r")
+        elif char == "\t":
+            output.append("\\t")
+        elif code < 0x20 or code == 0x7F:
+            output.append(f"\\u{code:04X}")
+        elif 0xD800 <= code <= 0xDFFF:
+            raise StateError("TOML basic strings cannot contain surrogate code points.")
+        elif code > 0x7F:
+            output.append(f"\\u{code:04X}" if code <= 0xFFFF else f"\\U{code:08X}")
+        else:
+            output.append(char)
+    output.append('"')
+    return "".join(output)
+
+
+_toml_string = toml_basic_string
+
+
+def _profile_parts(card: AgentCard | Mapping[str, object]) -> tuple[str, list[str], str]:
+    if isinstance(card, AgentCard):
+        description, tools, instructions = card.description, card.tools, card.instructions
+    elif isinstance(card, Mapping):
+        allowed = {"description", "tools", "enabled_tools", "instructions"}
+        if any(key not in allowed for key in card):
+            raise StateError("Vibe profile domain has unknown fields.")
+        description = card.get("description")
+        tools = card.get("tools", card.get("enabled_tools"))
+        instructions = card.get("instructions")
+    else:
+        raise StateError("Vibe profile must be an AgentCard or domain mapping.")
+    if not isinstance(description, str) or not description.strip():
+        raise StateError("Vibe profile description must be a non-empty string.")
+    if isinstance(tools, (str, bytes)) or not isinstance(tools, (list, tuple)) or not tools:
+        raise StateError("Vibe profile enabled_tools must be a non-empty array.")
+    if any(not isinstance(tool, str) or not tool for tool in tools):
+        raise StateError("Vibe profile enabled_tools contains an invalid name.")
+    if len(set(tools)) != len(tools):
+        raise StateError("Vibe profile enabled_tools contains duplicates.")
+    if not isinstance(instructions, str) or not instructions.strip():
+        raise StateError("Vibe profile instructions must be a non-empty string.")
+    if len(instructions) > VIBE_MAX_INSTRUCTION_CHARS:
+        raise StateError(
+            f"Vibe instructions contain {len(instructions)} characters; the limit is {VIBE_MAX_INSTRUCTION_CHARS}."
+        )
+    return description, list(tools), instructions
+
+
+def parse_vibe_profile(text: str | bytes, origin: Path | str = "<profile>") -> AgentCard:
+    """Parse and shape-check the fixed Vibe profile schema with stdlib TOML."""
+    if isinstance(text, bytes):
+        try:
+            text = text.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise StateError(f"{origin} is not UTF-8 TOML.") from error
+    if not isinstance(text, str):
+        raise StateError(f"{origin} is not TOML text.")
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise StateError(f"{origin} is not valid TOML.") from error
+    if not isinstance(data, dict) or set(data) != PROFILE_KEYS:
+        raise StateError(f"{origin} must contain exactly description, agent_type, enabled_tools, and instructions.")
+    if data["agent_type"] != "subagent" or not isinstance(data["agent_type"], str):
+        raise StateError(f"{origin} agent_type must be 'subagent'.")
+    card = AgentCard(data["description"], data["enabled_tools"], data["instructions"])
+    return AgentCard(*_profile_parts(card))
+
+
+decode_vibe_profile = parse_vibe_profile
+
+
+def encode_vibe_profile(card: AgentCard | Mapping[str, object]) -> str:
+    """Encode, reparse, and exactly compare one fixed-schema Vibe profile."""
+    description, tools, instructions = _profile_parts(card)
+    lines = [
+        f"description = {toml_basic_string(description)}",
+        'agent_type = "subagent"',
+        "enabled_tools = [" + ", ".join(toml_basic_string(tool) for tool in tools) + "]",
+        f"instructions = {toml_basic_string(instructions)}",
+        "",
+    ]
+    encoded = "\n".join(lines)
+    parsed = parse_vibe_profile(encoded)
+    if parsed.description != description or parsed.tools != tools or parsed.instructions != instructions:
+        raise StateError("Vibe profile encoder did not round-trip the domain object exactly.")
+    return encoded
+
+
+def _validate_clone_home(root: Path, home: Path, host: str = "pi") -> None:
     root = root.resolve()
     home = home.resolve()
     if root == home or home in root.parents:
@@ -690,6 +1821,33 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
             f"Clone beside the home (for example ~/agent-state) and point "
             f"AGENT_STATE_DIR there."
         )
+    if root in home.parents:
+        raise StateError(
+            f"The {host} home at {home} sits inside the clone at {root}. "
+            "Clone and home must be beside one another, not nested in either direction."
+        )
+
+
+def _selected_home_paths(root: Path, hosts: tuple[str, ...], env: Mapping[str, str] | None = None) -> list[tuple[str, Path]]:
+    root = root.resolve()
+    paths = [(host, home_for(host, env)) for host in hosts]
+    for host, home in paths:
+        _validate_clone_home(root, home, host)
+    for index, (left_host, left) in enumerate(paths):
+        for right_host, right in paths[index + 1 :]:
+            if left == right or left in right.parents or right in left.parents:
+                raise StateError(
+                    "Selected homes must be distinct and non-nested; equal or ancestor-related "
+                    f"paths are refused: {left_host}={left}, {right_host}={right}."
+                )
+    return paths
+
+
+def render_plan(root: Path, home: Path) -> RenderPlan:
+    """Read every tracked source and validate the home before any write."""
+    root = root.resolve()
+    home = home.resolve()
+    _validate_clone_home(root, home)
     if (root / "pi").is_symlink():
         raise StateError(f"{root / 'pi'} is a symlink. Fix the tracked source.")
     if not (root / "pi").is_dir():
@@ -715,7 +1873,7 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
     permissions = _optional_text_action(home / PERMISSIONS, PI / PERMISSIONS, root)
     if permissions is not None:
         files.append(permissions)
-    plan = RenderPlan(files, removes, merges, trees)
+    plan = RenderPlan(files, removes, merges, trees, host="pi", home=home)
     for action in files:
         _validate_leaf(home, action.target)
     for action in removes:
@@ -725,6 +1883,188 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
     for tree in trees:
         _validate_tree(home, tree)
     return plan
+
+
+def load_vibe_overlay(root: Path) -> Overlay:
+    """Read the optional-in-pi, required-when-selected Vibe mapping source."""
+    root = root.resolve()
+    path = _clone_source(root / "vibe" / "overlay.json", root)
+    raw = _read_clone_text(path, root)
+    assert raw is not None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise StateError(f"{path} is not valid JSON ({error.msg} at line {error.lineno}, column {error.colno}).") from error
+    if not isinstance(data, dict):
+        raise StateError(f"{path} is not a JSON object.")
+    return Overlay(data)
+
+
+def _source_mode(path: Path) -> int:
+    try:
+        return stat.S_IMODE(path.lstat().st_mode)
+    except OSError as error:
+        raise StateError(f"{path} cannot be inspected ({error}). Fix the tracked source.") from error
+
+
+def _vibe_contract_action(root: Path, home: Path, overlay: Overlay) -> FileAction:
+    source = _clone_source(root / "pi" / "AGENTS.md", root)
+    raw = _read_clone_text(source, root)
+    assert raw is not None
+    expanded = _expand_derived(raw, source, root)
+    text = rewrite_paths(apply_exact_overlays(expanded, overlay.contract_overlays), root).rstrip() + "\n"
+    return FileAction(home / "AGENTS.md", text, _source_mode(source))
+
+
+def _vibe_harness_action(root: Path, home: Path, overlay: Overlay) -> FileAction | RemoveAction:
+    source = _clone_source(root / "vibe" / "HARNESS.md", root)
+    raw = _read_clone_text(source, root, required=False)
+    if raw is None:
+        if overlay.harness_overlays:
+            raise StateError(
+                f"{source} is missing but Vibe overlay.harness targeting fragments remain; "
+                "remove the stale overlay entry together with the source."
+            )
+        return RemoveAction(home / "HARNESS.md")
+    expanded = _expand_derived(raw, source, root)
+    text = rewrite_paths(apply_exact_overlays(expanded, overlay.harness_overlays), root)
+    return FileAction(home / "HARNESS.md", text, _source_mode(source))
+
+
+def _vibe_agents_tree(root: Path, home: Path, overlay: Overlay) -> OwnedTree:
+    source_root = _clone_source(root / "pi" / "agents", root)
+    target_root = home / "agents"
+    if not source_root.exists():
+        _validate_role_overlay_targets(overlay, set())
+        return OwnedTree(target_root, {}, set())
+    if not source_root.is_dir():
+        raise StateError(f"{source_root} is not a directory. Fix the tracked source.")
+    _reject_source_symlinks(source_root)
+    files: dict[str, FileAction] = {}
+    role_names: set[str] = set()
+    for source in sorted(source_root.iterdir(), key=lambda item: item.name):
+        if source.is_dir() or not source.name.endswith(".md"):
+            continue
+        role_names.add(source.stem)
+        card = compile_role(root, source, overlay)
+        target_name = source.stem + ".toml"
+        if target_name in files:
+            raise StateError(f"Duplicate Vibe agent output {target_name}.")
+        files[target_name] = FileAction(
+            target_root / target_name,
+            encode_vibe_profile(card),
+            _source_mode(source),
+        )
+    _validate_role_overlay_targets(overlay, role_names)
+    return OwnedTree(target_root, files, {""})
+
+
+def _validate_skill_overlay_targets(overlay: Overlay, relatives: set[str]) -> None:
+    prefix = f"{VIBE_SKILL}/"
+    for target in sorted(overlay.skill_overlays):
+        fragments = overlay.skill_overlays[target]
+        if target in {"*", VIBE_SKILL}:
+            if fragments and not relatives:
+                raise StateError(f"Unknown Vibe skill overlay target {target!r}: zero applicable targets.")
+            continue
+        relative = target[len(prefix) :] if target.startswith(prefix) else target
+        if not relative or relative not in relatives:
+            raise StateError(f"Unknown Vibe skill overlay target {target!r}.")
+
+
+def _skill_fragments(overlay: Overlay, relative: str) -> tuple[tuple[str, str], ...]:
+    fragments: list[tuple[str, str]] = []
+    for key in ("*", VIBE_SKILL, f"{VIBE_SKILL}/{relative}", relative):
+        fragments.extend(overlay.skill_overlays.get(key, ()))
+    return tuple(fragments)
+
+
+def _vibe_skill_tree(root: Path, home: Path, overlay: Overlay) -> OwnedTree:
+    source_root = _clone_source(root / "pi" / "skills" / VIBE_SKILL, root)
+    target_root = home / "skills" / VIBE_SKILL
+    if not source_root.exists():
+        _validate_skill_overlay_targets(overlay, set())
+        return OwnedTree(target_root, {}, set())
+    if not source_root.is_dir():
+        raise StateError(f"{source_root} is not a directory. Fix the tracked source.")
+    _reject_source_symlinks(source_root)
+    files: dict[str, FileAction] = {}
+    overlay_files: set[str] = set()
+    dirs = {""}
+
+    def visit(directory: Path, relative: str) -> None:
+        for source in sorted(directory.iterdir(), key=lambda item: item.name):
+            entry_rel = source.name if not relative else f"{relative}/{source.name}"
+            if source.is_dir():
+                dirs.add(entry_rel)
+                visit(source, entry_rel)
+                continue
+            if not source.is_file():
+                raise StateError(f"{source} is not a regular file or directory. Fix the tracked source.")
+            if source.suffix in TEXT_SUFFIXES:
+                overlay_files.add(entry_rel)
+                raw = _read_clone_text(source, root)
+                assert raw is not None
+                content: str | bytes = _derive_text(
+                    raw, source, root, _skill_fragments(overlay, entry_rel)
+                )
+            else:
+                try:
+                    content = source.read_bytes()
+                except OSError as error:
+                    raise StateError(f"{source} cannot be read ({error}). Fix the tracked source.") from error
+            files[entry_rel] = FileAction(
+                target_root / entry_rel, content, _source_mode(source)
+            )
+
+    visit(source_root, "")
+    _validate_skill_overlay_targets(overlay, overlay_files)
+    return OwnedTree(target_root, files, dirs)
+
+
+def render_vibe_plan(root: Path, home: Path) -> RenderPlan:
+    """Build and validate one derived Vibe plan without writing it."""
+    root = root.resolve()
+    home = home.resolve()
+    _validate_clone_home(root, home, "vibe")
+    _bind(root)
+    _TRACKED_FILES.clear()
+    overlay = load_vibe_overlay(root)
+    files = [_vibe_contract_action(root, home, overlay)]
+    removes: list[RemoveAction] = []
+    harness = _vibe_harness_action(root, home, overlay)
+    if isinstance(harness, RemoveAction):
+        removes.append(harness)
+    else:
+        files.append(harness)
+    trees = [
+        _vibe_agents_tree(root, home, overlay),
+        _vibe_skill_tree(root, home, overlay),
+    ]
+    plan = RenderPlan(files, removes, [], trees, host="vibe", home=home)
+    for action in files:
+        _validate_leaf(home, action.target)
+    for action in removes:
+        _validate_leaf(home, action.target)
+    for tree in trees:
+        _validate_tree(home, tree)
+    return plan
+
+
+def build_selected_plans(root: Path, hosts=None, env: Mapping[str, str] | None = None) -> list[RenderPlan]:
+    """Build every selected plan and validate all home relationships first."""
+    root = root.resolve()
+    selected = _hosts_argument(hosts, env)
+    paths = _selected_home_paths(root, selected, env)
+    _bind(root)
+    _TRACKED_FILES.clear()
+    plans: list[RenderPlan] = []
+    for host, home in paths:
+        if host == "pi":
+            plans.append(render_plan(root, home))
+        else:
+            plans.append(render_vibe_plan(root, home))
+    return plans
 
 
 def _file_state(action: FileAction) -> tuple[bool, bool]:
@@ -901,17 +2241,13 @@ def _apply_tree(tree: OwnedTree) -> list[str]:
 
 
 def pi_home() -> Path:
-    """The pi home this machine renders. AGENT_STATE_TEST=1 without
-    AGENT_PI_HOME is a hard error: the test suite must never write into the
-    real home."""
-    value = os.environ.get("AGENT_PI_HOME")
-    if not value:
-        if os.environ.get("AGENT_STATE_TEST"):
-            raise StateError("AGENT_PI_HOME must be set when AGENT_STATE_TEST=1")
-        value = "~/.pi/agent"
-    # Resolved, so the clone-inside-home guard sees through a symlinked home
-    # and a `..` in the override; expanduser resolves a `~` override.
-    return Path(value).expanduser().resolve()
+    """The pi home this machine renders, with the test-home guard intact."""
+    return home_for("pi")
+
+
+def vibe_home() -> Path:
+    """The Vibe home, used only when Vibe was explicitly selected."""
+    return home_for("vibe")
 
 
 def pi_contract(root: Path) -> str:
@@ -923,13 +2259,8 @@ def pi_contract(root: Path) -> str:
 
 
 
-def render_pi(root: Path, home: Path) -> list[str]:
-    """Render every tracked pi source from `root` into `home` and return written paths.
-
-    Sources, JSON merges, shape checks, and symlinks are validated before any write,
-    so a bad tracked file or home tree leaves `home` unchanged.
-    """
-    plan = render_plan(root, home)
+def _apply_plan(plan: RenderPlan) -> list[str]:
+    """Apply one already validated plan through the shared write engine."""
     written: list[str] = []
     for action in plan.files:
         path = _apply_file(action)
@@ -947,13 +2278,35 @@ def render_pi(root: Path, home: Path) -> list[str]:
     return written
 
 
-def drift(root: Path) -> Iterator[Path | str]:
-    """Which rendered pi entries differ from what the clone would write. Read-only, with a git ls-files lookup for tracked include targets.
+def render_pi(root: Path, home: Path) -> list[str]:
+    """Render pi directly, independently of the additive host selector."""
+    return _apply_plan(render_plan(root, home))
 
-    Validation runs on the first iteration; callers turn a refusal into one line.
-    """
-    home = pi_home()
-    plan = render_plan(root, home)
+
+def apply_selected_plans(plans) -> list[str]:
+    """Apply all selected plans only after the complete iterable exists."""
+    selected = list(plans)
+    for index, left in enumerate(selected):
+        if not isinstance(left, RenderPlan) or left.home is None:
+            raise StateError("apply_selected_plans expects built RenderPlan objects.")
+        for right in selected[index + 1 :]:
+            if not isinstance(right, RenderPlan) or right.home is None:
+                raise StateError("apply_selected_plans expects built RenderPlan objects.")
+            if left.home == right.home or left.home in right.home.parents or right.home in left.home.parents:
+                raise StateError("Selected plans have equal or ancestor-related homes; no files were written.")
+    written: list[str] = []
+    for plan in selected:
+        written.extend(_apply_plan(plan))
+    return written
+
+
+def render_vibe(root: Path, home: Path) -> list[str]:
+    """Render one explicitly requested Vibe home through the shared engine."""
+    return _apply_plan(render_vibe_plan(root, home))
+
+
+def _drift_plan(plan: RenderPlan) -> list[Path | str]:
+    """Return drift for one plan using the same rules as the pi renderer."""
     findings: list[Path | str] = []
     for action in plan.files:
         if _file_stale(action):
@@ -967,12 +2320,33 @@ def drift(root: Path) -> Iterator[Path | str]:
     for tree in plan.trees:
         findings.extend(_drift_tree(tree))
     seen: set[str] = set()
+    unique: list[Path | str] = []
     for item in sorted(findings, key=str):
         key = str(item)
-        if key in seen:
-            continue
-        seen.add(key)
-        yield item
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def drift(root: Path, hosts=None, *, with_host: bool | None = None) -> Iterator[Path | str | tuple[str, Path | str]]:
+    """Build all selected plans, then report their drift without writing.
+
+    Passing an explicit host iterable retains the labelled `(host, path)` form;
+    the no-argument form retains the original path-only pi caller convention.
+    """
+    explicit = hosts is not None
+    selected = _hosts_argument(hosts)
+    plans = build_selected_plans(root, selected)
+    labelled = explicit if with_host is None else with_host
+    for plan in plans:
+        for item in _drift_plan(plan):
+            yield (plan.host, item) if labelled else item
+
+
+def drift_selected(root: Path, hosts=None):
+    return drift(root, hosts, with_host=True)
+
 
 # ------------------------------------------------------------------- commands
 
@@ -993,8 +2367,10 @@ def cmd_pull(root: Path) -> str:
 
 
 def cmd_sync(root: Path) -> str:
-    written = render_pi(root, pi_home())
-    return f"Rendered {len(written)} files into: pi."
+    hosts = selected_hosts()
+    plans = build_selected_plans(root, hosts)
+    written = apply_selected_plans(plans)
+    return f"Rendered {len(written)} files into: {', '.join(hosts)}."
 
 
 def cmd_status(root: Path) -> str:
@@ -1005,9 +2381,11 @@ def cmd_status(root: Path) -> str:
         upstream_behind, ahead = counts
         summary.append(f"upstream: {upstream_behind} behind, {ahead} ahead")
     try:
-        for path in drift(root):
-            summary.append(f"drifted (pi): {path}")
+        hosts = selected_hosts()
+        for host, path in drift(root, hosts, with_host=True):
+            summary.append(f"drifted ({host}): {path}")
     except (StateError, OSError) as error:
+        # Status keeps its established read-only exit-0 behavior on selection/render errors.
         # The git summary above is still worth printing.
         summary.append(f"cannot render: {error}")
     return "\n".join(summary)
@@ -1042,19 +2420,19 @@ def cmd_snapshot(root: Path, message: str) -> str:
     violations = tracked_violations(root)
     if violations:
         raise StateError("Tracked host-only files: " + ", ".join(map(repr, violations)))
-    issues = inspect_json(root)
-    if issues:
-        raise StateError("Literal secrets or invalid JSON: " + ", ".join(issues))
-    # Before staging, so a refusal leaves the index as it was found.
-    untracked = git(root, "ls-files", "-m", "-o", "--exclude-standard", "-z").split("\0")
-    task_code_missing(root, message, untracked)
-    git(root, "add", "-A", "--", ".")
-    staged = git(root, "diff", "--cached", "--name-only", "-z").split("\0")
-    leaked = [path for path in staged if path and is_forbidden(path)]
+    candidates = _candidate_paths(root)
+    _refuse_candidate_host_only(candidates)
+    staged_before = [path for path in git(root, "diff", "--cached", "--name-only", "-z").split("\0") if path]
+    leaked = [path for path in staged_before if is_forbidden(path)]
     if leaked:
-        # Unstage only what this snapshot staged, so work staged before it stays.
-        git(root, "reset", "-q", "--", *leaked, check=False)
-        raise StateError("Refused to stage host-only files: " + ", ".join(map(repr, leaked)))
+        raise StateError("Refused host-only files before reading: " + ", ".join(map(repr, leaked)))
+    issues = inspect_json(root, candidates)
+    if issues:
+        raise StateError("Literal secrets or invalid JSON/TOML: " + ", ".join(issues))
+    # All refusals above are read-only. In particular, no reset or add has run.
+    changed = git(root, "ls-files", "-m", "-o", "--exclude-standard", "-z").split("\0")
+    task_code_missing(root, message, changed)
+    git(root, "add", "-A", "--", ".")
     # `--quiet` exits 1 when there *are* staged changes; it prints nothing either way.
     if git_ok(root, "diff", "--cached", "--quiet"):
         return "Nothing to commit."
@@ -1080,8 +2458,9 @@ def cmd_check(root: Path) -> str:
                 f"agent-state: this checkout is {counts[0]} commit(s) behind origin. "
                 f"Run `agent-state pull` before relying on this configuration."
             )
-        for path in drift(root):
-            lines.append(f"agent-state: the pi copy at {path} is stale. Run `agent-state sync`.")
+        hosts = selected_hosts()
+        for host, path in drift(root, hosts, with_host=True):
+            lines.append(f"agent-state: the {host} copy at {path} is stale. Run `agent-state sync`.")
     except (StateError, OSError) as error:
         # `git()` raises StateError; the OSError is a file read. A hook never
         # blocks a session, so either is one finding line, after the findings
@@ -1091,9 +2470,13 @@ def cmd_check(root: Path) -> str:
 
 
 def cmd_info(root: Path) -> str:
-    lines = [f"state:  {root}", f"pi:     {pi_home()}"]
+    hosts = selected_hosts()
+    paths = _selected_home_paths(root, hosts)
+    lines = [f"state:  {root}"]
+    lines.extend(f"{host + ':':7} {home}" for host, home in paths)
     lines.append(f"origin: {git(root, 'remote', 'get-url', 'origin', check=False).strip() or 'not set'}")
     return "\n".join(lines)
+
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agent-state", description=__doc__.splitlines()[0])

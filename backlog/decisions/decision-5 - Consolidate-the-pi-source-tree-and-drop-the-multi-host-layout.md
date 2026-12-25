@@ -2,7 +2,7 @@
 id: decision-5
 title: Consolidate the pi source tree and drop the multi-host layout
 date: '2026-12-22T02:33:00Z'
-status: accepted
+status: superseded
 ---
 ## Context
 

@@ -11,6 +11,21 @@ const MANAGER = new URL("../tools/state.py", import.meta.url).pathname;
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
+const TEST_ENV_ROOT = mkdtempSync(join(tmpdir(), "rig-workflows-env-"));
+const TEST_HOME = join(TEST_ENV_ROOT, "home");
+const TEST_VIBE_HOME = join(TEST_ENV_ROOT, "vibe");
+mkdirSync(TEST_HOME, { recursive: true });
+mkdirSync(TEST_VIBE_HOME, { recursive: true });
+process.on("exit", () => rmSync(TEST_ENV_ROOT, { recursive: true, force: true }));
+function cleanEnv(overrides = {}) {
+	const env = Object.assign({}, process.env, overrides);
+	for (const name of ["AGENT_STATE_HOSTS", "AGENT_VIBE_HOME", "VIBE_HOME", "AGENT_CLAUDE_HOME", "AGENT_OMP_HOME", "PI_CODING_AGENT_DIR", "PI_STATE_DIR"]) {
+		if (!Object.hasOwn(overrides, name)) delete env[name];
+	}
+	if (!Object.hasOwn(overrides, "HOME")) env.HOME = TEST_HOME;
+	if (!Object.hasOwn(overrides, "VIBE_HOME")) env.VIBE_HOME = TEST_VIBE_HOME;
+	return env;
+}
 
 function isLiteralMetaValue(node) {
 	if (!node) return false;
@@ -84,9 +99,9 @@ function fixture(files) {
 	}
 	// sync resolves the clone root through `git rev-parse --show-toplevel`;
 	// includes must be tracked files, so stage the fixture files too.
-	const init = spawnSync("git", ["-C", root, "init", "-q", "-b", "main"], { encoding: "utf8" });
+	const init = spawnSync("git", ["-C", root, "init", "-q", "-b", "main"], { encoding: "utf8", env: cleanEnv() });
 	assert.equal(init.status, 0, init.stderr);
-	const add = spawnSync("git", ["-C", root, "add", "-A"], { encoding: "utf8" });
+	const add = spawnSync("git", ["-C", root, "add", "-A"], { encoding: "utf8", env: cleanEnv() });
 	assert.equal(add.status, 0, add.stderr);
 	return root;
 }
@@ -94,7 +109,7 @@ function fixture(files) {
 function sync(root, home) {
 	return spawnSync("python3", ["-I", MANAGER, "sync"], {
 		encoding: "utf8",
-		env: { ...process.env, AGENT_STATE_DIR: root, AGENT_PI_HOME: home, AGENT_STATE_TEST: "1" },
+		env: { ...cleanEnv(), AGENT_STATE_DIR: root, AGENT_PI_HOME: home, AGENT_STATE_TEST: "1" },
 	});
 }
 

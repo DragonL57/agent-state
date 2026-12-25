@@ -10,6 +10,17 @@ The repository is the source for one pi setup. `pi/` mirrors the pi home: the co
 
 `extensions/websearch/` adds the `websearch` tool and `/websearch on|off|status` command for Exa search at `https://api.exa.ai/search`, split into `core.ts` for key resolution, requests, and formatting and `index.ts` for the pi wiring. The Exa key is host-owned, from `EXA_API_KEY` or `exa.apiKey` in `~/.pi/agent/settings.json`, never tracked, and project settings are not consulted. The on/off choice lives in the session branch as a `websearch-state` custom entry.
 
+## Derived Vibe host (TASK-76)
+
+The repository now also derives an opt-in Mistral Vibe host from the same canonical tree; the authoritative product truth is `backlog/docs/specs/vibe-host.md` and the rationale is `backlog/decisions/decision-19` (which supersedes decision-5 as a whole). The pi procedures and the extension documentation above are unchanged.
+
+- **One canonical source.** `pi/AGENTS.md`, `pi/agents/*.md`, `pi/skills/agent-state/SKILL.md`, and `.rig/playbooks/` remain the only canonical content. `vibe/overlay.json` carries exact old/new transport and tool overlays plus the sole `agent-state` skill allowlist entry, and `vibe/HARNESS.md` is a small host header plus canonical includes that owns the Vibe procedure and standing sensitive-path route. Canonical pi content is never edited to make the Vibe mapping fit, and no Vibe overlay flows back into pi output.
+- **One renderer, exact overlays.** `tools/state.py` derives the Vibe output through the same plan/apply engine as pi. Derivation order is include expansion, then simultaneous exact overlays, then `{{AGENT_STATE}}` token rewrite. Every old fragment must match exactly once in the expanded source, old fragments must not overlap, replacements apply left to right in original-position order, and replacement text is never rescanned; any drift fails loudly before a write.
+- **Fixed-schema TOML encoder with reparse.** The twelve canonical cards compile through a strict frontmatter reader into domain objects, then a deterministic fixed-schema TOML encoder emits exactly `description`, `agent_type = "subagent"`, `enabled_tools`, and `instructions`, and the output is reparsed and compared for exact domain-object equality. No model, thinking, or pi extension keys are emitted. The implementer profile maps to `read_file`, `bash`, `write_file`, `edit`, `skill`; every other role maps to `read_file`, `bash`, `skill`. This is a static tool allowlist, not effective shell-permission proof.
+- **Direct named-child orchestration.** Saved pi workflow JavaScript (`plan-swarm`, `build-review`) is not ported. Derived Vibe output replaces `SubagentWorkflow` invocation with direct `agents.spawn`/`agents.send_message` calls through `run_typescript`; the orchestrator computes wait-ordered waves from the validated `### Graph` and schedules them itself. No saved workflow, automatic scheduler, host queue, or automatic spawn isolation is claimed.
+- **Pi preservation.** An unset selector renders only the pi home, byte-for-byte identical to before; the immutable 168-file pi baseline is compared by relative paths, bytes, and modes for omitted and explicit-`pi` runs. `extensions/` and every pi extension capability stay zero-diff and are not ported or claimed on Vibe.
+- **Verification boundary.** Vibe 3.2.9 is the only runtime evidence target; other versions and effective shell permissions are UNVERIFIED. TASK-76 performs no real-home manager sync; renders and checks run against temporary homes only, and host-managed Vibe session logging may independently write real `~/.vibe` logs, which are not inspected.
+
 ## The clone is not a home
 
 The repository is larger than the pi home: it carries tooling, tests, playbooks, and the source tree. It lives beside the home, never inside it.
@@ -44,9 +55,11 @@ The choices are recorded in Backlog decision `decision-3`.
 - `pull` requires a clean tree, runs `git pull --ff-only`, and renders the pi home.
 - `sync` renders the pi home without touching Git.
 - `check` prints findings and exits 1. It exits 0 and prints nothing when clean and outside a checkout, so a session hook can never block. Findings cover a checkout behind origin, stale rendered files, and render errors such as a clone inside the home or malformed JSON.
-- `snapshot` validates, stages, and commits locally. It refuses tracked host-only files, invalid JSON or literal secrets in tracked JSON, and a code change with no Backlog task code in the commit message. Details are in `docs/security.md`.
+- `snapshot` validates, stages, and commits locally. It refuses tracked host-only files, invalid JSON/TOML or literal secrets in tracked, modified, and new-untracked JSON/TOML candidates, and a code change with no Backlog task code in the commit message. Details are in `docs/security.md`.
 - `push` checks tracked host-only files against the index and `HEAD`, then uploads existing commits. It never creates or changes a commit.
 - `info` prints `state:  <root>`, `pi:     <home>`, and `origin: <url|not set>`. The old `hosts` verb is a usage error.
+
+With `AGENT_STATE_HOSTS` set, the same boundaries apply per selected host: `sync` renders every selected home only after all selected plans validate, `status` and `check` report drift per host (for example `drifted (vibe): <path>`), and `info` prints one `pi:` or `vibe:` line per selected home beside `state:` and `origin:`. Unset selects pi only, exactly as above; the valid selectors are exactly `pi`, `vibe`, and `pi,vibe` in that order, `vibe,pi` is malformed, and set-empty, empty-item, duplicate, or unknown values are errors before any write. Unselected homes and their `config.json` stay untouched, and `hosts` remains a usage error.
 
 No command both commits and pushes. No lifecycle hook writes to Git or fetches into the user's checkout.
 

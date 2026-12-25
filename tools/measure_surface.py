@@ -77,8 +77,13 @@ def _verify_home(home: Path, written: list[str], include_models: bool = False) -
 
 def _build_home(home: Path) -> list[str]:
     home = home.resolve()
-    real = Path(os.environ.get("AGENT_PI_HOME") or (Path.home() / ".pi" / "agent")).expanduser()
+    configured = os.environ.get("AGENT_PI_HOME")
+    if not configured and os.environ.get("AGENT_STATE_TEST"):
+        raise SystemExit("measure_surface: AGENT_PI_HOME must be set when AGENT_STATE_TEST=1")
+    real = Path(configured or (Path.home() / ".pi" / "agent")).expanduser()
     try:
+        # This direct pi entry point is intentional: measurement never opts in
+        # another host through an ambient selector.
         written = STATE.render_pi(ROOT, home)
     except STATE.StateError as error:
         raise SystemExit(f"measure_surface: {error}") from error
@@ -111,6 +116,11 @@ def _run(home: Path, port: int, written: list[str]) -> subprocess.Popen[str]:
     if not Path(pi).exists():
         raise SystemExit(f"measure_surface: pi executable not found at {pi}; set PI_BIN")
     env = dict(os.environ)
+    for name in ("AGENT_STATE_HOSTS", "AGENT_VIBE_HOME", "AGENT_PI_HOME", "VIBE_HOME"):
+        env.pop(name, None)
+    env["AGENT_PI_HOME"] = str(home)
+    env["HOME"] = str(home)
+    env["VIBE_HOME"] = str(home / ".vibe-test")
     env["PI_CODING_AGENT_DIR"] = str(home)
     env["AGENT_STATE_DIR"] = str(ROOT)
     for name, value in _launcher_defaults().items():

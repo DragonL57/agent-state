@@ -15,9 +15,51 @@ const IDENTITY = {
 	GIT_COMMITTER_NAME: "t",
 	GIT_COMMITTER_EMAIL: "t@example.com",
 };
+const AMBIENT_HOST_VARIABLES = [
+	"AGENT_STATE_HOSTS",
+	"AGENT_VIBE_HOME",
+	"VIBE_HOME",
+	"AGENT_CLAUDE_HOME",
+	"AGENT_OMP_HOME",
+	"PI_CODING_AGENT_DIR",
+	"PI_STATE_DIR",
+];
+const TEST_ENV_ROOT = mkdtempSync(join(tmpdir(), "agent-state-test-env-"));
+const TEST_HOME = join(TEST_ENV_ROOT, "home");
+const TEST_VIBE_HOME = join(TEST_ENV_ROOT, "vibe");
+mkdirSync(TEST_HOME, { recursive: true });
+mkdirSync(TEST_VIBE_HOME, { recursive: true });
+process.on("exit", () => rmSync(TEST_ENV_ROOT, { recursive: true, force: true }));
+
+function cleanEnv(overrides = {}) {
+	const env = Object.assign({}, process.env, IDENTITY, overrides);
+	for (const name of AMBIENT_HOST_VARIABLES) {
+		if (!Object.hasOwn(overrides, name)) delete env[name];
+	}
+	if (!Object.hasOwn(overrides, "HOME")) env.HOME = TEST_HOME;
+	if (!Object.hasOwn(overrides, "VIBE_HOME")) env.VIBE_HOME = TEST_VIBE_HOME;
+	env.GIT_CONFIG_GLOBAL = "/dev/null";
+	env.GIT_CONFIG_SYSTEM = "/dev/null";
+	return env;
+}
+
+test("AC3 cleanEnv defaults HOME unless explicitly overridden", () => {
+	const hadHome = Object.hasOwn(process.env, "HOME");
+	const original = process.env.HOME;
+	try {
+		process.env.HOME = `${original}-changed-after-import`;
+		assert.equal(cleanEnv().HOME, TEST_HOME);
+		const canary = join(TEST_ENV_ROOT, "explicit-home-canary");
+		assert.equal(cleanEnv({ HOME: canary }).HOME, canary);
+	} finally {
+		if (hadHome) process.env.HOME = original;
+		else delete process.env.HOME;
+	}
+	assert.equal(Object.hasOwn(process.env, "HOME"), hadHome);
+});
 
 function git(root, ...args) {
-	const env = { ...process.env, ...IDENTITY };
+	const env = { ...cleanEnv(), ...IDENTITY };
 	return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", env }).trim();
 }
 
@@ -32,7 +74,7 @@ function manager(root, ...args) {
 	// does inspect it sets AGENT_PI_HOME itself and keeps it.
 	const own = !process.env.AGENT_PI_HOME;
 	const pi = process.env.AGENT_PI_HOME ?? mkdtempSync(join(tmpdir(), "agent-pi-"));
-	const env = { ...process.env, ...IDENTITY, AGENT_STATE_DIR: root, AGENT_STATE_TEST: "1", AGENT_PI_HOME: pi };
+	const env = { ...cleanEnv(), ...IDENTITY, AGENT_STATE_DIR: root, AGENT_STATE_TEST: "1", AGENT_PI_HOME: pi };
 	const result = spawnSync("python3", ["-I", MANAGER, ...args], { env, encoding: "utf8" });
 	if (own) rmSync(pi, { recursive: true, force: true });
 	return { code: result.status, out: result.stdout, err: result.stderr };
@@ -41,7 +83,7 @@ function manager(root, ...args) {
 /** The manager as normally invoked, with one managed pi home. */
 function managerWithHome(pi) {
 	const env = {
-		...process.env,
+		...cleanEnv(),
 		...IDENTITY,
 		AGENT_PI_HOME: pi,
 	};
@@ -880,7 +922,7 @@ test("info prints state, pi home, and origin", () => {
 test("info prints the default pi home when no override is set", () => {
 	const root = fixture();
 	const home = mkdtempSync(join(tmpdir(), "agent-home-"));
-	const env = { ...process.env, AGENT_STATE_DIR: root, HOME: home };
+	const env = { ...cleanEnv(), AGENT_STATE_DIR: root, HOME: home };
 	delete env.AGENT_PI_HOME;
 	delete env.AGENT_STATE_TEST;
 	try {
@@ -906,14 +948,14 @@ test("hosts is no longer a command", () => {
 	}
 });
 
-test("sync and check touch only the pi home and ignore removed host homes and config.json", () => {
+test("sync and check with unset hosts touch only pi and ignore config.json", () => {
 	const root = fixture();
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
 	const others = ["claude", "vibe", "omp"].map((host) => mkdtempSync(join(tmpdir(), `agent-${host}-`)));
 	const config = JSON.stringify({ hosts: ["claude", "vibe", "omp"] }) + "\n";
 	writeFileSync(join(root, "config.json"), config);
 	const env = {
-		...process.env,
+		...cleanEnv(),
 		...IDENTITY,
 		AGENT_STATE_DIR: root,
 		AGENT_PI_HOME: pi,
@@ -1070,7 +1112,7 @@ test("AGENT_STATE_TEST refuses to render a home it was not handed", () => {
 	// A canary home: with the guard gone the manager renders the default home,
 	// and this is where that lands.
 	const home = mkdtempSync(join(tmpdir(), "agent-home-"));
-	const env = { ...process.env, AGENT_STATE_DIR: root, AGENT_STATE_TEST: "1", HOME: home };
+	const env = { ...cleanEnv(), AGENT_STATE_DIR: root, AGENT_STATE_TEST: "1", HOME: home };
 	delete env.AGENT_PI_HOME;
 	try {
 		let result = spawnSync("python3", ["-I", MANAGER, "sync"], { env, encoding: "utf8" });
@@ -1112,7 +1154,7 @@ test("a clone inside a home it renders is refused instead of overwriting itself"
 		// instead of the real one.
 		const result = spawnSync("python3", ["-I", MANAGER, "sync"], {
 			env: {
-				...process.env,
+				...cleanEnv(),
 				AGENT_STATE_DIR: root,
 				AGENT_PI_HOME: home,
 			},
@@ -1380,7 +1422,7 @@ test("render_pi renders from the given root and validates tracked JSON before wr
 		"written = module.render_pi(Path(sys.argv[2]), Path(sys.argv[3]))",
 		"print(json.dumps(written))",
 	].join("\n");
-	const env = { ...process.env, AGENT_STATE_TEST: "1" };
+	const env = { ...cleanEnv(), AGENT_STATE_TEST: "1" };
 	delete env.AGENT_PI_HOME;
 	const run = (target) => spawnSync("python3", ["-I", "-c", script, MANAGER, root, target], { encoding: "utf8", env });
 	try {
