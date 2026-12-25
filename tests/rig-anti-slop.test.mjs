@@ -15,7 +15,9 @@ const quoted = (text, startMarker) => {
 
 test("the writing playbook bans AI writing tells and the contract bans code slop", () => {
 	const contract = flat(read("pi/AGENTS.md"));
+	const core = flat(read(".rig/playbooks/core-rules.md"));
 	const writing = flat(read(".rig/playbooks/writing.md"));
+	assert.ok(contract.includes("{{include: .rig/playbooks/core-rules.md}}"), "the contract does not include the core rules");
 	for (const bullet of [
 		`Do not write "X, not Y", "not A, but B", "not just X, it's Y", "not only X but also Y", "no guessing", or "no wasted motion"; state the affirmative fact.`,
 		`Cut fake-candid pauses and signposting`,
@@ -105,18 +107,20 @@ test("the writing playbook bans AI writing tells and the contract bans code slop
 		`Write a comment only for the reason the code and tests cannot carry: an outside constraint (dependency, platform, protocol), linked when possible; an ordering or invariant; an accepted scale limit; a deliberate design choice; or a license`,
 		`State the reason about the code as it is now in one or two lines, present tense; write no comment that restates a line or signature, narrates steps, labels a section, draws a banner, uses caps or emoji, or leaves a vague TODO or a TODO with no tracked task code. Delete a comment the change makes false`,
 	]) {
-		assert.ok(contract.includes(rule), `the contract is missing: ${rule}`);
+		assert.ok(core.includes(rule), `the core rules are missing: ${rule}`);
 	}
 
 	assert.doesNotMatch(
-		contract,
+		core,
 		/Write a comment only for a constraint imposed by something outside our control/,
 		"the old comment allowlist sentence is still present",
 	);
 });
 
-test("the contract owns the comment rule wording", () => {
+test("the contract owns the comment rule wording through the core rules", () => {
 	const contract = flat(read("pi/AGENTS.md"));
+	const core = flat(read(".rig/playbooks/core-rules.md"));
+	assert.ok(contract.includes("{{include: .rig/playbooks/core-rules.md}}"), "the contract does not include the core rules");
 	for (const fragment of [
 		"restates",
 		"narrates steps",
@@ -124,7 +128,7 @@ test("the contract owns the comment rule wording", () => {
 		"vague TODO",
 		"Delete a comment the change makes false",
 	]) {
-		assert.ok(contract.includes(fragment), `AGENTS.md is missing ${fragment}`);
+		assert.ok(core.includes(fragment), `core-rules.md is missing ${fragment}`);
 	}
 });
 

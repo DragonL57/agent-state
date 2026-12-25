@@ -6,7 +6,7 @@ branch is never used: everything lives on `main`) and renders the pi home from
 it:
 
     ~/.pi/agent     pi's home; rendered from pi/ (AGENTS.md, HARNESS.md, agents,
-                    prompts and skills, plus settings.json, subagents.json,
+                    prompts, workflows and skills, plus settings.json, subagents.json,
                     mcp-adapter.json, pi-permissions.jsonc and bin/pi)
 Commands:
 
@@ -119,6 +119,20 @@ def git_ok(root: Path, *args: str) -> bool:
         ).returncode
         == 0
     )
+
+
+_TRACKED_FILES: dict[Path, frozenset[str]] = {}
+
+
+def _tracked_files(root: Path) -> frozenset[str]:
+    """The clone-relative paths in the git index, computed once per render."""
+    key = root.resolve()
+    cached = _TRACKED_FILES.get(key)
+    if cached is not None:
+        return cached
+    tracked = frozenset(part for part in git(key, "ls-files", "-z").split("\0") if part)
+    _TRACKED_FILES[key] = tracked
+    return tracked
 
 
 # ------------------------------------------------------------------ state root
@@ -288,7 +302,9 @@ class RenderPlan:
         self.trees = trees
 
 
-TEXT_SUFFIXES = (".md", ".sh", ".py")
+TEXT_SUFFIXES = (".md", ".sh", ".py", ".js")
+INCLUDE_TOKEN = re.compile(r"\{\{include:\s*([^}]*?)\s*\}\}")
+WORKFLOW_EXPOSURES = ("inline", "skill", "deferred")
 
 
 def rewrite_paths(text: str, root: Path) -> str:
@@ -356,6 +372,10 @@ def _validate_subagents(path: Path, data: dict, tracked: bool) -> None:
         "maxConcurrentForeground": (_non_negative_int, "a non-negative integer"),
         "toolDescriptionMode": (lambda value: isinstance(value, str), "a string"),
         "workflowsEnabled": (lambda value: isinstance(value, bool), "a JSON boolean"),
+        "workflowToolExposure": (
+            lambda value: isinstance(value, str) and value in WORKFLOW_EXPOSURES,
+            "one of " + ", ".join(WORKFLOW_EXPOSURES),
+        ),
     }
     hint = "Fix the tracked subset." if tracked else "Fix it before sync."
     for key, (valid, expected) in rules.items():
@@ -391,8 +411,97 @@ def _check_source_path(source: Path) -> None:
             raise StateError(f"{current} is not a directory. Fix the tracked source.")
 
 
+def _include_target(
+    origin: Path, raw: str, root: Path, tracked: frozenset[str]
+) -> Path:
+    """Resolve one tracked {{include: ...}} target under the clone root, refusing escapes."""
+    target = raw.strip()
+    rel = Path(target)
+    if not target or not rel.parts:
+        raise StateError(f"{origin} has an empty include target. Fix the tracked source.")
+    if rel.is_absolute():
+        raise StateError(
+            f"{origin} includes {target!r}, an absolute path; "
+            f"use a clone-relative path under {root}."
+        )
+    if ".." in rel.parts:
+        raise StateError(
+            f"{origin} includes {target!r}, which escapes the clone root; "
+            "use a clone-relative path without '..'."
+        )
+    normalized = rel.as_posix()
+    if any(part.casefold() == ".git" for part in rel.parts):
+        raise StateError(
+            f"{origin} includes {target!r}, which is inside .git; "
+            "include only tracked repository files outside .git."
+        )
+    if is_forbidden(normalized):
+        raise StateError(
+            f"{origin} includes {target!r}, which is a host-only path; "
+            "include only tracked repository files."
+        )
+    base = root.resolve()
+    current = base
+    for index, part in enumerate(rel.parts):
+        current = current / part
+        if current.is_symlink():
+            raise StateError(
+                f"{origin} includes {target!r}, but {current} is a symlink. Fix the tracked source."
+            )
+        if index < len(rel.parts) - 1 and current.exists() and not current.is_dir():
+            raise StateError(f"{current} is not a directory. Fix the tracked source.")
+    if not current.exists():
+        raise StateError(f"{origin} includes {target!r}, which is missing. Restore the file.")
+    if not current.is_file():
+        raise StateError(
+            f"{origin} includes {target!r}, which is not a regular file. Fix the tracked source."
+        )
+    try:
+        current.resolve().relative_to(base)
+    except ValueError as error:
+        raise StateError(
+            f"{origin} includes {target!r}, which escapes the clone root {root}. Fix the tracked source."
+        ) from error
+    if normalized not in tracked:
+        raise StateError(
+            f"{origin} includes {target!r}, which is not tracked by git; "
+            "track the file or remove the include."
+        )
+    return current
+
+
+def _expand_includes(
+    text: str, origin: Path, root: Path, stack: tuple[Path, ...], tracked: frozenset[str]
+) -> str:
+    def replace(match: re.Match[str]) -> str:
+        raw = match.group(1).strip()
+        target = _include_target(origin, raw, root, tracked)
+        key = target.resolve()
+        if key in stack:
+            base = root.resolve()
+            names = []
+            for item in (*stack, key):
+                try:
+                    names.append(str(item.relative_to(base)))
+                except ValueError:
+                    names.append(str(item))
+            raise StateError(
+                f"{origin} includes {raw!r}, which forms an include cycle "
+                f"({' -> '.join(names)}). Fix the tracked source."
+            )
+        try:
+            included = target.read_text()
+        except (OSError, UnicodeDecodeError) as error:
+            raise StateError(
+                f"{origin} includes {raw!r}, which cannot be read ({error}). Fix the tracked source."
+            ) from error
+        return _expand_includes(included, target, root, (*stack, key), tracked)
+
+    return INCLUDE_TOKEN.sub(replace, text)
+
+
 def _source_text(path: Path, root: Path, *, required: bool) -> str | None:
-    """Read one tracked source text, rewriting the clone token; None when absent."""
+    """Read one tracked source text, expand includes, then rewrite the clone token."""
     _check_source_path(path)
     if not path.exists():
         if required:
@@ -401,24 +510,27 @@ def _source_text(path: Path, root: Path, *, required: bool) -> str | None:
     if not path.is_file():
         raise StateError(f"{path} is not a file. Fix the tracked source.")
     try:
-        return rewrite_paths(path.read_text(), root)
+        raw = path.read_text()
     except (OSError, UnicodeDecodeError) as error:
         raise StateError(f"{path} cannot be read ({error}). Fix the tracked source.") from error
+    expanded = _expand_includes(raw, path, root, (path.resolve(),), _tracked_files(root))
+    return rewrite_paths(expanded, root)
 
 
 def _source_file_action(target: Path, source: Path, root: Path, rewrite: bool) -> FileAction:
+    if rewrite:
+        text = _source_text(source, root, required=True)
+        assert text is not None
+        return FileAction(target, text, stat.S_IMODE(source.lstat().st_mode))
     _check_source_path(source)
     if not source.is_file():
         raise StateError(f"{source} is not a file. Fix the tracked source.")
     try:
-        if rewrite:
-            content: str | bytes = rewrite_paths(source.read_text(), root)
-        else:
-            content = source.read_bytes()
-    except (OSError, UnicodeDecodeError) as error:
+        content: str | bytes = source.read_bytes()
+        mode = stat.S_IMODE(source.lstat().st_mode)
+    except OSError as error:
         raise StateError(f"{source} cannot be read ({error}). Fix the tracked source.") from error
-    return FileAction(target, content, stat.S_IMODE(source.lstat().st_mode))
-
+    return FileAction(target, content, mode)
 
 def _optional_text_action(
     target: Path, source: Path, root: Path, mode: int | None = None
@@ -499,9 +611,10 @@ def _owned_tree(name: str, home: Path, root: Path) -> OwnedTree:
     _reject_source_symlinks(source_root)
     files: dict[str, FileAction] = {}
     dirs = {""}
-    if name in ("agents", "prompts"):
+    flat_suffix = {"agents": ".md", "prompts": ".md", "workflows": ".js"}.get(name)
+    if flat_suffix is not None:
         for entry in sorted(source_root.iterdir(), key=lambda item: item.name):
-            if entry.is_dir() or not entry.name.endswith(".md"):
+            if entry.is_dir() or not entry.name.endswith(flat_suffix):
                 continue
             files[entry.name] = _source_file_action(target_root / entry.name, entry, root, True)
     else:
@@ -582,6 +695,7 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
     if not (root / "pi").is_dir():
         raise StateError(f"{root / 'pi'} is not a directory. Fix the tracked source.")
     _bind(root)
+    _TRACKED_FILES.clear()
     files: list[FileAction] = [FileAction(home / "AGENTS.md", pi_contract(root))]
     removes: list[RemoveAction] = []
     harness = _optional_text_action(home / "HARNESS.md", PI / "HARNESS.md", root)
@@ -589,7 +703,7 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
         removes.append(RemoveAction(home / "HARNESS.md"))
     else:
         files.append(harness)
-    trees = [_owned_tree(name, home, root) for name in ("agents", "prompts", "skills")]
+    trees = [_owned_tree(name, home, root) for name in ("agents", "prompts", "workflows", "skills")]
     merges: list[MergeAction] = []
     for kind in (SETTINGS, SUBAGENTS, MCP_ADAPTER):
         action = _merge_action(kind, home, root)
@@ -834,7 +948,7 @@ def render_pi(root: Path, home: Path) -> list[str]:
 
 
 def drift(root: Path) -> Iterator[Path | str]:
-    """Which rendered pi entries differ from what the clone would write. Read-only, git-free.
+    """Which rendered pi entries differ from what the clone would write. Read-only, with a git ls-files lookup for tracked include targets.
 
     Validation runs on the first iteration; callers turn a refusal into one line.
     """

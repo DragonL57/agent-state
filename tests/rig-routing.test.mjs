@@ -57,7 +57,16 @@ test("playbook references use the token, resolve to files, and the read-in-place
 				`${file} references missing playbook ${name}`,
 			);
 		}
-		const withoutTokens = text.replaceAll("{{AGENT_STATE}}/.rig/playbooks/", "");
+		for (const match of text.matchAll(/\{\{include:\s*\.rig\/playbooks\/([A-Za-z0-9][A-Za-z0-9._-]*)\s*\}\}/g)) {
+			const name = match[1];
+			assert.ok(
+				existsSync(join(repoRoot, ".rig/playbooks", name)),
+				`${file} includes missing playbook ${name}`,
+			);
+		}
+		const withoutTokens = text
+			.replaceAll("{{AGENT_STATE}}/.rig/playbooks/", "")
+			.replace(/\{\{include:\s*\.rig\/playbooks\/[^}]*\}\}/g, "");
 		assert.ok(
 			!withoutTokens.includes(".rig/playbooks/"),
 			`${file} has a relative .rig/playbooks/ reference`,
@@ -73,11 +82,11 @@ test("playbook references use the token, resolve to files, and the read-in-place
 		"docs/rendering.md does not define the playbook token",
 	);
 	assert.ok(
-		rendering.includes("Playbooks under `.rig/playbooks/` are read in place and are not rendered"),
+		rendering.includes("Playbooks under `.rig/playbooks/` are not rendered as home files; tracked sources can compile their text in through includes"),
 		"docs/rendering.md does not state that playbooks are read in place",
 	);
 	assert.ok(
-		flat(read("pi/AGENTS.md")).includes("Playbook files are read in place from the clone, not rendered."),
+		flat(read("pi/AGENTS.md")).includes("Playbook files are read in place from the clone, not rendered;"),
 		"pi/AGENTS.md does not state that playbook files are read in place",
 	);
 });
@@ -256,30 +265,26 @@ test("the workflow plan routes each condition and the tool table keeps only two 
 		"the user asks whether something works in the running app, or the change touches a feature in the target app's feature map: load the `verify-app` skill",
 	);
 	assert.ok(verifyLine, "workflow plan does not route verify-app");
-	const step4 = workflow.slice(
-		workflow.indexOf("4. **Write the invariants"),
-		workflow.indexOf("5. **Hand off to the implementer**"),
+	const step3 = workflow.slice(
+		workflow.indexOf("3. **Build units with tests first.**"),
+		workflow.indexOf("4. **Review.**"),
 	);
 	assert.ok(
-		step4.includes("{{AGENT_STATE}}/.rig/playbooks/debugging.md"),
-		"workflow step 4 does not route debugging.md",
+		step3.includes("{{AGENT_STATE}}/.rig/playbooks/debugging.md"),
+		"workflow step 3 does not route debugging.md",
+	);
+	assert.ok(
+		step3.includes("{{AGENT_STATE}}/.rig/playbooks/workspaces.md"),
+		"workflow step 3 does not route workspaces.md",
 	);
 	const step5 = workflow.slice(
-		workflow.indexOf("5. **Hand off to the implementer**"),
-		workflow.indexOf("6. **Review**"),
+		workflow.indexOf("5. **Verify and stop.**"),
+		workflow.indexOf("6. **Hand off and commit once.**"),
 	);
+	assert.ok(step5.includes("verify-app"), "workflow step 5 does not name verify-app");
 	assert.ok(
-		step5.includes("{{AGENT_STATE}}/.rig/playbooks/workspaces.md"),
-		"workflow step 5 does not route workspaces.md",
-	);
-	const step7 = workflow.slice(
-		workflow.indexOf("7. **Verify and stop.**"),
-		workflow.indexOf("8. **Hand off the session state**"),
-	);
-	assert.ok(step7.includes("verify-app"), "workflow step 7 does not name verify-app");
-	assert.ok(
-		step7.includes("{{AGENT_STATE}}/.rig/playbooks/debugging.md"),
-		"workflow step 7 does not route debugging.md",
+		step5.includes("{{AGENT_STATE}}/.rig/playbooks/debugging.md"),
+		"workflow step 5 does not route debugging.md",
 	);
 
 	const review = read(".rig/playbooks/review.md");
@@ -296,9 +301,13 @@ test("the workflow plan routes each condition and the tool table keeps only two 
 	const reviewing = read(".rig/playbooks/reviewing.md");
 	assert.ok(
 		flat(reviewing).includes(
-			"Before reviewing, read the contract in `AGENTS.md` at the harness home and any `AGENTS.md` in the repository root.",
+			"Before reviewing, read any `AGENTS.md` in the repository root when present, and the brief. The rules in this card bind your review.",
 		),
-		"reviewing.md does not own the repository-root contract read",
+		"reviewing.md does not own the repository-root read",
+	);
+	assert.ok(
+		!flat(reviewing).includes("Read the contract in `AGENTS.md` at the harness home"),
+		"reviewing.md still tells a reviewer to read the harness contract",
 	);
 
 	const toolRouting = section(read("pi/AGENTS.md"), "# Tool routing");
@@ -368,14 +377,11 @@ test("workflow headings and README workflow rows share the same order", () => {
 	const mapping = [
 		["## Resume", "Resume"],
 		["1. **Write the plan.**", "1. Plan"],
-		["2. **Review the plan.**", "2. Review the plan"],
-		["3. **Resolve blockers and proceed.**", "3. Resolve blockers and proceed"],
-		["4. **Write the invariants as failing tests**", "4. Write the invariants as failing tests"],
-		["5. **Hand off to the implementer**", "5. Hand off to the implementer"],
-		["6. **Review**", "6. Review"],
-		["7. **Verify and stop.**", "7. Verify and stop"],
-		["8. **Hand off the session state**", "8. Hand off the session state"],
-		["9. **Learn and commit once.**", "9. Learn and commit once"],
+		["2. **Review the plan.**", "2. Plan-review gate"],
+		["3. **Build units with tests first.**", "3. Build"],
+		["4. **Review.**", "4. Review"],
+		["5. **Verify and stop.**", "5. Verify"],
+		["6. **Hand off and commit once.**", "6. Hand off and commit once"],
 	];
 	let lastWorkflow = -1;
 	let lastReadme = -1;
@@ -500,9 +506,14 @@ test("workspace routing, token links, and adapter files are present", () => {
 		read(".rig/playbooks/workflow.md").includes(token),
 		"workflow.md does not route workspaces.md",
 	);
+	const implementer = read("pi/agents/implementer.md");
 	assert.ok(
-		read("pi/agents/implementer.md").includes(token),
-		"implementer.md does not link workspaces.md",
+		implementer.includes("When the brief names a workspace, edit and run commands only inside that path"),
+		"implementer.md does not carry the workspace boundary rule",
+	);
+	assert.ok(
+		!implementer.includes("{{AGENT_STATE}}/.rig/playbooks/workspaces.md"),
+		"implementer.md still reads workspaces.md at run time",
 	);
 	assert.ok(
 		read("README.md").includes(".rig/playbooks/workspaces.md"),

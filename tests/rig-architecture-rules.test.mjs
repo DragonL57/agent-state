@@ -63,22 +63,25 @@ test("the design and taste reviewer name code slop", () => {
 
 	const reviewer = read("pi/agents/taste-reviewer.md");
 	const reviewerFlat = flat(reviewer);
-	const architecturePath = "`{{AGENT_STATE}}/.rig/playbooks/architecture.md`";
-	assert.ok(
-		lineStarting(reviewer, "Read ").includes(architecturePath),
-		`the read line does not name ${architecturePath}`,
-	);
+	for (const include of [
+		"{{include: .rig/playbooks/core-rules.md}}",
+		"{{include: .rig/playbooks/reviewing.md}}",
+		"{{include: .rig/playbooks/design.md}}",
+		"{{include: .rig/playbooks/architecture.md}}",
+	]) {
+		assert.ok(reviewer.includes(include), `the taste reviewer does not compile ${include}`);
+	}
 	assert.ok(reviewerFlat.includes("Then judge the code on nine checks."), "the check count is not nine");
 	assert.ok(
 		reviewerFlat.includes(
-			"For each finding, the Role field names the `AGENTS.md` rule, the `design.md` or `architecture.md` red flag, or the check id and what it breaks",
+			"For each finding, the Role field names the core rule, the design or architecture red flag, or the check id and what it breaks",
 		),
-		"the Role sentence does not name the design.md or architecture.md red flag",
+		"the Role sentence does not name the design or architecture red flag",
 	);
 
 	const t6 = lineStarting(reviewer, "- **T6**");
 	assert.ok(t6, "T6 is missing");
-	assert.ok(t6.includes("`AGENTS.md` comment rule"), "T6 does not defer to the AGENTS.md comment rule");
+	assert.ok(t6.includes("comment rule in the core rules"), "T6 does not defer to the core comment rule");
 	assert.ok(
 		t6.includes("workaround or a lint or type-check suppression"),
 		"T6 does not report workaround or suppression comments against the code",
@@ -102,17 +105,17 @@ test("the design and taste reviewer name code slop", () => {
 	assert.ok(t7, "T7 is missing");
 	assert.ok(t7.includes("hidden fallbacks"), "T7 does not name hidden fallbacks");
 	assert.ok(
-		reviewerFlat.includes("Report the design.md red flag for a stub or placeholder implementation."),
+		reviewerFlat.includes("Report the design red flag for a stub or placeholder implementation."),
 		"the separate stub or placeholder sentence is missing",
 	);
 
 	const t9 = lineStarting(reviewer, "- **T9**");
 	assert.ok(t9, "T9 is missing");
 	assert.ok(
-		t9.includes("design.md red flag the earlier checks do not cover (placeholder names, duplicate declaration)"),
+		t9.includes("design red flag the earlier checks do not cover (placeholder names, duplicate declaration)"),
 		"T9 does not cover the new design red flags",
 	);
-	assert.ok(t9.includes("architecture.md red flag or LLM rule"), "T9 does not cover architecture");
+	assert.ok(t9.includes("architecture red flag or LLM rule"), "T9 does not cover architecture");
 	assert.ok(
 		t9.includes("quoting the code, boundary, dependency, writer, or call it rests on"),
 		"T9 does not require the quoted instance",
@@ -123,5 +126,5 @@ test("the design and taste reviewer name code slop", () => {
 		),
 		"T9 does not name the unrecorded-architecture instance",
 	);
-	assert.ok(t9.includes("Follow architecture.md's severity model."), "T9 does not follow architecture.md's severity model");
+	assert.ok(t9.includes("Follow the architecture severity model."), "T9 does not follow the architecture severity model");
 });

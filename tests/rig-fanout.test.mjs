@@ -21,17 +21,17 @@ test("parallel.md makes fan-out the default with four moments and context-centri
 		"## Verify the fan-out globally",
 		"## Handle the tail",
 		"When a task or batch has two or more units that write disjoint files, spawn one agent per unit in one message.",
-		"Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, fan it out: spawn 2 to 4 read-only `Explore` agents in one message, each with its area, search breadth, paths, and a 25-turn budget. Read-only recon needs no isolation and no go-ahead.",
-		"Plan drafts: when the work has two or more units with disjoint files, spawn one read-only `Plan` agent per unit in one message from a shared settled-facts brief, each with its unit's owned files and a 25-turn budget; the orchestrator verifies each draft and writes the merged plan, its card, and its graph.",
-		"Build units: after the plan, spawn one `implementer` per ready unit in one message; budget 50 turns per unit, and narrow the unit instead of raising the budget.",
-		"Review batches: after units land, launch every reviewer of a batch in one message (the review playbook owns the roles and budgets).",
+		"Recon via plan-swarm scouts: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, the orchestrator passes 2 to 4 areas to the saved `plan-swarm` workflow through `SubagentWorkflow`; the workflow runs one read-only `scout` agent per area in one message, with each area's question and paths.",
+		"Drafts via planners: `plan-swarm` runs one read-only `planner` per disjoint-file unit from a shared settled-facts brief with its unit's owned files, then one `planner` synthesizes the merged plan, and 2 to 4 `plan-critic` agents critique it by lens.",
+		"Build waves via build-review: after the plan, compute the wait-ordered waves from the validated `### Graph` and invoke the saved `build-review` workflow through `SubagentWorkflow` with `{task, plan, waves}`. Each wave runs one test-first `implementer` per ready shared-checkout unit; graph turns values budget named Agent calls; saved build-review children use defaultMaxTurns: 40 because agent() has no per-call turns option; workflow args reject turns and unknown fields.",
+		"Review corpus and coordinator: the build-review pipeline launches a passing unit's routed reviewers in parallel (the review playbook owns the roles and budgets) and runs one `review-coordinator` when a unit has two or more reports.",
 		"A unit is the smallest self-contained deliverable: one behavior with its code, tests, and docs in one agent. Do not split one behavior's code and tests across two agents.",
 		"One Backlog task can fan out into several units; a Backlog task per unit is not required.",
 		"A unit names its owned files, check command, isolation, turn budget, and the unit it waits for.",
 	]) {
 		assert.ok(parallel.includes(phrase), `parallel.md is missing: ${phrase}`);
 	}
-	for (const stale of ["A shared-checkout stream runs alone", "default cap is five active subagents", "Raise it to up to eight only"]) {
+	for (const stale of ["A shared-checkout stream runs alone", "default cap is five active subagents", "Raise it to up to eight only", "budget 50 turns per unit", "Workflow child budgets:"]) {
 		assert.ok(!parallel.includes(stale), `parallel.md still has: ${stale}`);
 	}
 });
@@ -69,7 +69,7 @@ test("parallel.md pins the fan-out brief, baseline check, and tail handling", ()
 		"Every unit brief also carries the owned file list, the invariants, the anti-goals and banned patterns, the check command, and the reply fields.",
 		"When the unit runs in a workspace or worktree, state its path and branch, the check command, and the URL when it serves one.",
 		"Put the brief on a durable path inside the repo or the workspace, and when it points at `/tmp`, repeat the essentials in the prompt.",
-		"Every drafting brief names the task, the routed playbooks, the settled facts, the rejected approaches, the unit's owned files, the plan template, and the plan-readiness card fields; the draft returns only its unit's steps, and the orchestrator owns the plan, card, and graph.",
+		"Every drafting brief names the task, the routed playbooks and their sketches, the settled facts, the rejected approaches, the unit's owned files, the plan template, and the plan-readiness card fields; the draft returns only its unit's steps, and the orchestrator owns the plan, card, and graph.",
 		"Resume the same agent for a must-fix or a correction check, passing only the accepted finding or the delta and the current revision; when a resume cannot run, such as a worktree unit whose temporary tree the tool removed, brief a fresh agent with the full brief and report the fallback.",
 		"Before launch, the orchestrator captures the baseline: the launch commit SHA, or a sha256 manifest of each owned file plus the pre-launch `git status --porcelain` listing.",
 		"The orchestrator compares the block with the owned files against that baseline and the recorded Check line before launching reviewers.",
@@ -90,11 +90,11 @@ test("workflow, review, and the contract route the fan-out moments", () => {
 	const workflow = flat(read(".rig/playbooks/workflow.md"));
 	for (const phrase of [
 		"any work that writes two or more files, or several ready Backlog tasks: `{{AGENT_STATE}}/.rig/playbooks/parallel.md`;",
-		"When the sweep spans two or more independent areas, fan it out: spawn 2 to 4 read-only `Explore` agents in one message for the areas that do not decide the plan, each with its area, search breadth, paths, and a 25-turn budget, and read the files that decide it yourself.",
-		"Do not run a multi-area sweep serially.",
-		"When the work has two or more units with disjoint files, spawn one read-only `Plan` agent per unit in one message, each with the shared settled-facts brief, its unit's owned files, and a 25-turn budget, to return only its unit's steps in the plan's format; verify each draft against the repository and write the merged plan, its card, and its graph yourself.",
+		"When the sweep spans two or more independent areas, fan it out with the saved `plan-swarm` workflow: compute the task id, shared context, 2 to 4 `areas` (`{id, question, paths}`), one `units` entry per disjoint-file unit (`{id, files, waits, focus}`), and 2 to 4 `lenses`, then invoke `plan-swarm` by name through `SubagentWorkflow` with those args.",
+		"The workflow runs one read-only `scout` per area, one read-only `planner` per unit, one `planner` for synthesis, and one `plan-critic` per lens; it validates args, schedules the phases, and returns drafts and critiques, and it never marks the plan approved.",
+		"Read the files that decide the plan yourself and verify each draft against the repository; write the merged plan, its card, and its graph yourself.",
 		"The drafting brief follows `{{AGENT_STATE}}/.rig/playbooks/parallel.md`; the plan's decisions stay with the orchestrator.",
-		"Read-only recon runs beside plan review.",
+		"When several shared-checkout units are ready, compute the wait-ordered waves from the validated `### Graph` and invoke the saved `build-review` workflow by name through `SubagentWorkflow` with `{task, plan, waves}`.",
 		"A unit is the smallest self-contained deliverable: one behavior with its code, tests, and docs in one agent.",
 		"One Backlog task can fan out into several units.",
 		"End the plan with its `Fan-out:` line, in the form `Fan-out: F first; A, B, C after F in one message`.",
@@ -102,11 +102,11 @@ test("workflow, review, and the contract route the fan-out moments", () => {
 		"When the work does not split, write `Fan-out: one unit, because <the one file or key>`.",
 		"When two or more ready units run serially, the line names why in one clause.",
 		"Spawn every ready unit of a task and every ready feature stream in one message, following `{{AGENT_STATE}}/.rig/playbooks/parallel.md`",
-		"5. **Hand off to the implementer**",
+		"3. **Build units with tests first.**",
 		"A serial single implementer is the exception the plan justifies in one clause.",
 		"Review each landed unit or stream while others keep running; launch every reviewer of a round in one message, and launch under-cap split batches concurrently, per",
 		"For a fan-out, run the global baseline check over the whole changed set before the combined-tree check, following `{{AGENT_STATE}}/.rig/playbooks/parallel.md`.",
-		"When a must-fix returns the work to step 5, resume the unit's implementer session with the accepted finding, and resume the raising reviewer's session for the correction check with only the delta and the new revision, per `{{AGENT_STATE}}/.rig/playbooks/review.md`; re-brief a fresh agent only when resume cannot run and report the fallback.",
+		"When a must-fix returns the work to step 3, resume the unit's implementer session with the accepted finding, and resume the raising reviewer's session for the correction check with only the delta and the new revision, per `{{AGENT_STATE}}/.rig/playbooks/review.md`; re-brief a fresh agent only when resume cannot run and report the fallback.",
 	]) {
 		assert.ok(workflow.includes(phrase), `workflow.md is missing: ${phrase}`);
 	}
@@ -166,11 +166,11 @@ test("implementer, README, and decision records carry unit wording and fan-out r
 
 	const readme = flat(read("README.md"));
 	for (const phrase of [
-		"Spawn every ready unit and every ready feature stream (a ready Backlog task) in one message",
+		"Compute wait-ordered waves from the graph and invoke `build-review` by name with `{task, plan, waves}` for shared-checkout units",
 		'a worktree unit spawns with `Agent(isolation: "worktree")`',
 		"a runtime unit gets a rig workspace after the current-turn go-ahead naming the workspace",
 		"eight active subagents by default; start at five when the split is uncertain",
-		"Fan the information sweep to 2 to 4 read-only `Explore` agents in one message and draft each disjoint-file unit with a `Plan` agent from a shared settled-facts brief; verify each draft and write the merged plan, card, and graph.",
+		"Invoke `plan-swarm` by name with areas, units, context, and lenses so `scout`, `planner`, and `plan-critic` return drafts and critiques; verify each draft and write the merged plan, card, and graph yourself.",
 		"A must-fix resumes the unit's implementer session and the raising reviewer's session with only the delta.",
 	]) {
 		assert.ok(readme.includes(phrase), `README.md is missing: ${phrase}`);

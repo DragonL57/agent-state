@@ -56,8 +56,14 @@ test("the rig ships the general interface rules", () => {
 
 test("the interface reviewer names the rulebook and orders it under the HIG", () => {
 	const body = read("pi/agents/uiux-reviewer.md");
-	const path = "`{{AGENT_STATE}}/.rig/playbooks/ui.md`";
-	assert.ok(lineStarting(body, "Read ").includes(path), `the read line does not name ${path}`);
+	for (const include of [
+		"{{include: .rig/playbooks/core-rules.md}}",
+		"{{include: .rig/playbooks/reviewing.md}}",
+		"{{include: .rig/playbooks/ui.md}}",
+	]) {
+		assert.ok(body.includes(include), `the uiux reviewer does not compile ${include}`);
+	}
+	assert.ok(!/Read\s+`?\{\{AGENT_STATE\}\}\/\.rig\/playbooks/.test(body), "the uiux reviewer still reads a playbook at run time");
 	assert.match(
 		flat(frontmatter(body)),
 		/the HIG on an Apple-platform surface, and the general interface rules as the floor everywhere/,
@@ -73,10 +79,33 @@ test("the interface reviewer names the rulebook and orders it under the HIG", ()
 	assert.doesNotMatch(body, /HIG is the authority for what good looks like/);
 });
 
-test("the implementer reads the interface rules", () => {
+test("the implementer receives routed sketches in its brief because ui.md has no sketch section", () => {
 	const body = read("pi/agents/implementer.md");
-	const path = "`{{AGENT_STATE}}/.rig/playbooks/ui.md`";
-	assert.ok(lineStarting(body, "1. Read ").includes(path), `the read line does not name ${path}`);
+	assert.ok(body.includes("the reviewed plan, the routed sketches, and your owned files"), "the implementer brief does not carry routed sketches");
+	assert.ok(!/Read\s+`?\{\{AGENT_STATE\}\}\/\.rig\/playbooks/.test(body), "the implementer still reads a playbook at run time");
+
+	const workflow = read(".rig/playbooks/workflow.md");
+	const section = (heading, nextHeading) => {
+		const start = workflow.indexOf(heading);
+		assert.ok(start !== -1, `workflow.md is missing ${heading}`);
+		const end = workflow.indexOf(nextHeading, start + heading.length);
+		assert.ok(end > start, `workflow.md is missing ${nextHeading}`);
+		return flat(workflow.slice(start, end));
+	};
+	const plan = section("1. **Write the plan.**", "2. **Review the plan.**");
+	assert.ok(
+		plan.includes(
+			"a screen, component, layout, style, interface copy, or flow: `{{AGENT_STATE}}/.rig/playbooks/ui.md`;",
+		),
+		"workflow step 1 does not route UI work to ui.md",
+	);
+	const build = section("3. **Build units with tests first.**", "4. **Review.**");
+	assert.ok(
+		build.includes(
+			"Hand off to the implementer for a delegated change. Give it the reviewed plan; a map of the relevant files and what matters in each; the routed sketches; rejected approaches and why; the landed first edit and its verification; the remaining steps and their checks.",
+		),
+		"workflow step 3 does not hand off the routed sketches to the implementer",
+	);
 });
 
 test("the interface rules ban the common AI defaults", () => {

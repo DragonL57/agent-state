@@ -34,7 +34,13 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-LINEAR_PHASES = (
+LINEAR_PHASES = ("plan", "plan-review", "build", "review", "verify", "commit")
+PHASES = (*LINEAR_PHASES, "stop")
+STATUSES = ("ok", "fail")
+SKIPPABLE_PHASES = ("plan-review", "review")
+LEGACY_PHASES = ("proceed", "invariants", "dispatch", "handoff")
+LEGACY_SKIPPABLE = ("invariants", "dispatch")
+LEGACY_CHAIN = (
     "plan",
     "plan-review",
     "proceed",
@@ -45,14 +51,19 @@ LINEAR_PHASES = (
     "handoff",
     "commit",
 )
-PHASES = (*LINEAR_PHASES, "stop")
-STATUSES = ("ok", "fail")
-SKIPPABLE_PHASES = ("plan-review", "invariants", "dispatch", "review")
+# A task left mid-run under the old graph resumes at the current phase its legacy prefix reached.
+LEGACY_NEXT = {
+    "proceed": "build",
+    "invariants": "build",
+    "dispatch": "build",
+    "handoff": "commit",
+}
+LEDGER_PHASES = (*PHASES, *LEGACY_PHASES)
 STATUS_PHASES = ("plan-review", "review", "verify")
 OWNING_RETURNS = {
     "plan-review": ("plan",),
-    "review": ("dispatch",),
-    "verify": ("plan", "invariants", "dispatch"),
+    "review": ("build",),
+    "verify": ("plan", "build"),
 }
 ISOLATIONS = ("shared", "worktree", "workspace")
 EXPECTED_KEYS = ("files", "waits", "check", "isolation", "turns")
@@ -85,23 +96,16 @@ PLACEHOLDER_TOKEN = re.compile(
 WORKFLOW_NODES = {
     "plan": (1, "Write the plan"),
     "plan-review": (2, "Review the plan"),
-    "proceed": (3, "Resolve blockers and proceed"),
-    "invariants": (4, "Write the invariants as failing tests"),
-    "dispatch": (5, "Hand off to the implementer"),
-    "review": (6, "Review"),
-    "verify": (7, "Verify and stop"),
-    "handoff": (8, "Hand off the session state"),
-    "commit": (9, "Learn and commit once"),
+    "build": (3, "Build units with tests first"),
+    "review": (4, "Review"),
+    "verify": (5, "Verify and stop"),
+    "commit": (6, "Hand off and commit once"),
 }
 NEXT_PHASE = {
     phase: LINEAR_PHASES[index + 1]
     for index, phase in enumerate(LINEAR_PHASES[:-1])
 }
-VERIFY_BRANCHES = [
-    "step 1 plan defect",
-    "step 4 invariant defect",
-    "step 5 implementer defect",
-]
+VERIFY_BRANCHES = ["step 1 plan defect", "step 3 build defect"]
 MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
 
 REPORT_COLUMNS = (
@@ -204,16 +208,20 @@ def median_wall_minutes(sessions: list[dict]) -> int | float:
     return round(statistics.median([session["wall_seconds"] / 60.0 for session in sessions]), 3)
 
 
-def skip_shape_problem(phases: list[str]) -> str | None:
+def skip_shape_problem(phases: list[str], *, stored: bool) -> str | None:
+    """Check a skip list; stored records may name legacy phases, a new mark may not."""
+    allowed = (*SKIPPABLE_PHASES, *LEGACY_SKIPPABLE) if stored else SKIPPABLE_PHASES
     for phase in phases:
-        if phase not in SKIPPABLE_PHASES:
+        if phase not in allowed:
             return (
                 f"skipped phase {phase!r} is not skippable; "
-                f"skip only {', '.join(SKIPPABLE_PHASES)}"
+                f"skip only {', '.join(allowed)}"
             )
     if len(set(phases)) != len(phases):
         return "skipped must list distinct phases; do not list a phase twice"
-    ordered = [phase for phase in LINEAR_PHASES if phase in phases]
+    legacy = stored and any(phase in LEGACY_PHASES for phase in phases)
+    chain = LEGACY_CHAIN if legacy else LINEAR_PHASES
+    ordered = [phase for phase in chain if phase in phases]
     if phases != ordered:
         return f"skipped must list phases in chain order: {','.join(ordered)}"
     return None
@@ -223,11 +231,11 @@ def skipped_problems(value: object) -> list[str]:
     if not isinstance(value, list) or not value:
         return [
             "skipped must be a non-empty list of phases drawn from "
-            + ", ".join(SKIPPABLE_PHASES)
+            + ", ".join((*SKIPPABLE_PHASES, *LEGACY_SKIPPABLE))
         ]
     if any(not isinstance(item, str) for item in value):
         return ["skipped must contain only phase strings"]
-    problem = skip_shape_problem(value)
+    problem = skip_shape_problem(value, stored=True)
     if problem is None:
         return []
     return [problem]
@@ -247,9 +255,9 @@ def validate_record(record: object) -> list[str]:
             problems.append(f"missing required field {key}")
     if "phase" in record:
         phase = record.get("phase")
-        if not isinstance(phase, str) or phase not in PHASES:
+        if not isinstance(phase, str) or phase not in LEDGER_PHASES:
             problems.append(
-                f"phase {phase!r} is not one of {', '.join(PHASES)}; use a listed phase"
+                f"phase {phase!r} is not one of {', '.join(LEDGER_PHASES)}; use a listed phase"
             )
     if "ts" in record:
         ts = record.get("ts")
@@ -368,7 +376,8 @@ def unresolved_fail_returns(marks: list[dict]) -> list[str]:
 
 def advance_choices(phase: str) -> list[tuple[str, list[str]]]:
     if phase not in NEXT_PHASE:
-        return []
+        successor = LEGACY_NEXT.get(phase)
+        return [(successor, [])] if successor is not None else []
     choices = [(NEXT_PHASE[phase], [])]
     index = LINEAR_PHASES.index(NEXT_PHASE[phase])
     skipped: list[str] = []
@@ -474,7 +483,7 @@ def parse_skip_list(task_id: str, raw: str, marks: list[dict]) -> list[str]:
             f"--skip {raw!r} must list comma-separated phases such as plan-review",
             marks,
         )
-    problem = skip_shape_problem(pieces)
+    problem = skip_shape_problem(pieces, stored=False)
     if problem:
         raise mark_rejection(task_id, f"--skip {raw!r}: {problem}", marks)
     return pieces
@@ -569,6 +578,30 @@ def validate_advance(
             f"phase {phase!r} is not allowed after commit; the task is done",
             marks,
         )
+    if last_phase not in NEXT_PHASE:
+        successor = LEGACY_NEXT.get(last_phase)
+        if successor is None:
+            raise mark_rejection(
+                task_id,
+                f"phase {phase!r} is not allowed after legacy phase {last_phase!r}; "
+                f"the current chain is {' -> '.join(LINEAR_PHASES)}",
+                marks,
+            )
+        if phase != successor:
+            raise mark_rejection(
+                task_id,
+                f"phase {phase!r} is not allowed after legacy phase {last_phase!r}; "
+                f"allowed next: {successor}",
+                marks,
+            )
+        if requested_skip:
+            raise mark_rejection(
+                task_id,
+                f"phase {phase!r} is the direct next phase after legacy phase {last_phase!r} "
+                "and takes no --skip",
+                marks,
+            )
+        return []
     if last_phase in OWNING_RETURNS and last.get("status") == "fail":
         if phase in OWNING_RETURNS[last_phase]:
             return []
@@ -1292,7 +1325,7 @@ def base_next_state(task_id: str, marks: list[dict]) -> dict:
     if phase == "review" and last.get("status") == "fail":
         if fail_count >= 2:
             return stopped_payload(task_id, "review", "review must-fix cap reached")
-        return node_payload(task_id, "dispatch")
+        return node_payload(task_id, "build")
     if phase == "verify" and last.get("status") == "fail":
         payload = node_payload(task_id, "verify")
         payload["failed"] = True
@@ -1304,7 +1337,7 @@ def base_next_state(task_id: str, marks: list[dict]) -> dict:
         payload["state"] = "done"
         payload["mark"] = None
         return payload
-    target = NEXT_PHASE.get(phase)
+    target = NEXT_PHASE.get(phase) or LEGACY_NEXT.get(phase)
     if target is None:
         raise RiglogError(
             f"task mark phase {phase!r} has no next workflow node; "
@@ -1383,7 +1416,7 @@ def cmd_next(args: argparse.Namespace) -> int:
         print(line)
         return 0
     if payload["state"] == "done":
-        print(f"{args.task}: done at step 9 (commit marked).")
+        print(f"{args.task}: done at step 6 (commit marked).")
         return 0
     line = f"{args.task}: stopped; {payload['reason']}"
     if payload["failed"] and payload["branches"]:

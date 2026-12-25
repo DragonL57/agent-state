@@ -55,7 +55,7 @@ Closing writes the status, `resolution`, and `resolved`, and `--archive` moves t
 
 ## Review
 
-Run the loop at workflow step 9 and at session startup in Resume. It handles one clear, safe fix without waiting for a threshold; a full review is due at 10 open entries or when the oldest is 14 days old. `.rig/playbooks/observations.md` owns capture, the automatic upgrade gate, and resolution.
+Run the loop at workflow step 6 and at session startup in Resume. It handles one clear, safe fix without waiting for a threshold; a full review is due at 10 open entries or when the oldest is 14 days old. `.rig/playbooks/observations.md` owns capture, the automatic upgrade gate, and resolution.
 
 ## Body
 

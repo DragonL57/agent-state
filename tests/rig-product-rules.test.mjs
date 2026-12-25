@@ -68,7 +68,7 @@ test("the product rules gate scope and AI features", () => {
 		),
 		"step 2 does not send the plan to spec-reviewer above the single-file exemption",
 	);
-	const readmeReviewRow = lineStarting(read("README.md"), "| 2. Review the plan |");
+	const readmeReviewRow = lineStarting(read("README.md"), "| 2. Plan-review gate |");
 	assert.ok(readmeReviewRow, "README row 2 is missing");
 	for (const fragment of [
 		"spec-reviewer",
@@ -83,13 +83,11 @@ test("the product rules gate scope and AI features", () => {
 	}
 
 	const specReviewer = read("pi/agents/spec-reviewer.md");
-	const readLine = lineStarting(specReviewer, "Read ");
-	const productPath = "`{{AGENT_STATE}}/.rig/playbooks/product.md`";
-	assert.ok(readLine.includes(productPath), `the read line does not name ${productPath}`);
-	assert.ok(flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the eight checks in scope."), "the check count is not eight");
+	assert.ok(specReviewer.includes("{{include: .rig/playbooks/product.md}}"), "spec-reviewer does not compile the product checklist");
+	assert.ok(flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the six checks in scope."), "the check count is not six");
 	const s6 = lineStarting(specReviewer, "- **S6**");
 	assert.ok(s6, "S6 is missing");
-	assert.ok(s6.includes("missing product gate from product.md"), "S6 does not name the product gate");
+	assert.ok(s6.includes("missing product gate from the product rules below"), "S6 does not name the product gate");
 	const s6Flat = flat(s6);
 	for (const field of [
 		"the named user and job",
@@ -112,22 +110,26 @@ test("the product rules gate scope and AI features", () => {
 	]) {
 		assert.ok(s6Flat.includes(flag), `S6 does not name the product red flag: ${flag}`);
 	}
-	assert.ok(s6Flat.includes("Follow product.md's severity model."), "S6 does not follow product.md's severity model");
+	assert.ok(s6Flat.includes("Follow the product severity model below."), "S6 does not follow the product severity model");
 
 	const implementer = read("pi/agents/implementer.md");
-	const implementerRead = lineStarting(implementer, "1. Read ");
-	assert.ok(implementerRead.includes(".rig/playbooks/product.md"), "implementer item 1 does not name product.md");
-	assert.ok(
-		implementerRead.includes(".rig/playbooks/architecture.md"),
-		"implementer item 1 does not name architecture.md",
-	);
+	for (const include of [
+		"{{include: .rig/playbooks/core-rules.md}}",
+		"{{include: .rig/playbooks/design.md}}",
+		"{{include: .rig/playbooks/architecture.md}}",
+		"{{include: .rig/playbooks/testing.md}}",
+		"{{include: .rig/playbooks/debugging.md}}",
+	]) {
+		assert.ok(implementer.includes(include), `implementer does not compile ${include}`);
+	}
+	assert.ok(implementer.includes("the reviewed plan, the routed sketches, and your owned files"), "implementer brief does not carry routed sketches");
 });
 
 test("the implementer defers comment wording to the contract", () => {
 	const implementer = flat(read("pi/agents/implementer.md"));
 	assert.ok(
-		implementer.includes("In comments, state the reason the code and tests cannot carry, as `AGENTS.md` says"),
-		"the implementer does not defer comment wording to AGENTS.md",
+		implementer.includes("In comments, state the reason the code and tests cannot carry, as the core rules say"),
+		"the implementer does not defer comment wording to the core rules",
 	);
 	assert.ok(
 		implementer.includes("in docs, commit messages, and identifiers, say what each thing is and does"),

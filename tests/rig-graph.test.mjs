@@ -131,9 +131,9 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 		"**Loop:** a rework edge that re-enters an earlier node, with a fixed two-round budget on the plan-review and review must-fix edges; the review must-fix edge resumes the unit's implementer and the raising reviewer's sessions.",
 		"`.rig/playbooks/workflow.md` owns the binding procedure",
 		"`tools/riglog.py` records one mark per node in the host-local ledger",
-		"The run graph starts at Resume and ends at one local commit or a stop condition.",
+		"The run graph starts at Resume and ends at one local commit or a stop condition, over six phases: `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`.",
 		"`tools/riglog.py mark` enforces the run graph transitions, records a `--skip` only with a non-empty `--note`, and `tools/riglog.py next` reads a trailing `stop` through to the resume node.",
-		"`tools/riglog.py mark` enforces the successor table, the owning-node fail returns, the first-mark note rule, the four `--skip` cases with a non-empty `--note`, and the recovery ban that rejects skips while a fail return is unresolved; `tools/riglog.py next` reads a trailing `stop` through to the resume mark, keeps a cap-reached stop with its cap reason, and lists the owning-node marks after a failed verify.",
+		"`tools/riglog.py mark` enforces the successor table, the owning-node fail returns, the first-mark note rule, the two `--skip` cases with a non-empty `--note`, and the recovery ban that rejects skips while a fail return is unresolved; `tools/riglog.py next` reads a trailing `stop` through to the resume mark, keeps a cap-reached stop with its cap reason, and lists the owning-node marks after a failed verify.",
 		"Handoff records the phase chain as `Phases: <phase> -> ...` in the task notes, and when the ledger has no marks for the task Resume falls back to that chain: it records the phase after the last phase with `--note <chain>`, reads through a trailing `stop` to take the successor of the phase before it, and treats a chain ending at `commit` as done with no mark. On a task with no marks on this host, the first mark is `plan`, or `stop`; any other phase in the chain, including `commit`, needs a non-empty `--note` naming that chain.",
 		"The policy graph shows where policy edits come from.",
 		"A gate that allows one cluster of observations with the same target updates one existing playbook, agent, skill, doc, or focused check; a contract change stays at the stop condition.",
@@ -142,7 +142,7 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 		assert.ok(graphSection.includes(phrase), `README graph section is missing: ${phrase}`);
 	}
 	assert.ok(
-		graphSection.includes("the review must-fix loop resumes the unit's implementer and the raising reviewer's sessions for at most two rounds, and a failed check returns to the node that owns the fix."),
+		graphSection.includes("the review must-fix loop re-enters step 3 and resumes the unit's implementer and the raising reviewer's sessions for at most two rounds, and a failed verify returns to `plan` or `build` before the run reaches `review` again."),
 		"README graph paragraph does not describe the resumed review handoff",
 	);
 	const definitions = graphSectionRaw
@@ -163,9 +163,11 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 
 	for (const phrase of [
 		'"Resume: no mark"',
+		'"1 Plan with plan-swarm"',
 		'"check-plan gate"',
+		'"3 Build units with build-review"',
 		'"implementer-check gate"',
-		'"9 Learn and commit once"',
+		'"6 Hand off and commit"',
 		'STOP["Stop to user"]',
 		'max 2 rounds',
 	]) {
@@ -174,30 +176,27 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 
 	assert.equal(edgeFor(run.edges, "R", "S1").label, null);
 	assert.equal(edgeFor(run.edges, "S1", "G1").label, null);
-	assert.equal(edgeFor(run.edges, "G1", "S2").label, "pass");
+	assert.equal(edgeFor(run.edges, "G1", "S2").label, "pass: mark plan");
 	assert.equal(edgeFor(run.edges, "G1", "S1").label, "fail: return to plan");
 	assert.equal(edgeFor(run.edges, "S2", "G2").label, null);
 	const planReviewBack = edgeFor(run.edges, "G2", "S1").label;
 	assert.ok(planReviewBack.includes("max 2 rounds"), `plan review back edge has no budget: ${planReviewBack}`);
-	assert.equal(edgeFor(run.edges, "G2", "S3").label, "clean");
-	assert.equal(edgeFor(run.edges, "S3", "S4").label, "normal path: mark proceed");
-	assert.equal(edgeFor(run.edges, "S3", "STOP").label, "stop condition: mark stop");
-	assert.equal(edgeFor(run.edges, "S4", "S5").label, null);
-	assert.equal(edgeFor(run.edges, "S5", "G3").label, null);
-	assert.equal(edgeFor(run.edges, "G3", "S5").label, "fail: rework unit");
-	assert.equal(edgeFor(run.edges, "G3", "S6").label, "pass");
-	assert.equal(edgeFor(run.edges, "S6", "G4").label, null);
-	const reviewBack = edgeFor(run.edges, "G4", "S5").label;
+	assert.equal(edgeFor(run.edges, "G2", "S3").label, "clean: mark plan-review");
+	assert.equal(edgeFor(run.edges, "S3", "G3").label, null);
+	assert.equal(edgeFor(run.edges, "G3", "S3").label, "fail: rework unit");
+	assert.equal(edgeFor(run.edges, "G3", "S4").label, "pass: mark build");
+	assert.equal(edgeFor(run.edges, "S4", "G4").label, null);
+	const reviewBack = edgeFor(run.edges, "G4", "S3").label;
 	assert.ok(reviewBack.includes("max 2 rounds"), `review back edge has no budget: ${reviewBack}`);
 	assert.notEqual(planReviewBack, reviewBack, "the two loop edge budget labels are identical");
-	assert.equal(edgeFor(run.edges, "G4", "S7").label, "clean");
-	assert.equal(edgeFor(run.edges, "S7", "G5").label, null);
+	assert.equal(edgeFor(run.edges, "G4", "S5").label, "clean: mark review");
+	assert.equal(edgeFor(run.edges, "S5", "G5").label, null);
 	assert.equal(edgeFor(run.edges, "G5", "S1").label, "fail: plan defect");
-	assert.equal(edgeFor(run.edges, "G5", "S4").label, "fail: invariant defect");
-	assert.equal(edgeFor(run.edges, "G5", "S5").label, "fail: implementer defect");
-	assert.equal(edgeFor(run.edges, "G5", "S8").label, "pass");
-	assert.equal(edgeFor(run.edges, "S8", "S9").label, null);
-	assert.equal(edgeFor(run.edges, "S9", "DONE").label, null);
+	assert.equal(edgeFor(run.edges, "G5", "S3").label, "fail: build defect");
+	assert.equal(edgeFor(run.edges, "G5", "S6").label, "pass: mark verify");
+	assert.equal(edgeFor(run.edges, "S6", "DONE").label, "mark commit");
+	assert.equal(edgeFor(run.edges, "S1", "STOP").label, "stop condition: mark stop");
+	assert.equal(edgeFor(run.edges, "S3", "STOP").label, "stop condition: mark stop");
 	assert.equal(edgeFor(run.edges, "STOP", "USER").label, null);
 
 	for (const phrase of [
@@ -228,27 +227,24 @@ test("README defines the graph concept and draws the run and policy graphs", () 
 		[
 			"R->S1 (no label)",
 			"S1->G1 (no label)",
-			"G1->S2 (pass)",
+			"G1->S2 (pass: mark plan)",
 			"G1->S1 (fail: return to plan)",
 			"S2->G2 (no label)",
 			"G2->S1 (must-fix: back to plan, max 2 rounds)",
-			"G2->S3 (clean)",
-			"S3->S4 (normal path: mark proceed)",
-			"S3->STOP (stop condition: mark stop)",
-			"S4->S5 (no label)",
-			"S5->G3 (no label)",
-			"G3->S5 (fail: rework unit)",
-			"G3->S6 (pass)",
-			"S6->G4 (no label)",
-			"G4->S5 (must-fix: resume implementer, max 2 rounds)",
-			"G4->S7 (clean)",
-			"S7->G5 (no label)",
+			"G2->S3 (clean: mark plan-review)",
+			"S3->G3 (no label)",
+			"G3->S3 (fail: rework unit)",
+			"G3->S4 (pass: mark build)",
+			"S4->G4 (no label)",
+			"G4->S3 (must-fix: back to build, resume implementer, max 2 rounds)",
+			"G4->S5 (clean: mark review)",
+			"S5->G5 (no label)",
 			"G5->S1 (fail: plan defect)",
-			"G5->S4 (fail: invariant defect)",
-			"G5->S5 (fail: implementer defect)",
-			"G5->S8 (pass)",
-			"S8->S9 (no label)",
-			"S9->DONE (no label)",
+			"G5->S3 (fail: build defect)",
+			"G5->S6 (pass: mark verify)",
+			"S6->DONE (mark commit)",
+			"S1->STOP (stop condition: mark stop)",
+			"S3->STOP (stop condition: mark stop)",
 			"STOP->USER (no label)",
 		].sort(),
 		"the run graph edge set changed",
@@ -304,17 +300,18 @@ test("workflow.md carries the strict run graph, loop budgets, gate, and branch r
 	const graph = flat(section(workflow, "## The run graph"));
 	for (const phrase of [
 		"Resume is the entry node and writes no mark.",
-		"One node is each numbered step 1 through 9, in fixed order; no node is merged or added, and a node is skipped only through one of the four skip cases in this section, including the single-file exemption in `AGENTS.md`.",
+		"One node is each numbered step 1 through 6, in fixed order; no node is merged or added, and a node is skipped only through one of the two skip cases in this section, including the single-file exemption in `AGENTS.md`.",
 		"Each node runs once per pass and writes its artifact and its mark.",
-		"A budgeted loop edge (plan review to plan, review must-fix to implementer) re-enters only its owning node within its two-round budget; the observation upgrade to policy stops at two failed fix attempts. A gate failure return repeats only to fix the failed check.",
+		"A budgeted loop edge (plan review to plan, review must-fix to build) re-enters only its owning node within its two-round budget; the observation upgrade to policy stops at two failed fix attempts. A gate failure return repeats only to fix the failed check.",
 		"Every gate is a command or read-back whose output is the edge: a failed check returns to the node that owns the fix.",
 		"A skipped node does not run and is recorded in the `skipped` field of the mark that passes over it.",
-		"`tools/riglog.py mark` enforces this graph at write time: the normal successors run `plan` -> `plan-review` -> `proceed` -> `invariants` -> `dispatch` -> `review` -> `verify` -> `handoff` -> `commit`, and `commit` has no successor.",
-		"a failed `verify` returns to one of its owning nodes, `plan`, `invariants`, or `dispatch`, and after the fix the run reaches `verify` again through `review`.",
+		"`tools/riglog.py mark` enforces this graph at write time: the normal successors run `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`, and `commit` has no successor.",
+		"a failed `verify` returns to one of its owning nodes, `plan` or `build`, and after the fix the run reaches `review` again through `build` before `verify`.",
 		"A rejected mark exits 2, appends nothing, names every allowed next phase or that the task is done at `commit`, and points at `next --task <TASK-id>`.",
 		"`--status ok` and `--status fail` are accepted only on `plan-review`, `review`, and `verify`; omitting `--status` writes no `status` key.",
+		"A task whose last stored mark is a legacy phase advances into the current chain: `proceed`, `invariants`, or `dispatch` to `build`, and `handoff` to `commit`, with no `--skip`.",
 		"`--skip <phase,phase>` on `mark` lists the exact phases passed over between the normal next phase and the requested phase, in chain order, and requires a non-empty `--note`; the record stores them in `skipped`.",
-		"The four skip cases are `plan-review` for the single-file exemption in `AGENTS.md`, `review` for the single-file exemption in `AGENTS.md`, `invariants` when the change ships no code, and `dispatch` when the main session writes the change itself (no delegated implementer).",
+		"The two skip cases are `plan-review` for the single-file exemption in `AGENTS.md` and `review` for the single-file exemption in `AGENTS.md`.",
 		"`--skip` is rejected on a first mark, on a fail return, on `stop`, from a stopped state, and while any fail return is unresolved.",
 		"A fail return is unresolved from a `fail` mark on `plan-review`, `review`, or `verify` until that same phase records without `fail`; while any fail return is unresolved, `mark` rejects `--skip` and names the unresolved phase.",
 		"`mark stop` is legal after any phase except `commit` and is not legal as a second consecutive `stop`; the transition check and `next` read trailing `stop` marks through to the marks before them, so a stopped task resumes at the mark its pre-stop state reaches, and `next` prints that resume mark command or the owning-node marks after a failed verify on the stopped line.",
@@ -323,49 +320,33 @@ test("workflow.md carries the strict run graph, loop budgets, gate, and branch r
 		"The branch edges are:",
 		"Step 1 (plan) check-plan gate: passes to step 2, or returns to step 1.",
 		"Step 2 (plan-review): a must-fix verdict returns to step 1, or proceeds to step 3.",
-		"Step 3 (proceed) records `proceed` on the normal path, or `mark stop` at a stop condition.",
-		"Step 4 (invariants): goes to step 5.",
-		"Step 5 (dispatch) implementer-check gate: passes to step 6, or a failed check returns to the node that owns the fix.",
-		"Step 6 (review): a must-fix verdict returns to step 5 and resumes the unit's implementer session, or proceeds to step 7.",
-		"Step 7 (verify): a failed check returns to the node that owns the fix, or proceeds to step 8.",
-		"Step 8 (handoff): goes to step 9.",
-		"Step 9 (commit): finishes the run.",
+		"Step 3 (build) implementer-check gate through the build-review pipeline: passes to step 4, or a failed check returns to step 3.",
+		"Step 4 (review): a must-fix verdict returns to step 3 and resumes the unit's implementer session, or proceeds to step 5.",
+		"Step 5 (verify): a failed check returns to step 1 on a plan defect or the step 3 node on a build defect, or proceeds to step 6.",
+		"Step 6 (commit): finishes the run.",
 		"When the repository has `backlog/`, step 1 completes only when `python3 -I \"$AGENT_STATE_DIR/tools/riglog.py\" check-plan <TASK-id>` exits 0. Without `backlog/`, step 1 keeps the plan and its `### Graph` block in the task note and skips the gate.",
 		"Three loop edges carry a budget:",
 		"Plan review to plan: a must-fix verdict re-enters step 1 for at most two rounds; at the second round apply the must-fix and record `plan-review` with `--status ok` per step 2, while a second fail mark reaches the cap and stops at a stop condition in `AGENTS.md`.",
-		"Review must-fix to implementer: a must-fix verdict re-enters step 5 for at most two rounds and resumes the unit's implementer session; the correction check resumes the raising reviewer's session with only the delta; reaching the cap stops at a stop condition in `AGENTS.md`.",
+		"Review must-fix to implementer: a must-fix verdict re-enters step 3 for at most two rounds and resumes the unit's implementer session; the correction check resumes the raising reviewer's session with only the delta; reaching the cap stops at a stop condition in `AGENTS.md`.",
 		"Observation upgrade to policy: the automatic upgrade pass in `{{AGENT_STATE}}/.rig/playbooks/observations.md` stops at two failed fix attempts on the same edit, as that playbook states.",
 	]) {
 		assert.ok(graph.includes(phrase), `workflow.md run graph is missing: ${phrase}`);
 	}
-	for (const phase of [
-		"plan",
-		"plan-review",
-		"proceed",
-		"invariants",
-		"dispatch",
-		"review",
-		"verify",
-		"handoff",
-		"commit",
-		"stop",
-	]) {
+	for (const phase of ["plan", "plan-review", "build", "review", "verify", "commit", "stop"]) {
 		assert.ok(graph.includes(`\`${phase}\``), `workflow.md run graph does not name phase ${phase}`);
 	}
+	assert.ok(graph.includes("at a stop condition in `AGENTS.md`"), "workflow run graph does not name the stop condition note");
 });
 
 test("workflow.md numbers each step with its ledger marks and keeps the gate in one home", () => {
 	const workflow = read(".rig/playbooks/workflow.md");
 	const steps = [
 		["1. **Write the plan.**", "2. **Review the plan.**", ["plan"]],
-		["2. **Review the plan.**", "3. **Resolve blockers and proceed.**", ["plan-review"]],
-		["3. **Resolve blockers and proceed.**", "4. **Write the invariants as failing tests**", ["proceed", "stop"]],
-		["4. **Write the invariants as failing tests**", "5. **Hand off to the implementer**", ["invariants"]],
-		["5. **Hand off to the implementer**", "6. **Review**", ["dispatch"]],
-		["6. **Review**", "7. **Verify and stop.**", ["review"]],
-		["7. **Verify and stop.**", "8. **Hand off the session state**", ["verify"]],
-		["8. **Hand off the session state**", "9. **Learn and commit once.**", ["handoff"]],
-		["9. **Learn and commit once.**", null, ["commit"]],
+		["2. **Review the plan.**", "3. **Build units with tests first.**", ["plan-review"]],
+		["3. **Build units with tests first.**", "4. **Review.**", ["build"]],
+		["4. **Review.**", "5. **Verify and stop.**", ["review"]],
+		["5. **Verify and stop.**", "6. **Hand off and commit once.**", ["verify"]],
+		["6. **Hand off and commit once.**", null, ["commit"]],
 	];
 	const markRegex = /python3 -I "\$AGENT_STATE_DIR\/tools\/riglog\.py" mark ([a-z-]+) --task <TASK-id>/g;
 	const allPhases = steps.flatMap(([, , phases]) => phases);
@@ -412,59 +393,46 @@ test("workflow.md numbers each step with its ledger marks and keeps the gate in 
 	]) {
 		assert.ok(stepOne.includes(phrase), `workflow step 1 is missing pinned Fan-out text: ${phrase}`);
 	}
-	const stepThree = slices.get("3. **Resolve blockers and proceed.**");
+	const stepThree = slices.get("3. **Build units with tests first.**");
+	assert.ok(stepThree.includes("For shipping code, write the invariants as failing tests and watch them fail"), "workflow step 3 does not require failing tests first");
+	assert.ok(stepThree.includes("compute the wait-ordered waves from the validated `### Graph` and invoke the saved `build-review` workflow by name through `SubagentWorkflow` with `{task, plan, waves}`"), "workflow step 3 does not invoke build-review with waves");
+	assert.ok(stepThree.includes("Pass only shared-checkout units to the workflow; a worktree or workspace unit runs with named `Agent` calls and its isolation."), "workflow step 3 does not keep worktree and workspace units out of the pipeline");
+	assert.ok(stepThree.includes("fall back to named `Agent` calls with the same briefs, and report the substitution as a defect in the run's report."), "workflow step 3 does not record the pipeline fallback");
+	const stepFour = slices.get("4. **Review.**");
+	assert.ok(stepFour.includes("When a must-fix verdict returns the work to step 3, add `--status fail` to the mark command."), "workflow step 4 does not name the review fail mark");
+	assert.ok(stepFour.includes("review-coordinator"), "workflow step 4 does not name the review coordinator");
+	const stepFive = slices.get("5. **Verify and stop.**");
 	assert.ok(
-		stepThree.includes('python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark proceed --task <TASK-id>'),
-		"workflow step 3 normal path does not mark proceed",
-	);
-	assert.ok(
-		stepThree.includes('python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark stop --task <TASK-id>'),
-		"workflow step 3 stop path does not mark stop",
-	);
-	const normalPathIndex = stepThree.indexOf("start the next step, and record the normal-path mark:");
-	const proceedMarkIndex = stepThree.indexOf('mark proceed --task <TASK-id>');
-	assert.ok(normalPathIndex >= 0, "workflow step 3 is missing the normal-path sentence");
-	assert.ok(proceedMarkIndex >= 0, "workflow step 3 is missing the proceed mark");
-	assert.ok(
-		normalPathIndex < proceedMarkIndex,
-		"workflow step 3 puts the proceed mark before the normal-path sentence",
-	);
-	assert.ok(
-		stepThree.includes(
-			"For a single-file change under the exemption in `AGENTS.md`, record `proceed` with `--skip plan-review` and a non-empty `--note` per the skip cases in `## The run graph`.",
+		stepFive.includes(
+			"After a failed verify mark, re-enter its owning node, `plan` or `build`, fix the defect (a step 1 plan defect or a step 3 build defect), and reach `review` again before recording `verify`; see `## The run graph`.",
 		),
-		"workflow step 3 does not point the single-file skip at the run graph rule",
+		"workflow step 5 does not name the owning-node return and review rerun",
 	);
-	const stepSeven = slices.get("7. **Verify and stop.**");
+	const stepSix = slices.get("6. **Hand off and commit once.**");
 	assert.ok(
-		stepSeven.includes(
-			"After a failed verify mark, re-enter its owning node, `plan`, `invariants`, or `dispatch`, fix the defect, and reach `review` again before recording `verify`; see `## The run graph`.",
-		),
-		"workflow step 7 does not name the owning-node return and review rerun",
-	);
-	const stepEight = slices.get("8. **Hand off the session state**");
-	assert.ok(
-		stepEight.includes(
+		stepSix.includes(
 			'Append the recorded phase chain to the task notes as `Phases: <phase> -> ...`, joining the `phase` values of the `marks` array in order from `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" graph --task <TASK-id> --json`.',
 		),
-		"workflow step 8 does not append the recorded phase chain",
+		"workflow step 6 does not append the recorded phase chain",
 	);
 });
 
-test("spec-reviewer scopes a plan review to routed playbooks and the readiness card", () => {
+test("spec-reviewer scopes a plan review to routed rules and the readiness card", () => {
 	const spec = read("pi/agents/spec-reviewer.md");
-	const specRead = spec.split("\n").find((line) => line.startsWith("Read "));
-	assert.ok(specRead, "spec-reviewer.md has no Read line");
-	for (const phrase of [
-		"Read `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` before every review;",
-		"on a diff review also read `{{AGENT_STATE}}/.rig/playbooks/docs.md`, `{{AGENT_STATE}}/.rig/playbooks/product.md`, `{{AGENT_STATE}}/.rig/playbooks/security.md`, and `{{AGENT_STATE}}/.rig/playbooks/performance.md`;",
-		"on a plan review read the playbooks the plan routes and no other playbooks, and judge the supplied plan-readiness card.",
+	for (const include of [
+		"{{include: .rig/playbooks/core-rules.md}}",
+		"{{include: .rig/playbooks/reviewing.md}}",
+		"{{include: .rig/playbooks/product.md}}",
 	]) {
-		assert.ok(specRead.includes(phrase), `the spec-reviewer Read line is missing: ${phrase}`);
+		assert.ok(spec.includes(include), `spec-reviewer.md does not compile ${include}`);
 	}
+	assert.ok(!spec.includes("{{include: .rig/playbooks/security.md}}"), "spec-reviewer.md still compiles the security checklist");
+	assert.ok(!spec.includes("{{include: .rig/playbooks/performance.md}}"), "spec-reviewer.md still compiles the performance checklist");
+	assert.ok(!/- \*\*S7\*\*/.test(spec), "spec-reviewer.md still owns S7");
+	assert.ok(!/- \*\*S8\*\*/.test(spec), "spec-reviewer.md still owns S8");
 	assert.ok(
 		flat(spec).includes(
-			"For a plan review, judge the supplied plan-readiness card and the plan against S1, S2, and S4 and the routed checks S6, S7, and S8; there is no diff to trace.",
+			"For a plan review, judge the supplied plan-readiness card and the plan against S1, S2, and S4 and the routed check S6 when the plan routes the product rules; there is no diff to trace.",
 		),
 		"spec-reviewer.md does not scope a plan review and its card input",
 	);
@@ -474,7 +442,7 @@ test("workflow step 1 defines the plan-readiness card and step 2 briefs with it"
 	const workflowRaw = read(".rig/playbooks/workflow.md");
 	const stepOneStart = workflowRaw.indexOf("1. **Write the plan.**");
 	const stepTwoStart = workflowRaw.indexOf("2. **Review the plan.**");
-	const stepThreeStart = workflowRaw.indexOf("3. **Resolve blockers and proceed.**");
+	const stepThreeStart = workflowRaw.indexOf("3. **Build units with tests first.**");
 	assert.ok(stepOneStart !== -1 && stepTwoStart > stepOneStart && stepThreeStart > stepTwoStart, "workflow steps 1-3 are missing");
 	const stepOneRaw = workflowRaw.slice(stepOneStart, stepTwoStart);
 	assert.ok(
@@ -725,7 +693,7 @@ test("workflow.md Resume, run graph, and must-fix steps name riglog.py next and 
 	const step2 = flat(
 		workflow.slice(
 			workflow.indexOf("2. **Review the plan.**"),
-			workflow.indexOf("3. **Resolve blockers and proceed.**"),
+			workflow.indexOf("3. **Build units with tests first.**"),
 		),
 	);
 	assert.ok(step2.includes("--status fail"), "workflow step 2 does not name --status fail");
@@ -737,24 +705,24 @@ test("workflow.md Resume, run graph, and must-fix steps name riglog.py next and 
 		),
 		"workflow step 2 does not record the second-round must-fix action and plan-review ok",
 	);
-	const step6 = flat(
+	const step4 = flat(
 		workflow.slice(
-			workflow.indexOf("6. **Review**"),
-			workflow.indexOf("7. **Verify and stop.**"),
+			workflow.indexOf("4. **Review.**"),
+			workflow.indexOf("5. **Verify and stop.**"),
 		),
 	);
-	assert.ok(step6.includes("--status fail"), "workflow step 6 does not name --status fail");
-	assert.ok(step6.includes("must-fix"), "workflow step 6 fail rule does not name must-fix");
-	assert.ok(step6.includes("step 5"), "workflow step 6 fail rule does not name step 5");
-	const step7 = flat(
+	assert.ok(step4.includes("--status fail"), "workflow step 4 does not name --status fail");
+	assert.ok(step4.includes("must-fix"), "workflow step 4 fail rule does not name must-fix");
+	assert.ok(step4.includes("step 3"), "workflow step 4 fail rule does not name step 3");
+	const step5 = flat(
 		workflow.slice(
-			workflow.indexOf("7. **Verify and stop.**"),
-			workflow.indexOf("8. **Hand off the session state**"),
+			workflow.indexOf("5. **Verify and stop.**"),
+			workflow.indexOf("6. **Hand off and commit once.**"),
 		),
 	);
-	assert.ok(step7.includes("--status fail"), "workflow step 7 does not name --status fail");
-	assert.ok(step7.includes("verify check fails"), "workflow step 7 fail rule does not name a failed verify check");
-	assert.ok(step7.includes("owning node"), "workflow step 7 fail rule does not name the owning node");
+	assert.ok(step5.includes("--status fail"), "workflow step 5 does not name --status fail");
+	assert.ok(step5.includes("verify check fails"), "workflow step 5 fail rule does not name a failed verify check");
+	assert.ok(step5.includes("owning node"), "workflow step 5 fail rule does not name the owning node");
 	const readme = read("README.md");
 	const resumeRow = readme.split("\n").find((line) => line.startsWith("| Resume |"));
 	assert.ok(resumeRow, "README workflow table has no Resume row");
@@ -837,5 +805,21 @@ test("the CHANGELOG Unreleased section carries the TASK-72 entry", () => {
 	const entry = changelogEntry("TASK-72");
 	for (const token of ["parallel.md", "review.md", "decision-17"]) {
 		assert.ok(hasToken(entry, token), `the TASK-72 changelog entry does not name ${token}`);
+	}
+});
+
+test("the CHANGELOG Unreleased section carries the TASK-73 entry", () => {
+	const entry = changelogEntry("TASK-73");
+	for (const token of [
+		"core-rules.md",
+		"plan-swarm",
+		"build-review",
+		"review-coordinator",
+		"security-reviewer",
+		"performance-reviewer",
+		"fallback-runner",
+		"decision-18",
+	]) {
+		assert.ok(hasToken(entry, token), `the TASK-73 changelog entry does not name ${token}`);
 	}
 });

@@ -1,15 +1,17 @@
 # Parallel agents
 
-Read this at plan time (workflow step 1) for any work that writes two or more files, and at workflow steps 5 and 6 for handoff and review. It owns units, the fan-out default, isolation, the brief, global verification, tail handling, and batched review.
+Read this at plan time (workflow step 1) for any work that writes two or more files, and at workflow steps 3 and 4 for build and review. It owns units, the fan-out default, isolation, the brief, global verification, tail handling, and batched review. Same-file regions, worktree unit integration, and the merge queue are TASK-74; until then units own disjoint files.
 
 ## The fan-out default
 
 When a task or batch has two or more units that write disjoint files, spawn one agent per unit in one message. A single serial implementer is the exception the plan justifies in one clause. Four moments carry the work:
 
-- Read-only recon: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, fan it out: spawn 2 to 4 read-only `Explore` agents in one message, each with its area, search breadth, paths, and a 25-turn budget. Read-only recon needs no isolation and no go-ahead.
-- Plan drafts: when the work has two or more units with disjoint files, spawn one read-only `Plan` agent per unit in one message from a shared settled-facts brief, each with its unit's owned files and a 25-turn budget; the orchestrator verifies each draft and writes the merged plan, its card, and its graph.
-- Build units: after the plan, spawn one `implementer` per ready unit in one message; budget 50 turns per unit, and narrow the unit instead of raising the budget.
-- Review batches: after units land, launch every reviewer of a batch in one message (the review playbook owns the roles and budgets).
+- Recon via plan-swarm scouts: during plan drafting (workflow step 1), when the sweep spans two or more independent areas, the orchestrator passes 2 to 4 areas to the saved `plan-swarm` workflow through `SubagentWorkflow`; the workflow runs one read-only `scout` agent per area in one message, with each area's question and paths. An inline fallback spawns 2 to 4 read-only `scout` agents in one message with that brief. Read-only recon needs no isolation and no go-ahead.
+- Drafts via planners: `plan-swarm` runs one read-only `planner` per disjoint-file unit from a shared settled-facts brief with its unit's owned files, then one `planner` synthesizes the merged plan, and 2 to 4 `plan-critic` agents critique it by lens. A unit draft is one `planner` call; an inline fallback spawns one `planner` per unit in one message. The orchestrator verifies each draft against the repository and writes the only accepted plan, card, and graph.
+- Build waves via build-review: after the plan, compute the wait-ordered waves from the validated `### Graph` and invoke the saved `build-review` workflow through `SubagentWorkflow` with `{task, plan, waves}`. Each wave runs one test-first `implementer` per ready shared-checkout unit; graph turns values budget named Agent calls; saved build-review children use defaultMaxTurns: 40 because agent() has no per-call turns option; workflow args reject turns and unknown fields. Pass only shared-checkout units; a worktree or workspace unit runs with named `Agent` calls and its isolation.
+- Review corpus and coordinator: the build-review pipeline launches a passing unit's routed reviewers in parallel (the review playbook owns the roles and budgets) and runs one `review-coordinator` when a unit has two or more reports. The coordinator consolidates duplicates, conflicts, findings, and coverage only and returns no verdict; the orchestrator computes the verdict and states the decision.
+
+A saved workflow failure or a null child is recorded in the task notes and falls back to named `Agent` calls with the same briefs, reporting the substitution as a defect. The scripts pass the shared context and unit brief inline and never ask a child to read a playbook.
 
 A feature stream is one ready Backlog task that runs its own plan, units, review, and verification on its own branch, worktree, or workspace. A task waits when a dependency is not done, when another active unit or stream writes one of its files, or when its reviewer has not closed the last must-fix. Work in two or more active streams that touch no shared file runs at the same time.
 
@@ -36,13 +38,15 @@ Pick the cheapest rung that fits the unit:
 
 Count implementers and reviewers together. The cap is eight active subagents by default, matching the tracked `maxConcurrent: 8`; five is the recommended start when the split is uncertain. Launch every ready unit of a wave in one message and let the harness queue the rest. A finished agent frees a slot. Raising the cap above eight takes a user go-ahead and a matching `maxConcurrent` change.
 
+The saved workflow run cap is `max(1, min(16, cores - 2))` for one workflow run, independent of the eight-slot session pool; a workflow still launches one child per list item and never past the fixed arg bounds.
+
 Persistent worktrees (`git worktree add`) and rig workspace create keep the user's go-ahead: one explicit current-turn go-ahead names every planned worktree or workspace, and destroy keeps its own go-ahead; `git worktree remove` follows the same rule.
 
 ## The brief is the whole context
 
-Give each agent the goal, the files it owns, and its check command in the brief; step 5's brief covers the rest. Do not rely on context outside the brief: a fresh agent knows only what its brief contains. Do not split a task into a brief you cannot write. Put the brief on a durable path inside the repo or the workspace, and when it points at `/tmp`, repeat the essentials in the prompt.
+Give each agent the goal, the files it owns, and its check command in the brief; step 3's brief covers the rest. Do not rely on context outside the brief: a fresh agent knows only what its brief contains. Do not split a task into a brief you cannot write. Put the brief on a durable path inside the repo or the workspace, and when it points at `/tmp`, repeat the essentials in the prompt.
 
-Every drafting brief names the task, the routed playbooks, the settled facts, the rejected approaches, the unit's owned files, the plan template, and the plan-readiness card fields; the draft returns only its unit's steps, and the orchestrator owns the plan, card, and graph.
+Every drafting brief names the task, the routed playbooks and their sketches, the settled facts, the rejected approaches, the unit's owned files, the plan template, and the plan-readiness card fields; the draft returns only its unit's steps, and the orchestrator owns the plan, card, and graph. The saved workflows pass the shared context and unit brief inline; the cards carry the rules, and no child reads a playbook.
 
 Resume the same agent for a must-fix or a correction check, passing only the accepted finding or the delta and the current revision; when a resume cannot run, such as a worktree unit whose temporary tree the tool removed, brief a fresh agent with the full brief and report the fallback.
 
@@ -107,11 +111,11 @@ When a stream runs a server, database, containers, or service-backed tests, give
 1. Collect the ready Backlog tasks in plan order. A task is ready when its plan is reviewed, its dependencies are done, and its files overlap no active stream.
 2. Give each stream its tree: the shared checkout, a worktree, or a rig workspace following `{{AGENT_STATE}}/.rig/playbooks/workspaces.md`. Creating a persistent worktree or workspace takes one explicit go-ahead in the current turn that names every planned one; destroy keeps its own go-ahead.
 3. Put each stream's brief together before the first spawn, and launch the whole wave in one message; the harness queues units past the active-subagent cap.
-4. When a unit or stream lands, review it under `{{AGENT_STATE}}/.rig/playbooks/review.md` while other units and streams keep running. Read every diff as it lands; a change still being written stays out of review.
+4. When a unit or stream lands, review it under `{{AGENT_STATE}}/.rig/playbooks/review.md` while other units and streams keep running. Read every diff as it lands; a change still being written stays out of review. The build-review workflow gathers the unit's reports; the orchestrator judges every finding and states the verdict.
 
 ## Reviewing landed streams
 
-Review each landed unit or stream as soon as it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` gets one review round launched in one message, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same message; mark a batch that cannot start within the active-subagent cap `Unverified` until its own round. Never approve one tree from another tree's review.
+Review each landed unit or stream as soon as it is ready, while the others keep running. A batch whose combined diff stays within the 400-line cap in `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` gets one review round launched in one message, with one verdict per stream or tree and the brief naming each stream's revision and tree. When the batch is over the 400-line cap, split the diff into under-cap batches by unit and launch every batch's reviewers in the same message; mark a batch that cannot start within the active-subagent cap `Unverified` until its own round. When two or more reports cover one unit, one `review-coordinator` consolidates findings and coverage only; it returns no verdict. Never approve one tree from another tree's review.
 
 After each merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer.
 
@@ -140,6 +144,6 @@ C | files=docs/schema.md | waits=F | check=npm test | isolation=shared | turns=3
 
 Fan-out: F first; A, B, C after F in one message.
 
-The `Fan-out:` line follows the closing fence, outside the fenced `rig-graph` block. It lists every unit ID in a wait-consistent order, with a waited-on unit first; a single-unit plan may use the `Fan-out: one unit, because <the one file or key>` form from workflow step 1 instead. Units own disjoint files, waits name only defined units or none, isolation is one of `shared`, `worktree`, or `workspace`, and a check value never contains ` | `.
+The `Fan-out:` line follows the closing fence, outside the fenced `rig-graph` block. It lists every unit ID in a wait-consistent order, with a waited-on unit first; a single-unit plan may use the `Fan-out: one unit, because <the one file or key>` form from workflow step 1 instead. Units own disjoint files, waits name only defined units or none, isolation is one of `shared`, `worktree`, or `workspace`, and a check value never contains ` | `. The orchestrator computes the wait-ordered waves from this graph for `build-review`; the script carries no scheduler or dependency parser, and the orchestrator passes only the shared-checkout units.
 
 Each ready task keeps its own plan and `Fan-out:` line. A batch is the set of ready tasks whose streams run together; it names each task's tree, files, and check before any spawn.

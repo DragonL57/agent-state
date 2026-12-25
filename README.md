@@ -9,18 +9,19 @@ The rig is a set of small parts that one agent session reads in order. The contr
 | Part | Where | What it does |
 | --- | --- | --- |
 | Contract | `pi/AGENTS.md` | Rules every session reads: invariants and routing for workflow, delegation, code quality, the response-style pointer, Git safety, and the pi host facts. |
-| Playbooks | `.rig/playbooks/` | Step-by-step procedures the rig uses: workflow, review and reviewing, parallel work, workspaces, testing, writing, design, docs, UI, product, architecture, security, performance, debugging, loop, prune, and observation review. |
+| Playbooks | `.rig/playbooks/` | Step-by-step procedures and shared rules the rig uses: workflow, review and reviewing, parallel work, workspaces, core rules, testing, writing, design, docs, UI, product, architecture, security, performance, debugging, loop, prune, and observation review. Agent cards compile the rules they need through includes; the orchestrator reads the procedures in place. |
 | Workspaces | `tools/workspace.py`, `.rig/playbooks/workspaces.md` | One branch, one worktree, and one runtime namespace per task in a host-local registry, with a project-owned `.rig-env.sh` adapter for runtime services. |
-| Agents | `pi/agents/` | Role definitions: `implementer`, `spec-reviewer`, `taste-reviewer`, `docs-reviewer`, `test-reviewer`, `uiux-reviewer`, and `fallback-runner`. |
+| Agents | `pi/agents/` | Self-contained role cards: `implementer`, `scout`, `planner`, `plan-critic`, `review-coordinator`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, `security-reviewer`, and `performance-reviewer`. |
+| Workflows | `pi/workflows/` | Saved pi workflows rendered to `~/.pi/agent/workflows/`: `plan-swarm` for scouting, planning, and critique; `build-review` for a build wave, routed reviewers, and the review coordinator. Both are invoked by name through `SubagentWorkflow`, with a recorded fallback to named `Agent` calls. |
 | Skills | `pi/skills/` | Instructions an agent loads when a task matches: `agent-state`, `agentic-system-design`, `apple-design`, `browser-sessions`, `grilling`, `instruction-craft`, `project-knowledge`, and `verify-app`. |
 | Prompts | `pi/prompts/` | Explicit slash commands, such as `/duo`. |
 | Harness notes | `pi/HARNESS.md` | Pending harness work and settled decisions, rendered beside the contract. |
 | Work tracking | `backlog/` | Backlog tasks that hold the plan, acceptance criteria, notes, and final summary for a change. |
-| Observation store | `observations/`, `tools/observe.py`, `.rig/playbooks/observations.md` | One file per correction, repeated workflow, or failed rule. `observe.py brief` reports the open queue and when a review is due; workflow step 9 and session startup in Resume apply safe automatic upgrades through the normal review and check gate. |
+| Observation store | `observations/`, `tools/observe.py`, `.rig/playbooks/observations.md` | One file per correction, repeated workflow, or failed rule. `observe.py brief` reports the open queue and when a review is due; workflow step 6 and session startup in Resume apply safe automatic upgrades through the normal review and check gate. |
 
 ```text
 rig source (one clone, beside the pi home)
-  pi/                   contract, agents, skills, prompts, settings/subagents/adapter subsets, permission policy, launcher
+  pi/                   contract, agents, skills, prompts, workflows, settings/subagents/adapter subsets, permission policy, launcher
   .rig/playbooks/       procedures
   backlog/              task plans and outcomes
   observations/         lessons and review queue
@@ -30,14 +31,14 @@ rig source (one clone, beside the pi home)
 pi home  ~/.pi/agent
           |
           v
-agent session reads the rendered contract and agents, then opens playbooks and tools from the clone through `{{AGENT_STATE}}`
+agent session reads the rendered contract and compiled self-contained agent cards; the orchestrator opens playbooks and tools from the clone through `{{AGENT_STATE}}`
 ```
 
-The contract is the entry point for every session. The contract and agent definitions point at `.rig/playbooks/` for the procedures a role needs. Agents read the contract and the playbooks their role names. Skills open when a task matches their trigger, and prompts are explicit slash commands.
+The contract is the entry point for every session. Agent cards compile their rules from `.rig/playbooks/` through `{{include: ...}}` at render time, so each card is self-contained and a subagent reads only the repository's own `AGENTS.md` when present and its brief. The orchestrator still reads the playbooks in place and runs the two saved workflows. Skills open when a task matches their trigger, and prompts are explicit slash commands.
 
 Backlog owns the work item. Task notes and the final summary carry session state between agents. The observation store holds lessons that outlive one session; `brief` reports a review due at 10 open entries or when the oldest entry is 14 days old, and `.rig/playbooks/observations.md` gives the review procedure.
 
-Playbooks stay in the clone and are read in place. Rendered contracts, agents, prompts, and skills reach them through `{{AGENT_STATE}}`, which resolves to the clone root; playbooks carry the same token for paths in the clone. Only the pi-facing files are written into `~/.pi/agent`. `docs/rendering.md` owns rendering details.
+Playbooks stay in the clone and are read in place by the orchestrator; includes compile the rules a subagent needs into its rendered card, and `pi/workflows/*.js` renders to `~/.pi/agent/workflows/`. Rendered contracts, agents, prompts, skills, and workflows reach clone files through `{{AGENT_STATE}}`, which resolves to the clone root; playbooks carry the same token for paths in the clone. Only the pi-facing files are written into `~/.pi/agent`. `docs/rendering.md` owns rendering details.
 
 ## The rig as a graph
 
@@ -51,37 +52,34 @@ The rig is an agentic computation graph: a run is a path through fixed nodes, an
 
 `.rig/playbooks/workflow.md` owns the binding procedure, and `tools/riglog.py` records one mark per node in the host-local ledger.
 
-The run graph starts at Resume and ends at one local commit or a stop condition. The plan-review loop re-enters step 1 for at most two rounds, the review must-fix loop resumes the unit's implementer and the raising reviewer's sessions for at most two rounds, and a failed check returns to the node that owns the fix. `tools/riglog.py mark` enforces the successor table, the owning-node fail returns, the first-mark note rule, the four `--skip` cases with a non-empty `--note`, and the recovery ban that rejects skips while a fail return is unresolved; `tools/riglog.py next` reads a trailing `stop` through to the resume mark, keeps a cap-reached stop with its cap reason, and lists the owning-node marks after a failed verify. Handoff records the phase chain as `Phases: <phase> -> ...` in the task notes, and when the ledger has no marks for the task Resume falls back to that chain: it records the phase after the last phase with `--note <chain>`, reads through a trailing `stop` to take the successor of the phase before it, and treats a chain ending at `commit` as done with no mark. On a task with no marks on this host, the first mark is `plan`, or `stop`; any other phase in the chain, including `commit`, needs a non-empty `--note` naming that chain.
+The run graph starts at Resume and ends at one local commit or a stop condition, over six phases: `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`. The plan-review loop re-enters step 1 for at most two rounds, the review must-fix loop re-enters step 3 and resumes the unit's implementer and the raising reviewer's sessions for at most two rounds, and a failed verify returns to `plan` or `build` before the run reaches `review` again. `tools/riglog.py mark` enforces the successor table, the owning-node fail returns, the first-mark note rule, the two `--skip` cases with a non-empty `--note`, and the recovery ban that rejects skips while a fail return is unresolved; `tools/riglog.py next` reads a trailing `stop` through to the resume mark, keeps a cap-reached stop with its cap reason, and lists the owning-node marks after a failed verify. Handoff records the phase chain as `Phases: <phase> -> ...` in the task notes, and when the ledger has no marks for the task Resume falls back to that chain: it records the phase after the last phase with `--note <chain>`, reads through a trailing `stop` to take the successor of the phase before it, and treats a chain ending at `commit` as done with no mark. On a task with no marks on this host, the first mark is `plan`, or `stop`; any other phase in the chain, including `commit`, needs a non-empty `--note` naming that chain.
 
 ```mermaid
 flowchart TD
-    R["Resume: no mark"] --> S1["1 Plan"]
+    R["Resume: no mark"] --> S1["1 Plan with plan-swarm"]
     S1 --> G1{"check-plan gate"}
-    G1 -->|"pass"| S2["2 Review the plan"]
+    G1 -->|"pass: mark plan"| S2["2 Plan-review gate"]
     G1 -->|"fail: return to plan"| S1
     S2 --> G2{"plan review verdict"}
     G2 -->|"must-fix: back to plan, max 2 rounds"| S1
-    G2 -->|"clean"| S3["3 Resolve blockers and proceed"]
-    S3 -->|"normal path: mark proceed"| S4["4 Write failing invariants"]
-    S3 -->|"stop condition: mark stop"| STOP["Stop to user"]
-    S4 --> S5["5 Hand off to implementer"]
-    S5 --> G3{"implementer-check gate"}
-    G3 -->|"fail: rework unit"| S5
-    G3 -->|"pass"| S6["6 Review"]
-    S6 --> G4{"review verdict"}
-    G4 -->|"must-fix: resume implementer, max 2 rounds"| S5
-    G4 -->|"clean"| S7["7 Verify and stop"]
-    S7 --> G5{"verify checks"}
+    G2 -->|"clean: mark plan-review"| S3["3 Build units with build-review"]
+    S3 --> G3{"implementer-check gate"}
+    G3 -->|"fail: rework unit"| S3
+    G3 -->|"pass: mark build"| S4["4 Review"]
+    S4 --> G4{"review verdict"}
+    G4 -->|"must-fix: back to build, resume implementer, max 2 rounds"| S3
+    G4 -->|"clean: mark review"| S5["5 Verify"]
+    S5 --> G5{"verify checks"}
     G5 -->|"fail: plan defect"| S1
-    G5 -->|"fail: invariant defect"| S4
-    G5 -->|"fail: implementer defect"| S5
-    G5 -->|"pass"| S8["8 Hand off session state"]
-    S8 --> S9["9 Learn and commit once"]
-    S9 --> DONE["Done: one local commit"]
+    G5 -->|"fail: build defect"| S3
+    G5 -->|"pass: mark verify"| S6["6 Hand off and commit"]
+    S6 -->|"mark commit"| DONE["Done: one local commit"]
+    S1 -->|"stop condition: mark stop"| STOP["Stop to user"]
+    S3 -->|"stop condition: mark stop"| STOP
     STOP --> USER["User"]
 ```
 
-The policy graph shows where policy edits come from. Ledger marks and observation records reach the automatic upgrade gate. A gate that allows one cluster of observations with the same target updates one existing playbook, agent, skill, doc, or focused check; a contract change stays at the stop condition. The next run reads the updated policy, and the observation loop stops at two failed fix attempts.
+The policy graph shows where policy edits come from. Ledger marks and observation records reach the automatic upgrade gate. A gate that allows one cluster of observations with the same target updates one existing playbook, agent, skill, doc, or focused check; a contract change stays at the stop condition. The next run reads the updated policy, and the observation loop stops at two failed fix attempts. The six workflow nodes, their edges, and their fail returns are in the run graph above.
 
 ```mermaid
 flowchart LR
@@ -97,20 +95,17 @@ flowchart LR
 
 ## The rig workflow
 
-The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run. The workflow has no approval gate for reversible steps; its only stops are the stop conditions in pi/AGENTS.md under Workflow, and step 3 applies them.
+The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a grant also goes through the gate in step 1: when a check can fail and one command prints a number that improves, the loop shape in `.rig/playbooks/loop.md` applies; a check with no number picks the plan flow; no check that can fail means no unattended run. The workflow has no approval gate for reversible steps; its only stops are the stop conditions in pi/AGENTS.md under Workflow, recorded with `mark stop` at any step.
 
 | Step | What you do | What it produces |
 | --- | --- | --- |
 | Resume | At session start, when the repository has `backlog/`, run `backlog instructions overview` and read the open Backlog task, including the last session's handoff notes in its notes and final summary. Run `python3 -I "$AGENT_STATE_DIR/tools/observe.py" brief` and verify the state with `git status -sb`, `git log --oneline -5`, the referenced Backlog tasks, and the checks they name. Read open observations and run a ready automatic upgrade. When the repository has `backlog/`, `riglog.py next --task <TASK-id>` prints the task's next node from its ledger marks; `.rig/playbooks/workflow.md` Resume has the full procedure. | Current state, gates to watch, a review-due flag, and the first action. |
-| 1. Plan | Reuse or create a Backlog task. Write the plan before the first edit: files, units, checks, exit condition, defaults, and out of scope; add acceptance criteria, and route the task to the playbooks and skills workflow step 1 names. Name each unit's owned files, isolation, check, and turn budget, and end the plan with its `Fan-out:` line. Fan the information sweep to 2 to 4 read-only `Explore` agents in one message and draft each disjoint-file unit with a `Plan` agent from a shared settled-facts brief; verify each draft and write the merged plan, card, and graph. | A Backlog task with a plan and acceptance criteria, plus routed sketches and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
-| 2. Review the plan | Send the plan to `spec-reviewer` when the change is above the single-file exemption; send an architecture sketch or a user-visible code-shape choice to `taste-reviewer`, and anything the user sees or operates to `uiux-reviewer`. Fix valid findings and report what you rejected and why. | Review reports and a reviewed plan. |
-| 3. Resolve blockers and proceed | Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default, and stop only at a stop condition in AGENTS.md. | A proceeding task with recorded choices, or one answered user-question batch. |
-| 4. Write the invariants as failing tests | For shipping code, write the invariants as failing tests and watch them fail. | Failing tests that prove the approach before the change. |
-| 5. Hand off to the implementer | For a delegated change, give the implementer the reviewed plan, the file map, rejected approaches and why, the landed first edit with its verification, and the remaining steps with their checks. Spawn every ready unit and every ready feature stream (a ready Backlog task) in one message, with its owned files, isolation, and turn budget in the brief. A shared-checkout writer owns disjoint files and runs no git command; a worktree unit spawns with `Agent(isolation: "worktree")`; a runtime unit gets a rig workspace after the current-turn go-ahead naming the workspace. The main session writes a change with no parallel unit, unless the plan justifies one serial implementer in a clause. | The change and its tests per unit or stream. |
-| 6. Review | Review each landed unit or stream while others keep running. Launch every reviewer of a round in one message. A single stream takes one review round with the baseline `spec-reviewer` and `taste-reviewer` for a change above the single-file exemption, plus the roles `.rig/playbooks/review.md` step 1 adds for the diff; a batch takes one round only when its combined diff stays within the 400-line cap, with one verdict per stream or tree; otherwise split into under-cap batches, launch every batch's reviewers in the same message, and mark a batch that cannot start within the active-subagent cap `Unverified` until its own round. Count implementers and reviewers together: eight active subagents by default; start at five when the split is uncertain. Each review brief states its turn budget, asks for efficient work, and carries the shared-machine rules. Fix valid findings; send a correction check only when a must-fix lands. A must-fix resumes the unit's implementer session and the raising reviewer's session with only the delta. | Review reports and verdicts, with each finding fixed, waived, or decided. |
-| 7. Verify and stop | Read the diff, run proportionate checks, and report the real output, including any failure. Mark each `Done when` clause met or not met, record what the checks did not cover, and stop once current criteria and checks pass. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
-| 8. Hand off the session state | Write the session handoff into the task notes: the plan, acceptance criteria, verification evidence, and final summary. | Task notes the next session can resume from. |
-| 9. Learn and commit once | Run the retrospective and automatic upgrade gate; resolve or enter observations; make one local commit without asking for the task (an automatic upgrade also commits its resolution moves). Push, merge, and other gated git actions stay on the user's go-ahead. | One local commit for the task, a task record, and the entered or resolved observations named, or observations: none. |
+| 1. Plan | Reuse or create a Backlog task. Write the plan before the first edit: files, units, checks, exit condition, defaults, and out of scope; add acceptance criteria, and route the task to the playbooks and skills workflow step 1 names. Invoke `plan-swarm` by name with areas, units, context, and lenses so `scout`, `planner`, and `plan-critic` return drafts and critiques; verify each draft and write the merged plan, card, and graph yourself. | A Backlog task with a plan and acceptance criteria, plus routed sketches and checks. A granted run's plan also records the shape, judge files, budget, and stop conditions; a loop run's plan also names the metric command and the may-change list. |
+| 2. Plan-review gate | Send the plan to the baseline `spec-reviewer` for a change above the single-file exemption; add `taste-reviewer` for an architecture sketch or user-visible code-shape choice, `uiux-reviewer` for anything the user sees or operates, `security-reviewer` only when security is routed, and `performance-reviewer` only when performance is routed. Fix valid findings and report what you rejected and why. | Review reports and a reviewed plan. |
+| 3. Build | Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default. For shipping code, write failing invariants first. Compute wait-ordered waves from the graph and invoke `build-review` by name with `{task, plan, waves}` for shared-checkout units; it runs one test-first `implementer` per ready unit, its routed reviewers on a passing check, and one `review-coordinator` for two or more reports. Worktree and workspace units use named `Agent` calls: a worktree unit spawns with `Agent(isolation: "worktree")` and a runtime unit gets a rig workspace after the current-turn go-ahead naming the workspace. Count implementers and reviewers together: eight active subagents by default; start at five when the split is uncertain. A workflow failure falls back the same way with the substitution reported as a defect. | Tested units and a per-unit review corpus. |
+| 4. Review | Judge the build-review reports and run any remaining review round while other units keep running. Launch every reviewer of a round in one message; a single stream gets one round, and a batch only within the 400-line cap with one verdict per stream or tree. The coordinator consolidates findings and coverage only, with no verdict; the orchestrator computes the verdict and states the decision. Fix valid findings; a must-fix returns to step 3. A must-fix resumes the unit's implementer session and the raising reviewer's session with only the delta. | Review reports and verdicts, with each finding fixed, waived, or decided. |
+| 5. Verify | Read the diff, run proportionate checks, and report the real output, including any failure. Mark each `Done when` clause met or not met, record what the checks did not cover, and stop once current criteria and checks pass. A failed verify returns to step 1 on a plan defect or step 3 on a build defect. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
+| 6. Hand off and commit once | Write the session handoff into the task notes; append the recorded phase chain. Run the retrospective and automatic upgrade gate; resolve or enter observations; make one local commit without asking for the task (an automatic upgrade also commits its resolution moves). Push, merge, and other gated git actions stay on the user's go-ahead. | One local commit for the task, a task record, and the entered or resolved observations named, or observations: none. |
 
 ## Backing up and restoring with agent-state
 
@@ -130,9 +125,9 @@ pi's home is `~/.pi/agent`. `AGENT_PI_HOME` overrides the home the manager rende
 
 ### What sync renders
 
-`sync` renders the contract, `HARNESS.md`, agents, prompts, skills, the tracked permission policy, and launcher, and merges the tracked settings, subagents, and adapter subsets. Host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual. It removes rendered copies of sources that disappeared, prunes orphan entries from the renderer-owned agent, prompt, and skill trees, and refuses source symlinks, symlinked owned home trees, or symlinked mapped parents before writing. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No tracked source file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings and adapter merge, drift coverage, missing-source and symlink rules, and troubleshooting.
+`sync` renders the contract, `HARNESS.md`, compiled agent cards, prompts, skills, workflows, and the tracked permission policy and launcher, and merges the tracked settings, subagents, and adapter subsets. It expands `{{include: <clone-relative path>}}` in every rendered text source, so each card is self-contained and names no playbook path. Host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual. It removes rendered copies of sources that disappeared, prunes orphan entries from the renderer-owned agent, prompt, skill, and workflow trees, and refuses source symlinks, symlinked owned home trees, or symlinked mapped parents before writing. Every `{{AGENT_STATE}}` token in a rendered file becomes the clone root. No tracked source file may hard-code a home path. `docs/rendering.md` owns the render map, token rewrite, settings and adapter merge, drift coverage, missing-source and symlink rules, and troubleshooting.
 
-Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `bin/pi`, `pi-permissions.jsonc`, `mcp-adapter.json`) or a key the tracked settings, subagents, or mcp-adapter subset owns; edit `pi/` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
+Never edit a rendered file (`~/.pi/agent/AGENTS.md`, `HARNESS.md`, `agents/*`, `prompts/*`, `skills/*`, `workflows/*`, `bin/pi`, `pi-permissions.jsonc`, `mcp-adapter.json`) or a key the tracked settings, subagents, or mcp-adapter subset owns; edit `pi/` in the clone, then run `sync`; `.rig/playbooks/` and `tools/` stay in the clone and are read in place.
 
 ### Commands
 
@@ -158,7 +153,7 @@ The package is private and clone-first: install nothing from npm or the pi packa
 
 The extension lives in `extensions/pi-state/`. `pi/settings.json` lists `{{AGENT_STATE}}/extensions/pi-state/index.ts` in `extensions`, so `sync` wires the clone copy into pi's settings. The extension finds the clone through `AGENT_STATE_DIR`, then `PI_STATE_DIR`, then `PI_CODING_AGENT_DIR`, then `~/agent-state`.
 
-`sync` also renders `~/.pi/agent/bin/pi` from `pi/bin/pi`, merges `pi/subagents.json` and `pi/mcp-adapter.json`, and renders the permission policy from `pi/pi-permissions.jsonc`; host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, the policy denies the four built-ins `defaultTools` excludes, subagent descriptions use compact mode with workflows off and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints request counts from a throwaway home rendered only from tracked files; host-local MCP servers are outside that number.
+`sync` also renders `~/.pi/agent/bin/pi` from `pi/bin/pi`, `~/.pi/agent/workflows/*.js` from `pi/workflows/*.js`, merges `pi/subagents.json` and `pi/mcp-adapter.json`, and renders the permission policy from `pi/pi-permissions.jsonc`; host-local MCP server entries in `~/.pi/agent/mcp.json` stay local and manual. The launcher is a copy of the pi 1.10.0 managed launcher that defaults `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` when unset, so each request carries the `mcp` gateway and namespace proxies instead of every deferred MCP schema, and background work keeps the process tools. Tracked settings disable `builtin:codemode` and `builtin:tool-search`, the policy denies the four built-ins `defaultTools` excludes, subagent descriptions use compact mode with workflows enabled (`workflowToolExposure: "skill"`) and a concurrency cap of 8, and role definitions exclude tool packages they do not use. An explicit env value still wins. On a pi upgrade, copy the new managed launcher over `pi/bin/pi` and keep the two env defaults. `python3 -I tools/measure_surface.py` prints request counts from a throwaway home rendered only from tracked files; host-local MCP servers are outside that number.
 
 ### Early compaction
 
@@ -225,8 +220,9 @@ Anything listed there is not in the repository. Move it into `~/agent-state` and
 ```text
 pi/                  the rig source mirrored to ~/.pi/agent
   AGENTS.md          the full contract, including the pi host facts
-  agents/            agent definitions, copied to ~/.pi/agent/agents/
+  agents/            self-contained agent cards, compiled and rendered to ~/.pi/agent/agents/
   prompts/           slash commands such as /duo
+  workflows/         saved plan-swarm and build-review workflows, rendered to ~/.pi/agent/workflows/
   skills/            SKILL.md trees, copied to ~/.pi/agent/skills/
   HARNESS.md         pending harness work and settled decisions, rendered beside the contract
   settings.json      tracked settings subset, merged into ~/.pi/agent/settings.json
@@ -234,7 +230,7 @@ pi/                  the rig source mirrored to ~/.pi/agent
   mcp-adapter.json   tracked adapter subset, merged into ~/.pi/agent/mcp-adapter.json
   pi-permissions.jsonc tracked permission policy, rendered to ~/.pi/agent/pi-permissions.jsonc
   bin/pi             launcher, rendered to ~/.pi/agent/bin/pi with mode 0755
-.rig/playbooks/      the playbooks the contract reads
+.rig/playbooks/      playbook sources and shared rules compiled into cards and read by the orchestrator
 backlog/             Backlog tasks and their plans, notes, and summaries
 observations/        one file per correction or repeated workflow; local/ is untracked
 extensions/pi-state/ the /agent-state command extension: core.ts and index.ts

@@ -2,13 +2,13 @@
 
 Use this playbook when you act as a reviewer. Your agent definition says what your role judges; this playbook says how every reviewer works and reports. You inspect and report; the orchestrator decides what to change.
 
-Before reviewing, read the contract in `AGENTS.md` at the harness home and any `AGENTS.md` in the repository root. Your agent definition names the playbooks your role reads.
+Before reviewing, read any `AGENTS.md` in the repository root when present, and the brief. The rules in this card bind your review.
 
 ## The standard
 
 Weigh the author's need to make progress against the duty not to lower code health, then apply one rule: approve a change once it clearly improves code health and has no open `must-fix`, even when it is not perfect. Do not hold an improvement for polish. A `minor` finding never blocks that approval.
 
-Never approve a change that clearly worsens code health. No emergency waives this standard (`{{AGENT_STATE}}/.rig/playbooks/review.md`).
+Never approve a change that clearly worsens code health. No emergency waives this standard.
 
 ## Work within the brief
 
@@ -37,11 +37,11 @@ Eight rules hold for every reviewer.
 
 - **A1 Report at most five `minor` findings per review, and never one the formatter, linter, type checker, or CI already enforces.** Name the consequence of a finding: the input, the path, the contract it breaks.
 - **A2 Take behavior evidence from the brief's `Existing evidence` first, then from one command you run: read-only, under two minutes, with any probe written under `/tmp` and deleted.** File a claim neither source settles as `plausible risk`.
-- **A3 Report a missing reviewer as the finding.** A change above the single-file exemption owes `spec-reviewer` and `taste-reviewer`, and their absence goes at the top of the report as `Unverified`. `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 names the roles a documented rule and a behavior change add, and the sensitive-path read in `pi/HARNESS.md`.
-- **A4 Re-check a `must-fix` with one read-only command before reporting it, say under `Checked` what you ran, and drop or downgrade a finding that does not survive.** Three re-checks per review, inside A2's two-minute cap. The cross-model refutation is the orchestrator's, in `{{AGENT_STATE}}/.rig/playbooks/review.md` step 5.
+- **A3 Report a missing reviewer as the finding.** A diff review above the single-file exemption always owes `spec-reviewer` and `taste-reviewer` in parallel. A plan review always owes `spec-reviewer` and adds `taste-reviewer` only for an architecture sketch or user-visible code-shape choice. Their absence goes at the top of the report as `Unverified`. A documented rule adds `docs-reviewer`; a shipping behavior change adds `test-reviewer`; a change that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix adds `security-reviewer`; `performance-reviewer` is owed when the plan routes the performance rules; a user-visible surface adds `uiux-reviewer`; and a sensitive path takes the owner's read.
+- **A4 Re-check a `must-fix` with one read-only command before reporting it, say under `Checked` what you ran, and drop or downgrade a finding that does not survive.** Three re-checks per review, inside A2's two-minute cap. The cross-model refutation is the orchestrator's.
 - **A5 Name the commit or tree state your approval covers.** An approval covers one tree: a later commit, a mid-review fix, or a hand-resolved merge voids it, and those files need a fresh read.
 - **A6 Send findings to the author; do not apply the fix yourself.** A correction check resumes your session with the new revision and only the delta; name the revision your verdict covers under A5.
-- **A7 Record turns, minutes, and each finding's severity in the report.** `{{AGENT_STATE}}/.rig/playbooks/review.md` step 6 adds each outcome to the task notes: fixed, waived, or wrong.
+- **A7 Record turns, minutes, and each finding's severity in the report.** The orchestrator records each outcome in the task notes: fixed, waived, or wrong.
 - **A8 Name a reviewer failure that has now appeared twice, with both review ids, in the report.** A false must-fix, a missed weakened test, and a finding filed against the wrong role are the three to watch.
 
 ## Approve
@@ -49,11 +49,11 @@ Eight rules hold for every reviewer.
 - Judge the change as a unit: better, worse, or unchanged.
 - Take a clean review as a valid outcome.
 - Take a technical fact over an opinion.
-- Accept the author's choice when two designs are equally valid and the author shows it with data or design principles; otherwise the reviewer applies the design principles in `{{AGENT_STATE}}/.rig/playbooks/design.md`.
+- Accept the author's choice when two designs are equally valid and the author shows it with data or design principles; otherwise prefer the simpler design whose edge cases hold and state the cost of the alternative.
 - Treat the formatter, linter, type checker, and CI as the style authority for their rules; `npm run check` is the command in this repository.
-- Keep the `AGENTS.md` rules no tool enforces with the reviewer's eye.
+- Keep the core rules no tool enforces with the reviewer's eye.
 - File polish nobody must act on as `minor`, capped by A1.
-- Do not keep a change with an open `must-fix`; report the blocking finding and stop at the stop condition in AGENTS.md.
+- Do not keep a change with an open `must-fix`; report the blocking finding.
 
 ## Writing findings
 
@@ -61,7 +61,7 @@ Comment on the change, never on the author. Explain why the finding matters. Off
 
 ## When the author pushes back
 
-Consider that the author may be right. If their argument holds, drop the finding and say so. If it does not, explain the technical reason again and keep the finding while the contract or the evidence still supports it. `{{AGENT_STATE}}/.rig/playbooks/review.md` step 4 defines what settles a finding.
+Consider that the author may be right. If their argument holds, drop the finding and say so. If it does not, explain the technical reason again and keep the finding while the contract or the evidence still supports it. A finding is settled by a change in the code or by a reason someone can check; a promise to clean up later is not a settlement.
 
 ## Conclude
 
@@ -74,13 +74,13 @@ File each finding under one of three headings:
 - `must-fix`: the change breaks behavior that works today, or leaves unmet a requirement within the brief's scope from the task, the specification, or the project's definition of done. Label it a plausible risk when the breakage is credible but not shown.
 - `must-fix`: an outside-the-exemption change that no task settles. Read all three: the branch name, every commit subject, and `backlog task list --plain`. A task that any one of them names settles the change, and the report names which one did. State the absent spec under `Unverified` (E3).
 - `minor`: every other improvement. Style, readability, naming, structure, and wording are minor when no tool enforces them.
-- `user decision`: a product, scope, or support choice that the task and specification leave open, such as keeping unrequested behavior or supporting another platform or version. State the options, what each one adds or costs, and your recommended default; the orchestrator applies a safe default and stops only at a stop condition in AGENTS.md.
+- `user decision`: a product, scope, or support choice that the task and specification leave open, such as keeping unrequested behavior or supporting another platform or version. State the options, what each one adds or costs, and your recommended default; the orchestrator applies a safe default and stops only at a stop condition.
 
 The headings are this repository's labels. A note that only informs goes in `Good` or under `Coverage`; it is not a finding.
 
 A defect that predates the change is filed as pre-existing, and its fix names the check that makes the class impossible: a lint rule, a type, a dependency rule, or a test.
 
-Minor findings and user decisions alone leave the verdict clean; the orchestrator applies a safe default and records it, or stops only at a stop condition in AGENTS.md.
+Minor findings and user decisions alone leave the verdict clean; the orchestrator applies a safe default and records it, or stops only at a stop condition.
 
 ## Report format
 

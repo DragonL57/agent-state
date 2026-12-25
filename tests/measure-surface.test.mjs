@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
@@ -23,12 +23,13 @@ test("the measure home holds only rendered files and existing runtime links", ()
 		"print(json.dumps({'entries': entries, 'written': written}))",
 	].join("\n");
 	try {
-		for (const dir of ["install", "npm", "git", "agents", "prompts", "skills", "bin", "sessions"]) {
+		for (const dir of ["install", "npm", "git", "agents", "prompts", "skills", "workflows", "bin", "sessions"]) {
 			mkdirSync(join(fakePi, dir));
 		}
 		writeFileSync(join(fakePi, "agents", "host-only.md"), "host agent\n");
 		writeFileSync(join(fakePi, "prompts", "host-only.md"), "host prompt\n");
 		writeFileSync(join(fakePi, "skills", "host-only.md"), "host skill\n");
+		writeFileSync(join(fakePi, "workflows", "host-only.js"), "export const meta = { name: 'host', description: 'host' }\n");
 		writeFileSync(join(fakePi, "bin", "host-only"), "host bin\n");
 		writeFileSync(join(fakePi, "mcp.json"), '{"servers":{"fake":{}}}\n');
 		writeFileSync(join(fakePi, "mcp-adapter.json"), '{"mcpServers":{"fake":{}}}\n');
@@ -53,7 +54,7 @@ test("the measure home holds only rendered files and existing runtime links", ()
 		for (const hostOnly of ["auth.json", "mcp.json", "sessions"]) {
 			assert.ok(!entries.includes(hostOnly), `${hostOnly} was copied from the host home`);
 		}
-		for (const dir of ["agents", "prompts", "skills", "bin"]) {
+		for (const dir of ["agents", "prompts", "skills", "workflows", "bin"]) {
 			assert.ok(!lstatSync(join(home, dir)).isSymbolicLink(), `${dir} is rendered, not linked to the host`);
 		}
 		assert.equal(readlinkSync(join(home, "git")), join(fakePi, "git"));
@@ -65,6 +66,12 @@ test("the measure home holds only rendered files and existing runtime links", ()
 		const subagents = JSON.parse(readFileSync(join(home, "subagents.json"), "utf8"));
 		assert.equal(subagents.hostOnly, undefined);
 		assert.equal(subagents.defaultMaxTurns, 40);
+		assert.equal(subagents.workflowsEnabled, true);
+		assert.equal(subagents.workflowToolExposure, "skill");
+		for (const name of ["plan-swarm.js", "build-review.js"]) {
+			assert.ok(existsSync(join(home, "workflows", name)), `${name} was not rendered into the throwaway home`);
+		}
+		assert.ok(!existsSync(join(home, "workflows", "host-only.js")), "a host workflow was copied");
 		const adapter = JSON.parse(readFileSync(join(home, "mcp-adapter.json"), "utf8"));
 		assert.deepEqual(adapter, JSON.parse(read("pi/mcp-adapter.json")));
 		assert.equal(adapter.mcpServers.fake, undefined, "host adapter servers are not copied");

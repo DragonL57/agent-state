@@ -2,7 +2,7 @@
 
 Use a rig workspace for a unit that runs a server, database, containers, or service-backed tests. A workspace is one branch, one worktree, and one runtime namespace per task. The orchestrator creates and destroys workspaces; the implementer works inside one.
 
-`{{AGENT_STATE}}/.rig/playbooks/workflow.md` routes this playbook at plan step 1 and handoff step 5. `{{AGENT_STATE}}/.rig/playbooks/parallel.md` sets how a runtime unit is briefed.
+`{{AGENT_STATE}}/.rig/playbooks/workflow.md` routes this playbook at plan step 1, build step 3, and commit step 6. `{{AGENT_STATE}}/.rig/playbooks/parallel.md` sets how a runtime unit is briefed.
 
 ## Commands
 
@@ -108,7 +108,7 @@ Isolation boundary: the rig enforces ownership and allocation (one worktree, bra
 1. **Name the workspace in the plan.** In workflow step 1, give each runtime unit a slug and a branch carrying the task code. When a unit needs services and the project has no executable `.rig-env.sh` in its base commit, report the missing adapter and stop; do not improvise host services.
 2. **Get the worktree go-ahead.** `create` runs `git worktree add` and `destroy` runs `git worktree remove`; `pi/AGENTS.md` Git hygiene keeps both on the user's explicit go-ahead in the current turn. Name every workspace the batch needs in one go-ahead request in the current turn; destroy keeps its own go-ahead. Get that go-ahead before creating or destroying a workspace.
 3. **Create the workspace.** Run `create <slug> --branch <branch> --base <ref>` from the main checkout or any directory that resolves to the project. Run `status <slug>` and require exit 0 before spawning the implementer. On setup failure, use the recovery in Failure branches.
-4. **Commit the failing tests on the workspace branch.** After create and before spawning the implementer for a runtime unit, commit workflow step 4's failing tests on the workspace branch in the workspace path. No user approval is needed for that local commit.
+4. **Commit the failing tests on the workspace branch.** After create and before spawning the implementer for a runtime unit, commit workflow step 3's failing tests on the workspace branch in the workspace path. No user approval is needed for that local commit.
 5. **Brief the implementer.** Put the workspace path, branch, URL, and check command from `create` output in the brief. The implementer edits and runs commands only inside the workspace path.
 6. **Check and review the unit.** Run `status <slug>` and confirm exit 0. Run the workspace check inside the workspace and review the branch with `git diff <base>..<branch> -- <files>`, following `{{AGENT_STATE}}/.rig/playbooks/review.md`. A failing check follows `{{AGENT_STATE}}/.rig/playbooks/debugging.md`.
 7. **Destroy or gc after merge or abandonment.** Get destroy's own go-ahead, then run `destroy <slug>`. Destroy checks first, runs adapter `teardown` when `adapter` is true, the adapter is usable, and `teardown_done` is false, sets `teardown_done` under the registry lock, removes the worktree (`--force` when given, prune when missing), deletes the branch only with `--delete-branch` under the branch deletion rule in Failure branches, removes the state dir after the containment guard, and removes the entry. The branch is kept by default. For a merged, clean entry in the current project in state `ready` or `worktree`, `gc` destroys it with `--delete-branch`; `gc` leaves `creating`, `failed`, missing-worktree, dirty, and unmerged entries and exits 1 if any destroy attempt fails.

@@ -1213,6 +1213,7 @@ test("sync renders subagents.json and bin/pi with drift and mode checks", () => 
 			['{"maxConcurrentForeground":-1}\n', /maxConcurrentForeground/],
 			['{"toolDescriptionMode":1}\n', /toolDescriptionMode/],
 			['{"workflowsEnabled":"no"}\n', /workflowsEnabled/],
+			['{"workflowToolExposure":"lazy"}\n', /workflowToolExposure/],
 		]) {
 			writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
 			writeFileSync(join(root, "pi", "subagents.json"), bad);
@@ -1226,6 +1227,7 @@ test("sync renders subagents.json and bin/pi with drift and mode checks", () => 
 		for (const [bad, pattern] of [
 			["{not json\n", /not valid JSON/],
 			['{"maxConcurrent":0}\n', /maxConcurrent/],
+			['{"workflowToolExposure":"full"}\n', /workflowToolExposure/],
 		]) {
 			writeFileSync(join(pi, "AGENTS.md"), "# kept\n");
 			writeFileSync(join(pi, "subagents.json"), bad);
@@ -1235,6 +1237,52 @@ test("sync renders subagents.json and bin/pi with drift and mode checks", () => 
 			assert.equal(readFileSync(join(pi, "AGENTS.md"), "utf8"), "# kept\n", `no write on home ${bad}`);
 			assert.equal(readFileSync(join(pi, "subagents.json"), "utf8"), bad, "bad home file untouched");
 		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("sync and check accept every positive workflowToolExposure value", () => {
+	for (const exposure of ["inline", "skill", "deferred"]) {
+		const root = fixture();
+		const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+		const run = managerWithHome(pi);
+		try {
+			writeFileSync(
+				join(root, "pi", "subagents.json"),
+				JSON.stringify({ workflowsEnabled: true, workflowToolExposure: exposure }) + "\n",
+			);
+			let result = run(root, "sync");
+			assert.equal(result.code, 0, `${exposure}: ${result.err}`);
+			const merged = JSON.parse(readFileSync(join(pi, "subagents.json"), "utf8"));
+			assert.equal(merged.workflowToolExposure, exposure);
+			result = run(root, "check");
+			assert.equal(result.code, 0, `${exposure}: ${result.out}${result.err}`);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+			rmSync(pi, { recursive: true, force: true });
+		}
+	}
+});
+
+test("a .js skill asset has AGENT_STATE rewritten as text", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		const source = join(root, "pi", "skills", "example", "helper.js");
+		writeFileSync(source, "// root={{AGENT_STATE}}\n");
+		chmodSync(source, 0o755);
+		let result = run(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		const rendered = join(pi, "skills", "example", "helper.js");
+		const text = readFileSync(rendered, "utf8");
+		assert.ok(text.includes(`// root=${root}`), "the .js skill asset was not rewritten");
+		assert.ok(!text.includes("{{AGENT_STATE}}"), "the .js skill asset kept the token");
+		assert.equal(statSync(rendered).mode & 0o777, 0o755, "the .js skill asset mode is preserved");
+		result = run(root, "check");
+		assert.equal(result.code, 0, result.out + result.err);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 		rmSync(pi, { recursive: true, force: true });
@@ -1677,6 +1725,61 @@ test("owned-tree roots are drift when empty and orphaned, and an empty source tr
 		assert.equal(run(root, "sync").code, 0);
 		assert.ok(statSync(agentsDir).isDirectory());
 		assert.equal(run(root, "check").code, 0);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(pi, { recursive: true, force: true });
+	}
+});
+
+test("drift and sync cover pi/workflows as a flat .js text tree with modes and orphans", () => {
+	const root = fixture();
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	const run = managerWithHome(pi);
+	try {
+		mkdirSync(join(root, "pi", "workflows"), { recursive: true });
+		writeFileSync(
+			join(root, "pi", "workflows", "demo.js"),
+			"export const meta = { name: 'demo', description: 'demo' }\n// {{AGENT_STATE}}\n",
+		);
+		chmodSync(join(root, "pi", "workflows", "demo.js"), 0o755);
+		writeFileSync(join(root, "pi", "workflows", "notes.md"), "ignored\n");
+		assert.equal(run(root, "sync").code, 0);
+		const rendered = join(pi, "workflows", "demo.js");
+		assert.ok(existsSync(rendered), "pi/workflows was not rendered");
+		assert.equal(
+			readFileSync(rendered, "utf8"),
+			`export const meta = { name: 'demo', description: 'demo' }\n// ${root}\n`,
+		);
+		assert.equal(statSync(rendered).mode & 0o777, 0o755, "the workflow source mode is preserved");
+		assert.ok(!existsSync(join(pi, "workflows", "notes.md")), "non-.js workflow sources are ignored");
+		assert.equal(run(root, "check").code, 0);
+
+		writeFileSync(rendered, "// edited\n");
+		let check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(rendered) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+
+		chmodSync(rendered, 0o644);
+		check = run(root, "check");
+		assert.equal(check.code, 1, "a changed workflow mode is drift");
+		assert.equal(run(root, "sync").code, 0);
+		assert.equal(statSync(rendered).mode & 0o777, 0o755);
+
+		const orphan = join(pi, "workflows", "orphan.js");
+		writeFileSync(orphan, "orphan\n");
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(orphan) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(orphan));
+
+		rmSync(join(root, "pi", "workflows"), { recursive: true, force: true });
+		check = run(root, "check");
+		assert.equal(check.code, 1);
+		assert.match(check.out, new RegExp("the pi copy at " + literal(rendered) + " is stale"));
+		assert.equal(run(root, "sync").code, 0);
+		assert.ok(!existsSync(join(pi, "workflows")));
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 		rmSync(pi, { recursive: true, force: true });

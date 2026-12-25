@@ -26,45 +26,48 @@ test("the workflow marks the Backlog task in progress, finalizes it, and closes 
 		step1.includes("Where the repository has `backlog/`,"),
 		"workflow step 1 does not scope the Backlog commands to repositories with backlog/",
 	);
-	const step8 = step(workflow, "8. **Hand off the session state**", "9. **Learn and commit once.**");
+	const step6 = step(workflow, "6. **Hand off and commit once.**", null);
+	const finalization =
+		'Where the repository has `backlog/`, check each met criterion with `backlog task edit <id> --check-ac <n>`, append the verification evidence with `--append-notes`, and write the final summary with `--final-summary`.';
+	assert.ok(
+		step6.includes(finalization),
+		"workflow step 6 does not scope the full finalization sentence to repositories with backlog/",
+	);
 	for (const phrase of [
 		"check each met criterion with `backlog task edit <id> --check-ac <n>`",
 		"append the verification evidence with `--append-notes`",
 		"write the final summary with `--final-summary`",
 	]) {
-		assert.ok(step8.includes(phrase), `workflow step 8 is missing: ${phrase}`);
+		assert.ok(step6.includes(phrase), `workflow step 6 is missing: ${phrase}`);
 	}
-	assert.ok(
-		step8.includes("Where the repository has `backlog/`,"),
-		"workflow step 8 does not scope the Backlog commands to repositories with backlog/",
-	);
-	const step9 = step(workflow, "9. **Learn and commit once.**", null);
-	assert.ok(
-		step9.includes("Where the repository has `backlog/`,"),
-		"workflow step 9 does not scope the Backlog commands to repositories with backlog/",
-	);
 	const done = 'Where the repository has `backlog/`, mark the task done with `backlog task edit <id> -s "Done"`.';
 	const commit = "made with `git commit` or `agent-state snapshot`";
-	assert.ok(step9.includes(done), "workflow step 9 does not mark the Backlog task done");
+	assert.ok(step6.includes(done), "workflow step 6 does not mark the Backlog task done");
 	assert.ok(
-		step9.indexOf(done) < step9.indexOf(commit),
-		"workflow step 9 marks the task done after the commit instruction",
+		step6.indexOf(done) < step6.indexOf(commit),
+		"workflow step 6 marks the task done after the commit instruction",
 	);
 });
 
-test("workflow step 3 records the stop obstacle, options, and next action before mark stop", () => {
+test("workflow run graph records the stop obstacle, options, and next action before mark stop", () => {
 	const workflow = read(".rig/playbooks/workflow.md");
-	const step3 = step(workflow, "3. **Resolve blockers and proceed.**", "4. **Write the invariants as failing tests**");
+	const graphStart = workflow.indexOf("## The run graph");
+	const graphEnd = workflow.indexOf("## Roles", graphStart);
+	assert.ok(graphStart !== -1 && graphEnd > graphStart, "workflow run graph is missing");
+	const graph = flat(workflow.slice(graphStart, graphEnd));
 	const note =
-		'Where the repository has `backlog/`, record the obstacle, options, and next action in the task notes with `backlog task edit <id> --append-notes "Stopped: <obstacle>; options: <choices>; next: <action>"` before `mark stop`.';
-	assert.ok(step3.includes(note), "workflow step 3 does not record the stop state in the task notes");
+		'Where the repository has `backlog/`, at a stop condition in `AGENTS.md`, record the obstacle, options, and next action in the task notes with `backlog task edit <id> --append-notes "Stopped: <obstacle>; options: <choices>; next: <action>"` before `mark stop --task <TASK-id>`.';
+	assert.ok(graph.includes(note), "workflow run graph does not record the stop state in the task notes");
+	const command = 'python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark <phase> --task <TASK-id>';
+	const commandIndex = graph.indexOf(command);
+	assert.ok(commandIndex !== -1, "workflow run graph does not state the general ledger mark command");
 	assert.ok(
-		step3.includes("mark stop --task <TASK-id>`"),
-		"workflow step 3 no longer contains the mark stop command",
+		graph.includes("`commit` for step 6, and `stop` at a stop condition."),
+		"workflow run graph does not attach the stop phase to the general ledger mark command",
 	);
 	assert.ok(
-		step3.indexOf(note) < step3.indexOf("mark stop --task"),
-		"workflow step 3 records the stop note after the mark stop command",
+		graph.indexOf(note) < commandIndex,
+		"workflow run graph records the stop note after the general ledger mark command",
 	);
 });
 

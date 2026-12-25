@@ -1,6 +1,6 @@
 # Design
 
-Use this playbook to design new modules, public interfaces, or types that cross a module boundary, and to check any code against the rules in `AGENTS.md`.
+Use this playbook to design new modules, public interfaces, or types that cross a module boundary, and to check any code against the core rules in this card.
 
 ## Sketch new structure before code
 

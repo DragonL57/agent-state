@@ -77,14 +77,14 @@ test("the performance playbook carries the trigger, sketch, steps, defaults, and
 		"- **Quadratic or repeated scan on growing input**: a nested loop over the same rows, a linear search (`find`, `indexOf`, `includes`) inside a loop or per request, or the same sort or filter repeated. Check: name the growth rate and the input size that triggers it, measure the growth, and use a set, map, index, or one pass where the measured share warrants it.",
 		"- **N+1 query or round trip**: a query, HTTP call, or file read inside a loop or serializer that a join, eager load, batch, or page replaces. Check: count the queries or round trips for one request and show the count after the change.",
 		"- **Missing access path**: a `WHERE`, `ORDER BY`, `JOIN`, or unique lookup on an unindexed column, or a query with no matching index. Check: run the query plan (`EXPLAIN`) or query log and quote the index used.",
-		"- **Cache without a contract**: a cache with no owner, invalidation, TTL, size limit, or miss path; a cache keyed by mutable per-request state; a cache that can serve stale data. Check: name the key, owner, invalidation, size limit, and miss path, and add a stale or negative-path test. `{{AGENT_STATE}}/.rig/playbooks/architecture.md` owns the premature-cache decision.",
+		"- **Cache without a contract**: a cache with no owner, invalidation, TTL, size limit, or miss path; a cache keyed by mutable per-request state; a cache that can serve stale data. Check: name the key, owner, invalidation, size limit, and miss path, and add a stale or negative-path test. A cache, queue, worker pool, or second service needs a measured limit first.",
 		"- **Serial independent I/O**: independent reads, calls, or writes awaited one after another, or a fan-out that waits on the slowest call. Check: time the stage before and after, show the overlap, and bound the pool with timeouts.",
 		"- **Unbounded work or queues**: an unbounded queue, batch, page, retry, or payload; a request with no timeout; a retry with no cap, backoff, or jitter; reading a whole file or response into memory. Check: name the bound, the timeout, and what happens at saturation (shed, reject, or back-pressure).",
 		"- **Blocked loop or lock held across I/O**: synchronous I/O or CPU-heavy work in a request handler, or a transaction or mutex held during a network call. Check: quote the hold time and the requests or workers blocked behind it.",
 		"- **Churn in the hot loop**: string concatenation, repeated parsing or serialization per item, a copy per record, or a per-row object for a bulk pass. Check: allocation profile, sample, or loop timing showing the removed work.",
 		"- **Startup and payload cost**: eager imports, unused modules or data loaded at boot, unminified or unbundled client assets, or per-request work that can run at build time. Check: cold-start time or bundle size before and after, with the lazy or build-time path named.",
 		"- **Unmeasured claim or gamed benchmark**: a speedup claim with no baseline, no percentile, no memory reading, a changed workload or output, a warmup only for the candidate, or a lowered threshold. Check: quote the baseline and verify evidence; report a missing one as unverified.",
-		"- **Premature distribution or tuning**: a cache, queue, worker pool, or second service built for an unmeasured limit, or micro-optimization of code that owns no measured share. Check: quote the profile share or measured limit that justifies the change; `{{AGENT_STATE}}/.rig/playbooks/architecture.md` owns the premature-distribution rule.",
+		"- **Premature distribution or tuning**: a cache, queue, worker pool, or second service built for an unmeasured limit, or micro-optimization of code that owns no measured share. Check: quote the profile share or measured limit that justifies the change; a cache, queue, worker pool, or second service needs a measured limit first.",
 		"- **Main-thread long task or row dump**: a synchronous task that blocks input, a read-then-write layout loop, work on the UI thread that a worker or yield point could split or move, or every row of a long list or table mounted at once. Check: browser trace or device profiler showing long tasks, dropped frames, or interaction latency before and after, and the worker, yield, batched layout, or visible-window path that replaced it.",
 		"- **Client request waterfall or render-blocking load**: first content waiting on a script chain and then sequential data requests, a render-blocking script, style, or font, the same resource fetched by several components on one view, or an immutable asset served without a long cache header. Check: browser network trace with request start and finish times, the response cache header before and after, and the removed hop, parallelized fetch, preloaded critical asset, or deduplicated request.",
 		"- **Unsized media or async content**: an image, video, embed, ad, web font, or async panel without reserved dimensions or fallback metrics. Check: layout shift measurement on the target viewport and network profile before and after, with the reserved dimensions or font fallback metrics named.",
@@ -120,53 +120,49 @@ test("the workflow routes performance work and requires its check", () => {
 		),
 		"workflow step 1 does not route the performance trigger list to performance.md",
 	);
-	const step7Start = workflow.indexOf("7. **Verify and stop.**");
-	const step7End = workflow.indexOf("8. **Hand off the session state**");
-	assert.ok(step7Start !== -1 && step7End > step7Start, "workflow step 7 is missing");
-	const step7 = flat(workflow.slice(step7Start, step7End));
+	const step5Start = workflow.indexOf("5. **Verify and stop.**");
+	const step5End = workflow.indexOf("6. **Hand off and commit once.**");
+	assert.ok(step5Start !== -1 && step5End > step5Start, "workflow step 5 is missing");
+	const step5 = flat(workflow.slice(step5Start, step5End));
 	assert.ok(
-		step7.includes(
+		step5.includes(
 			"When the plan routes `{{AGENT_STATE}}/.rig/playbooks/performance.md`, run its performance check and report the before and after numbers with the interval or spread and the memory reading; report a claim with no such measurement as unverified.",
 		),
-		"workflow step 7 does not require the plan's performance check",
+		"workflow step 5 does not require the plan's performance check",
 	);
 });
 
 test("review, the reviewers, the implementer, and README carry the performance route", () => {
 	const review = flat(read(".rig/playbooks/review.md"));
 	assert.ok(
-		review.includes("`spec-reviewer` owns product S6, security S7, and performance S8."),
-		"review.md does not give spec-reviewer performance S8",
+		review.includes("`spec-reviewer` owns S1-S6 (product S6 only when the plan routes the product rules), `security-reviewer` owns S7, `performance-reviewer` owns S8"),
+		"review.md does not give performance-reviewer performance S8",
 	);
 
 	const specReviewer = read("pi/agents/spec-reviewer.md");
-	const specRead = lineStarting(specReviewer, "Read ");
+	assert.ok(specReviewer.includes("{{include: .rig/playbooks/product.md}}"), "spec-reviewer does not compile its product checklist");
+	assert.ok(!specReviewer.includes("{{include: .rig/playbooks/performance.md}}"), "spec-reviewer still compiles the performance checklist");
+	assert.ok(!/- \*\*S8\*\*/.test(specReviewer), "spec-reviewer still owns S8");
 	assert.ok(
-		specRead.includes("`{{AGENT_STATE}}/.rig/playbooks/performance.md`"),
-		"spec-reviewer read line does not name performance.md",
+		flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the six checks in scope."),
+		"the spec-reviewer check count is not six",
 	);
-	assert.ok(
-		flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the eight checks in scope."),
-		"the spec-reviewer check count is not eight",
-	);
-	const s8 = lineStarting(specReviewer, "- **S8**");
-	assert.ok(s8, "S8 is missing");
+	const performanceReviewer = read("pi/agents/performance-reviewer.md");
+	assert.ok(performanceReviewer.includes("{{include: .rig/playbooks/performance.md}}"), "performance-reviewer does not compile performance.md");
+	const s8 = lineStarting(performanceReviewer, "- **S8**");
+	assert.ok(s8, "S8 is missing from performance-reviewer");
 	for (const phrase of [
-		"When workflow step 1 routes `performance.md`",
-		"check the plan sketch and the diff against `performance.md`",
+		"When the workflow routes the performance rules",
+		"check the plan sketch and the diff against the performance rules below",
 		"report each sketch line the plan leaves out and each red flag the diff breaks, quoted",
 		"Report a missing baseline or evidence line as the finding",
-		"Follow `performance.md`'s severity model.",
+		"Follow the performance severity model below.",
 	]) {
 		assert.ok(s8.includes(phrase), `S8 does not name: ${phrase}`);
 	}
 
 	const testReviewer = read("pi/agents/test-reviewer.md");
-	const testRead = lineStarting(testReviewer, "Read ");
-	assert.ok(
-		testRead.includes("`{{AGENT_STATE}}/.rig/playbooks/performance.md`"),
-		"test-reviewer read line does not name performance.md",
-	);
+	assert.ok(testReviewer.includes("{{include: .rig/playbooks/performance.md}}"), "test-reviewer does not compile performance.md");
 	for (const sentence of [
 		"Shipping code is judged by the eight checks below.",
 		"Then judge the evidence on eight checks.",
@@ -176,7 +172,7 @@ test("review, the reviewers, the implementer, and README carry the performance r
 	const v8 = lineStarting(testReviewer, "- **V8**");
 	assert.ok(v8, "V8 is missing");
 	for (const phrase of [
-		"When workflow step 1 routes `performance.md`",
+		"When the workflow routes the performance rules",
 		"report missing or dishonest benchmark evidence",
 		"no baseline command or number",
 		"a toy or changed workload",
@@ -187,21 +183,21 @@ test("review, the reviewers, the implementer, and README carry the performance r
 		"changed output or writes",
 		"an unmeasured memory change",
 		"Report the gap even when the change makes no speed claim",
-		"Follow `performance.md`'s evidence rules.",
+		"Follow the performance evidence rules below.",
 	]) {
 		assert.ok(v8.includes(phrase), `V8 does not name: ${phrase}`);
 	}
 
-	for (let index = 1; index <= 8; index += 1) {
+	for (let index = 1; index <= 6; index += 1) {
 		assert.ok(specReviewer.includes(`- **S${index}**`), `spec-reviewer check S${index} is missing`);
+	}
+	for (let index = 1; index <= 8; index += 1) {
 		assert.ok(testReviewer.includes(`- **V${index}**`), `test-reviewer check V${index} is missing`);
 	}
 
-	const implementer = lineStarting(read("pi/agents/implementer.md"), "1. Read ");
-	assert.ok(
-		implementer.includes("`{{AGENT_STATE}}/.rig/playbooks/performance.md`"),
-		"the implementer read list does not name performance.md",
-	);
+	const implementer = read("pi/agents/implementer.md");
+	assert.ok(implementer.includes("the reviewed plan, the routed sketches, and your owned files"), "the implementer brief does not carry routed sketches");
+	assert.ok(!/Read\s+`?\{\{AGENT_STATE\}\}\/\.rig\/playbooks/.test(implementer), "the implementer still reads a playbook at run time");
 	const readmePlaybooks = lineStarting(read("README.md"), "| Playbooks |");
 	assert.ok(
 		readmePlaybooks && readmePlaybooks.includes("performance"),

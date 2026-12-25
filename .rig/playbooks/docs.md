@@ -1,6 +1,6 @@
 # Documents
 
-Use this playbook when documented behavior changes, when a choice is worth recording, or when evidence disproves a plausible hypothesis. Write each document following `{{AGENT_STATE}}/.rig/playbooks/writing.md`.
+Use this playbook when documented behavior changes, when a choice is worth recording, or when evidence disproves a plausible hypothesis. Write each document following the writing rules in this card.
 
 ## Where each kind of knowledge lives
 
@@ -16,7 +16,7 @@ Keep only the named value of a threshold or domain rule in the code.
 
 ## When behavior changes
 
-Update the specification, and add a decision for a meaningful choice. Record why a choice was made in the decision; record current behavior in the specification. README and `AGENTS.md` may orient and link without duplicating authoritative product truth.
+Update the specification, and add a decision for a meaningful choice. Record why a choice was made in the decision; record current behavior in the specification. README and a project's own `AGENTS.md` may orient and link without duplicating authoritative product truth.
 
 Create a decision with `backlog decision create "<title>" -s accepted --plain`, then fill its Context, Decision, and Consequences sections by editing the created file. This is the one exception to the Backlog rule against editing its files by hand, because the CLI offers no way to write those sections.
 

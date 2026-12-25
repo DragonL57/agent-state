@@ -33,13 +33,17 @@ const between = (text, startMarker, endMarker) => {
 };
 
 test("the verification rules require missing project checks and tooling to be enabled", () => {
-	const contractScope = flat(section(read("pi/AGENTS.md"), "# Scope and code quality"));
+	assert.ok(
+		read("pi/AGENTS.md").includes("{{include: .rig/playbooks/core-rules.md}}"),
+		"pi/AGENTS.md does not include the core rules",
+	);
+	const contractScope = flat(section(read(".rig/playbooks/core-rules.md"), "## Scope and code quality"));
 	for (const bullet of [
 		`Do not depart from the repo's naming, file layout, error style, or imports; keep one way to do a task.`,
-		`Do not let repository convention waive a rule in this contract or a routed playbook; it decides style alone.`,
+		`Do not let repository convention waive a rule in this contract or a routed rule; it decides style alone.`,
 		`When a build, check, compiler, linter, typechecker, or test runner the repository documents or the change needs is missing or disabled, flag it and enable it before verification; do not skip the check.`,
 	]) {
-		assert.ok(contractScope.includes(bullet), `# Scope and code quality is missing: ${bullet}`);
+		assert.ok(contractScope.includes(bullet), `## Scope and code quality is missing: ${bullet}`);
 	}
 
 	const testingText = read(".rig/playbooks/testing.md");
@@ -54,20 +58,20 @@ test("the verification rules require missing project checks and tooling to be en
 	}
 
 	const workflow = read(".rig/playbooks/workflow.md");
-	const step7Start = workflow.indexOf("7. **Verify and stop.**");
-	const step7End = workflow.indexOf("8. **Hand off the session state**");
-	assert.ok(step7Start !== -1 && step7End > step7Start, "workflow step 7 is missing");
-	const step7 = flat(workflow.slice(step7Start, step7End));
+	const step5Start = workflow.indexOf("5. **Verify and stop.**");
+	const step5End = workflow.indexOf("6. **Hand off and commit once.**");
+	assert.ok(step5Start !== -1 && step5End > step5Start, "workflow step 5 is missing");
+	const step5 = flat(workflow.slice(step5Start, step5End));
 	for (const sentence of [
 		`Run the build, lint, typecheck, and test checks the repository documents or the change needs.`,
 		`When one is missing or disabled, follow \`{{AGENT_STATE}}/.rig/playbooks/testing.md\`.`,
 		`Report the real output, a failure included.`,
 	]) {
-		assert.ok(step7.includes(sentence), `workflow step 7 is missing: ${sentence}`);
+		assert.ok(step5.includes(sentence), `workflow step 5 is missing: ${sentence}`);
 	}
 	assert.ok(
-		!step7.includes("Run the build, lint, typecheck, and test command the repo defines, and report the real output, a failure included."),
-		"workflow step 7 still has the old check sentence",
+		!step5.includes("Run the build, lint, typecheck, and test command the repo defines, and report the real output, a failure included."),
+		"workflow step 5 still has the old check sentence",
 	);
 
 	const reviewer = flat(read("pi/agents/test-reviewer.md"));
@@ -82,10 +86,14 @@ test("the verification rules require missing project checks and tooling to be en
 		"Then judge the evidence on eight checks.",
 		"For each finding, the Role field names the check id",
 	);
-	const v7 = `- **V7** Report a required build, lint, typecheck, or test check the change leaves missing or disabled. Follow \`testing.md\`'s \`## Enable missing checks\` procedure.`;
+	assert.ok(
+		read("pi/agents/test-reviewer.md").includes("{{include: .rig/playbooks/testing.md}}"),
+		"test-reviewer.md does not compile the testing rules",
+	);
+	const v7 = `- **V7** Report a required build, lint, typecheck, or test check the change leaves missing or disabled. Follow the \`## Enable missing checks\` procedure below.`;
 	assert.ok(checks.includes(v7), `test-reviewer.md check list is missing: ${v7}`);
 	assert.ok(
-		checks.includes("Follow `testing.md`'s `## Enable missing checks` procedure."),
-		"test-reviewer.md V7 does not name the testing.md procedure",
+		checks.includes("Follow the `## Enable missing checks` procedure below."),
+		"test-reviewer.md V7 does not name the missing-checks procedure",
 	);
 });

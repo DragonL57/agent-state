@@ -15,7 +15,7 @@ In the plan, name each:
 
 - **Missing ownership check**: an object fetched by id with no check that the caller owns it at the owner; a resource id another account can guess or enumerate, where a collection scoped to the caller would do. Check: a negative-path test where user B asks for user A's object.
 - **Credential and session flow**: a session that survives logout; a password reset that leaves other sessions alive; a reset token that is guessable, never expires, or works twice; an OAuth2 flow without `state`; an open redirect after login; a login or OTP route with no attempt limit; an OTP echoed in the response; a token in a GET parameter; a cookie without `httpOnly` and `secure`; an email or phone change with no verification sent to the current owner. Check: one negative-path test per case.
-- **Untrusted input at a sink**: apply the `AGENTS.md` Security rules at the boundary; build JSON with the serializer; prove the malformed, oversized, and wrong-type cases reject.
+- **Untrusted input at a sink**: apply the security rules at the boundary; build JSON with the serializer; prove the malformed, oversized, and wrong-type cases reject.
 - **Uploads**: sanitize the filename, strip metadata, and store the file off the execution path.
 - **Browser headers and cookies**: serve every route over HTTPS with HSTS, CSP, `X-Frame-Options`, a CSRF token, and `SameSite` cookies; add subresource integrity to third-party scripts. `X-XSS-Protection` stays absent or `0`.
 - **Secret exposure**: check that the value never appears in the tree, the logs, or an error message.

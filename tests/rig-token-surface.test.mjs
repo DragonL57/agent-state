@@ -94,7 +94,8 @@ test("the tracked settings and subagents files expose the lean surface", () => {
 	assert.deepEqual(subagents, {
 		defaultMaxTurns: 40,
 		toolDescriptionMode: "compact",
-		workflowsEnabled: false,
+		workflowsEnabled: true,
+		workflowToolExposure: "skill",
 		maxConcurrent: 8,
 		maxConcurrentForeground: 8,
 	});
@@ -106,7 +107,12 @@ test("role definitions exclude tool packages and keep hook extensions loaded", (
 		"pi/agents/taste-reviewer.md",
 		"pi/agents/test-reviewer.md",
 		"pi/agents/docs-reviewer.md",
-		"pi/agents/fallback-runner.md",
+		"pi/agents/security-reviewer.md",
+		"pi/agents/performance-reviewer.md",
+		"pi/agents/scout.md",
+		"pi/agents/planner.md",
+		"pi/agents/plan-critic.md",
+		"pi/agents/review-coordinator.md",
 	];
 	for (const path of [...readOnly, "pi/agents/implementer.md", "pi/agents/uiux-reviewer.md"]) {
 		const fm = frontmatter(path);

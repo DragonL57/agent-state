@@ -38,7 +38,7 @@ test("the security playbook carries the sketch, red flags, and severity model", 
 	for (const flag of [
 		"**Missing ownership check**: an object fetched by id with no check that the caller owns it at the owner; a resource id another account can guess or enumerate, where a collection scoped to the caller would do. Check: a negative-path test where user B asks for user A's object.",
 		"**Credential and session flow**: a session that survives logout; a password reset that leaves other sessions alive; a reset token that is guessable, never expires, or works twice; an OAuth2 flow without `state`; an open redirect after login; a login or OTP route with no attempt limit; an OTP echoed in the response; a token in a GET parameter; a cookie without `httpOnly` and `secure`; an email or phone change with no verification sent to the current owner. Check: one negative-path test per case.",
-		"**Untrusted input at a sink**: apply the `AGENTS.md` Security rules at the boundary; build JSON with the serializer; prove the malformed, oversized, and wrong-type cases reject.",
+		"**Untrusted input at a sink**: apply the security rules at the boundary; build JSON with the serializer; prove the malformed, oversized, and wrong-type cases reject.",
 		"**Uploads**: sanitize the filename, strip metadata, and store the file off the execution path.",
 		"**Browser headers and cookies**: serve every route over HTTPS with HSTS, CSP, `X-Frame-Options`, a CSRF token, and `SameSite` cookies; add subresource integrity to third-party scripts. `X-XSS-Protection` stays absent or `0`.",
 		"**Secret exposure**: check that the value never appears in the tree, the logs, or an error message.",
@@ -67,7 +67,7 @@ test("the workflow routes the trigger list and the exemption names the security 
 	);
 	assert.ok(
 		flat(workflow).includes(
-			"a single-file change under the exemption takes no reviewer, unless the security route sends it to `spec-reviewer` on the security checklist, and still writes the plan, starting from its defaults when it has 2+ steps",
+			"a single-file change under the exemption takes no reviewer, unless the security route sends it to `security-reviewer` on the security checklist, and still writes the plan, starting from its defaults when it has 2+ steps",
 		),
 		"workflow.md does not name the security exception to the single-file exemption",
 	);
@@ -77,51 +77,75 @@ test("review and the contract send a trigger-list change to spec-reviewer S7", (
 	const review = flat(read(".rig/playbooks/review.md"));
 	assert.ok(
 		review.includes(
-			"`spec-reviewer` on the security checklist for a single-file or larger change that touches " +
+			"`security-reviewer` on the security checklist for a single-file or larger change that touches " +
 				TRIGGER +
 				", hardens or exposes a host, or is a security fix;",
 		),
-		"review.md step 1 does not add spec-reviewer on the security checklist",
+		"review.md step 1 does not add security-reviewer on the security checklist",
 	);
 	assert.ok(
 		review.includes(
-			"A single-file change under the exemption in `AGENTS.md` sends no plan, diff, or message to a reviewer and takes no review step, except a change the security bullet sends to `spec-reviewer`; A3's missing-reviewer finding does not apply to the exempt change.",
+			"A single-file change under the exemption in `AGENTS.md` sends no plan, diff, or message to a reviewer and takes no review step, except a change the security bullet sends to `security-reviewer`; A3's missing-reviewer finding does not apply to the exempt change.",
 		),
 		"review.md does not name the security exception to the single-file exemption",
 	);
 	assert.ok(
-		review.includes("`spec-reviewer` owns product S6, security S7, and performance S8."),
-		"review.md does not give spec-reviewer S6, S7, and S8",
+		review.includes("`spec-reviewer` owns S1-S6 (product S6 only when the plan routes the product rules), `security-reviewer` owns S7, `performance-reviewer` owns S8"),
+		"review.md does not give security-reviewer S7",
 	);
 
 	const specReviewer = read("pi/agents/spec-reviewer.md");
-	const readLine = lineStarting(specReviewer, "Read ");
-	const securityPath = "`{{AGENT_STATE}}/.rig/playbooks/security.md`";
-	assert.ok(readLine.includes(securityPath), `the read line does not name ${securityPath}`);
-	assert.ok(flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the eight checks in scope."), "the check count is not eight");
-	const s7 = lineStarting(specReviewer, "- **S7**");
-	assert.ok(s7, "S7 is missing");
+	assert.ok(!specReviewer.includes("{{include: .rig/playbooks/security.md}}"), "spec-reviewer still compiles the security checklist");
+	assert.ok(!/- \*\*S7\*\*/.test(specReviewer), "spec-reviewer still owns S7");
+	assert.ok(flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the six checks in scope."), "the check count is not six");
+	const securityReviewer = read("pi/agents/security-reviewer.md");
+	assert.ok(securityReviewer.includes("{{include: .rig/playbooks/security.md}}"), "security-reviewer does not compile security.md");
+	const s7 = lineStarting(securityReviewer, "- **S7**");
+	assert.ok(s7, "S7 is missing from security-reviewer");
 	for (const phrase of [
-		"Check the change against `security.md`",
+		"Check the change against the security rules below",
 		"report each red flag the change breaks, quoted",
 		"each sketch line the plan leaves out",
-		"Follow `security.md`'s severity model.",
+		"Follow the security severity model below.",
 	]) {
 		assert.ok(s7.includes(phrase), `S7 does not name: ${phrase}`);
 	}
 
-	const implementer = lineStarting(read("pi/agents/implementer.md"), "1. Read ");
+	const implementer = read("pi/agents/implementer.md");
+	const security = flat(read(".rig/playbooks/security.md"));
+	assert.ok(security.includes("## Sketch before code"), "security.md does not define its sketch before code");
+
+	const workflow = read(".rig/playbooks/workflow.md");
+	const section = (heading, nextHeading) => {
+		const start = workflow.indexOf(heading);
+		assert.ok(start !== -1, `workflow.md is missing ${heading}`);
+		const end = workflow.indexOf(nextHeading, start + heading.length);
+		assert.ok(end > start, `workflow.md is missing ${nextHeading}`);
+		return flat(workflow.slice(start, end));
+	};
+	const plan = section("1. **Write the plan.**", "2. **Review the plan.**");
 	assert.ok(
-		implementer.includes("`{{AGENT_STATE}}/.rig/playbooks/security.md`"),
-		"the implementer read list does not name security.md",
+		plan.includes(
+			`a change that touches ${TRIGGER}, hardens or exposes a host, or is a security fix: \`{{AGENT_STATE}}/.rig/playbooks/security.md\`;`,
+		),
+		"workflow step 1 does not route the security trigger to security.md",
 	);
+	const build = section("3. **Build units with tests first.**", "4. **Review.**");
+	assert.ok(
+		build.includes(
+			"Hand off to the implementer for a delegated change. Give it the reviewed plan; a map of the relevant files and what matters in each; the routed sketches; rejected approaches and why; the landed first edit and its verification; the remaining steps and their checks.",
+		),
+		"workflow step 3 does not hand off the routed security sketch",
+	);
+
+	assert.ok(!/Read\s+`?\{\{AGENT_STATE\}\}\/\.rig\/playbooks/.test(implementer), "the implementer still reads a playbook at run time");
 
 	const contract = flat(read("pi/AGENTS.md"));
 	assert.ok(
 		contract.includes(
 			"except a change that touches " +
 				TRIGGER +
-				", hardens or exposes a host, or is a security fix, which goes to `spec-reviewer` on the security checklist. Report a change with no reviewer as the single-file exemption.",
+				", hardens or exposes a host, or is a security fix, which goes to `security-reviewer` on the security checklist. Report a change with no reviewer as the single-file exemption.",
 		),
 		"pi/AGENTS.md does not carve a trigger-list change out of the single-file exemption",
 	);

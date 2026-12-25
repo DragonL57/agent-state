@@ -41,8 +41,8 @@ test("workflow and README drop the approval checkpoint and route agentic-system-
 	const workflowText = read(".rig/playbooks/workflow.md");
 	const workflow = flat(workflowText);
 	for (const phrase of [
-		"3. **Resolve blockers and proceed.**",
-		"9. **Learn and commit once.**",
+		"3. **Build units with tests first.**",
+		"6. **Hand off and commit once.**",
 		"Run the information sweep before drafting:",
 		"starting from its defaults when it has 2+ steps",
 		"changing this harness or another agentic system: its workflow, decision routing, agent roles, context handoff, autonomy boundaries, guardrails, review loop, or learning loop: load the `agentic-system-design` skill;",
@@ -62,45 +62,45 @@ test("workflow and README drop the approval checkpoint and route agentic-system-
 	}
 
 	const workflowLines = workflowText.split("\n");
-	const step3Line = workflowLines.findIndex((line) => line.startsWith("3. **Resolve blockers and proceed.**"));
-	const step9Line = workflowLines.findIndex((line) => line.startsWith("9. **Learn and commit once.**"));
-	assert.ok(step3Line < step9Line, "workflow step 3 and step 9 are out of order");
+	const step3Line = workflowLines.findIndex((line) => line.startsWith("3. **Build units with tests first.**"));
+	const step6Line = workflowLines.findIndex((line) => line.startsWith("6. **Hand off and commit once.**"));
+	assert.ok(step3Line < step6Line, "workflow step 3 and step 6 are out of order");
 
 	const readme = read("README.md");
 	const readmeFlat = flat(readme);
 	for (const phrase of [
 		"Read open observations and run a ready automatic upgrade.",
-		"workflow step 9 and session startup in Resume apply safe automatic upgrades through the normal review and check gate.",
+		"workflow step 6 and session startup in Resume apply safe automatic upgrades through the normal review and check gate.",
 	]) {
 		assert.ok(readmeFlat.includes(phrase), `README.md is missing: ${phrase}`);
 	}
 	const readmeLines = readme.split("\n");
 	assert.ok(
-		lineStarting(readme, "| 3. Resolve blockers and proceed |"),
+		lineStarting(readme, "| 3. Build |"),
 		"README is missing the step 3 row",
 	);
-	assert.ok(lineStarting(readme, "| 9. Learn and commit once |"), "README is missing the step 9 row");
+	assert.ok(lineStarting(readme, "| 6. Hand off and commit once |"), "README is missing the step 6 row");
 	assert.ok(
 		!lineStarting(readme, "| 3. Get the user's approval |"),
 		"README still has the approval row",
 	);
-	const readmeStep3Row = lineStarting(readme, "| 3. Resolve blockers and proceed |");
-	const readmeStep9Row = lineStarting(readme, "| 9. Learn and commit once |");
+	const readmeStep3Row = lineStarting(readme, "| 3. Build |");
+	const readmeStep6Row = lineStarting(readme, "| 6. Hand off and commit once |");
 	assert.ok(
 		readmeStep3Row.includes(
-			"Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default, and stop only at a stop condition in AGENTS.md.",
+			"Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default.",
 		),
 		"README step 3 row does not carry the proceed rule",
 	);
 	assert.ok(
-		readmeStep9Row.includes("Run the retrospective and automatic upgrade gate") &&
-			readmeStep9Row.includes("make one local commit without asking") &&
-			readmeStep9Row.includes("the entered or resolved observations named, or observations: none"),
-		"README step 9 row does not carry the learn-and-commit rule",
+		readmeStep6Row.includes("Run the retrospective and automatic upgrade gate") &&
+			readmeStep6Row.includes("make one local commit without asking") &&
+			readmeStep6Row.includes("the entered or resolved observations named, or observations: none"),
+		"README step 6 row does not carry the learn-and-commit rule",
 	);
-	const readmeStep3 = readmeLines.findIndex((line) => line.startsWith("| 3. Resolve blockers and proceed |"));
-	const readmeStep9 = readmeLines.findIndex((line) => line.startsWith("| 9. Learn and commit once |"));
-	assert.ok(readmeStep3 < readmeStep9, "README step 3 and step 9 rows are out of order");
+	const readmeStep3 = readmeLines.findIndex((line) => line.startsWith("| 3. Build |"));
+	const readmeStep6 = readmeLines.findIndex((line) => line.startsWith("| 6. Hand off and commit once |"));
+	assert.ok(readmeStep3 < readmeStep6, "README step 3 and step 6 rows are out of order");
 	assert.ok(!readmeFlat.includes("Get the user's approval"), "README still mentions the approval gate");
 	assert.ok(!readmeFlat.includes("plan ready for approval"), "README still says the plan awaits approval");
 	const skillsRow = lineStarting(readme, "| Skills |");
@@ -137,8 +137,8 @@ test("review playbooks decide findings without checkpoints", () => {
 
 	const implementer = flat(read("pi/agents/implementer.md"));
 	assert.ok(
-		implementer.includes("follow `{{AGENT_STATE}}/.rig/playbooks/debugging.md`"),
-		"implementer.md does not route to the debugging playbook",
+		implementer.includes("{{include: .rig/playbooks/debugging.md}}"),
+		"implementer.md does not compile the debugging rules",
 	);
 	assert.ok(!implementer.includes("approved plan"), "implementer.md still says approved plan");
 
@@ -180,9 +180,10 @@ test("the observation playbook and README define the learning loop", () => {
 	}
 
 	const readme = flat(read("observations/README.md"));
-	for (const phrase of ["workflow step 9", "Resume", "automatic upgrade"]) {
+	for (const phrase of ["Resume", "automatic upgrade", "workflow step 6"]) {
 		assert.ok(readme.includes(phrase), `observations/README.md is missing: ${phrase}`);
 	}
+	assert.ok(observations.includes("workflow step 6"), "observations.md does not place the loop at workflow step 6");
 });
 
 test("the agentic-system-design skill has the required shape and is routed", () => {

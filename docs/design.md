@@ -2,7 +2,7 @@
 
 ## One tree, one host
 
-The repository is the source for one pi setup. `pi/` mirrors the pi home: the contract (`pi/AGENTS.md`), rig agents (`pi/agents/`), prompts (`pi/prompts/`), skills (`pi/skills/`), harness notes (`pi/HARNESS.md`), the tracked settings, subagents, and adapter subsets (`pi/settings.json`, `pi/subagents.json`, `pi/mcp-adapter.json`), the `pi/pi-permissions.jsonc` policy, and `pi/bin/pi`. The same relative path in `pi/` maps to the same path in `~/.pi/agent`, except the JSON merge for `settings.json`, `subagents.json`, and `mcp-adapter.json` and mode 0755 for `bin/pi`. `.rig/playbooks/` and `tools/state.py` stay in the clone.
+The repository is the source for one pi setup. `pi/` mirrors the pi home: the contract (`pi/AGENTS.md`), rig agents (`pi/agents/`), prompts (`pi/prompts/`), skills (`pi/skills/`), workflow scripts (`pi/workflows/`), harness notes (`pi/HARNESS.md`), the tracked settings, subagents, and adapter subsets (`pi/settings.json`, `pi/subagents.json`, `pi/mcp-adapter.json`), the `pi/pi-permissions.jsonc` policy, and `pi/bin/pi`. The same relative path in `pi/` maps to the same path in `~/.pi/agent`, except the JSON merge for `settings.json`, `subagents.json`, and `mcp-adapter.json`, includes expanded in text sources before writing, and mode 0755 for `bin/pi`. `.rig/playbooks/` and `tools/state.py` stay in the clone.
 
 `tools/state.py` renders one pi home from that tree. The pi extension in `extensions/pi-state/` is a thin command router: `/agent-state <verb>` runs `python3 -I <clone>/tools/state.py <verb> ...` and shows the result. All manager behavior lives in `tools/state.py`.
 
@@ -16,7 +16,7 @@ The repository is larger than the pi home: it carries tooling, tests, playbooks,
 
 Clone resolution for the manager and the pi extension, the pi home path, resolved-path handling, and the clone-inside-home guard are in `docs/rendering.md`.
 
-Rendering treats the home's rendered files as derived output, not as a source: hand edits are lost on the next `sync`, and `check` reports them as drift before that. It still reads the home's JSON files to merge the tracked settings, subagents, and adapter subsets and scans the owned trees for orphan entries. Rendered text may name the clone, because the clone holds the playbooks, prompts, skills, and manager, and the token resolves to its actual path.
+Rendering treats the home's rendered files as derived output, not as a source: hand edits are lost on the next `sync`, and `check` reports them as drift before that. It still reads the home's JSON files to merge the tracked settings, subagents, and adapter subsets and scans the owned trees for orphan entries. Rendered text may name the clone, because the clone holds the playbooks, prompts, skills, workflows, and manager, and the token resolves to its actual path. Includes compile the routed rules into rendered cards and the contract, so a card does not read a playbook at run time.
 
 ## `{{AGENT_STATE}}`
 
@@ -26,10 +26,14 @@ How `{{AGENT_STATE}}` resolves and where it is rewritten are in `docs/rendering.
 
 A machine's own `settings.json` holds credentials and runtime state, so a root `settings.json` stays host-only and `snapshot` refuses it; the tracked `pi/settings.json` is the subset that `sync` merges into `~/.pi/agent/settings.json`. The root `subagents.json` is host-only the same way, with its tracked subset at `pi/subagents.json`; `pi/bin/pi` renders to `~/.pi/agent/bin/pi` with mode 0755 as a copy of the pi 1.10.0 managed launcher with two unset-only env defaults. The tracked `pi/mcp-adapter.json` is the subset that `sync` merges into `~/.pi/agent/mcp-adapter.json`, preserving host-only entries and fields; the host-local `~/.pi/agent/mcp.json` server entries stay local and manual. The root `pi-permissions.jsonc` is host-only the same way, with its tracked policy at `pi/pi-permissions.jsonc` rendered as text with comments kept. See `docs/rendering.md` for the merge, additive keys, refusal behavior, and drift probe.
 
+## Workflow scripts and compiled cards
+
+`tools/state.py` renders `pi/workflows/*.js` to `~/.pi/agent/workflows/` alongside the compiled agent cards. `plan-swarm` runs `scout`, `planner`, and `plan-critic` children and returns drafts and critiques without approving a plan; `build-review` runs one test-first `implementer` per ready shared-checkout unit, its routed reviewers on a passing check, and a `review-coordinator` for two or more reports; the orchestrator computes wait-ordered waves from the validated `### Graph`, passes args, judges every finding, and keeps the six-node run graph `plan -> plan-review -> build -> review -> verify -> commit` with its fail returns in `tools/riglog.py`. A workflow failure or null child is recorded and falls back to named `Agent` calls with the same briefs, reporting the substitution. The roles are `implementer`, `scout`, `planner`, `plan-critic`, `review-coordinator`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, `security-reviewer`, and `performance-reviewer`; the old `fallback-runner` card is removed, so a missing reviewer launches its own role with an explicit model override and reports the substitution as a defect.
+
 ## Lean tool surface
 
 - **Launcher defaults.** `pi/bin/pi` copies the pi 1.10.0 managed launcher and sets `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` only when unset, so an explicit caller value wins. MCP stays reachable through the `mcp` gateway and `mcp__<server>` proxies; background work keeps the process tools.
-- **Tracked configuration.** `pi/settings.json` disables `builtin:codemode` and `builtin:tool-search`; `pi/subagents.json` uses compact tool descriptions, disables workflows, and caps concurrency at 8; `pi/mcp-adapter.json` sets the `chrome-devtools` adapter lifecycle to `lazy-keep-alive`; `pi/pi-permissions.jsonc` denies the four built-ins `defaultTools` excludes, because `pi-permission-system` otherwise re-exposes every non-denied tool at agent start. Role definitions keep hook extensions loaded and exclude tool packages they do not use.
+- **Tracked configuration.** `pi/settings.json` disables `builtin:codemode` and `builtin:tool-search`; `pi/subagents.json` uses compact tool descriptions, enables workflows with `workflowToolExposure: "skill"`, and caps concurrency at 8; `pi/mcp-adapter.json` sets the `chrome-devtools` adapter lifecycle to `lazy-keep-alive`; `pi/pi-permissions.jsonc` denies the four built-ins `defaultTools` excludes, because `pi-permission-system` otherwise re-exposes every non-denied tool at agent start. Role definitions keep hook extensions loaded and exclude tool packages they do not use.
 - **Measurement.** `tools/measure_surface.py` runs a mock OpenAI-completions server against a throwaway pi home rendered only from tracked files through `tools/state.py`, symlinking only existing `install`, `npm`, and `git` runtime directories and reading no host config. It prints tool count, tool characters, message characters, and body characters without touching the home. The tracked tree lowers the measured request from the historical host baseline of 101 tools, 151,643 tool characters, and a 173,580-character body to 21 tools, 35,034 tool characters, and a 50,345-character body (message characters 15,163; including the Exa `websearch` tool). Host-local MCP servers are outside this count.
 
 The choices are recorded in Backlog decision `decision-3`.
@@ -60,7 +64,7 @@ Rendering details are in `docs/rendering.md`; host-only paths, literal-secret ch
 
 ## Why agent and playbook bodies stay together
 
-Each rig agent body is shared verbatim in `pi/agents/` and rendered to pi with the token resolved. Agent bodies use `{{AGENT_STATE}}/.rig/playbooks/` references so they read from the clone in any repository.
+Each rig agent card in `pi/agents/` compiles its rules at render time: each card includes core-rules.md plus the specific fragments its role routes, with checklists inline in card bodies, through clone-relative include directives whose token resolves to the clone. A rendered card is self-contained, names no playbook path, and tells the subagent to read only the repository's own `AGENTS.md` when present and its brief. The playbooks remain the single source and are still read by the orchestrator. Saved workflows in `pi/workflows/` render the same way to `~/.pi/agent/workflows/`.
 
 ## Why sessions are excluded
 

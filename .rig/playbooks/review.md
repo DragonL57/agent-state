@@ -1,6 +1,6 @@
 # Review
 
-Use this playbook when you launch or brief reviewers and when you handle their findings. The orchestrator judges what to act on; the plan's author defends the plan by default. Reviewers follow `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`.
+Use this playbook when you launch or brief reviewers and when you handle their findings. The orchestrator judges what to act on; the plan's author defends the plan by default. Reviewers follow `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`; each reviewer card compiles that text and its checklist through includes, so a reviewer reads only the repository's own `AGENTS.md` when present and its brief.
 
 ## The standard
 
@@ -8,15 +8,20 @@ The approval standard is in `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`'s `The
 
 ## Steps
 
-1. **Choose the reviewers.** The review runs in the run that built the change, once the stream or batch lands; the turn budgets in step 3 bound it, and there is no separate first-response deadline inside that run. A review requested outside the run that built the change starts when the orchestrator sends its brief, with no fixed response deadline. The orchestrator chooses the reviewers from the diff. A change above the single-file exemption gets a baseline round of `spec-reviewer` and `taste-reviewer` in parallel. A single-file change under the exemption in `AGENTS.md` sends no plan, diff, or message to a reviewer and takes no review step, except a change the security bullet sends to `spec-reviewer`; A3's missing-reviewer finding does not apply to the exempt change. A review round stays within the active-subagent cap in `AGENTS.md`. Launch every reviewer of a round in one message. Never launch every role by default and never spawn a reviewer per unit, per file, or per finding. The bullets below add a role to the baseline round only when the change touches what that role protects:
+1. **Choose the reviewers.** The review runs in the run that built the change, once the stream or batch lands; the turn budgets in step 3 bound it, and there is no separate first-response deadline inside that run. A review requested outside the run that built the change starts when the orchestrator sends its brief, with no fixed response deadline. The orchestrator chooses the reviewers from the diff or plan. A diff review above the single-file exemption always owes `spec-reviewer` and `taste-reviewer` in parallel. A plan review always owes `spec-reviewer` and adds `taste-reviewer` only for an architecture sketch or user-visible code-shape choice. A single-file change under the exemption in `AGENTS.md` sends no plan, diff, or message to a reviewer and takes no review step, except a change the security bullet sends to `security-reviewer`; A3's missing-reviewer finding does not apply to the exempt change. A review round stays within the active-subagent cap in `AGENTS.md`. Launch every reviewer of a round in one message. Never launch every role by default and never spawn a reviewer per unit, per file, or per finding. The bullets below add a role to the baseline round only when the change touches what that role protects:
    - `test-reviewer` for every shipping behavior change, and when tests or test infrastructure changed;
    - `docs-reviewer` when a documented rule changed;
-   - `spec-reviewer` on the security checklist for a single-file or larger change that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix;
+   - `security-reviewer` on the security checklist for a single-file or larger change that touches authentication, authorization, secrets, untrusted input, network exposure, crypto, personal data, or a new dependency, hardens or exposes a host, or is a security fix;
+   - `performance-reviewer` only when the plan routes `{{AGENT_STATE}}/.rig/playbooks/performance.md`;
    - `uiux-reviewer` when the change adds or alters anything a user sees or operates: a screen, component, layout, style, interface copy, or a flow.
+
+   The plan review gate routes `spec-reviewer`, adds `taste-reviewer` only for an architecture sketch or user-visible code-shape choice, and routes `uiux-reviewer` for a user-visible surface, `security-reviewer` only when the plan routes `{{AGENT_STATE}}/.rig/playbooks/security.md`, and `performance-reviewer` only when the plan routes `{{AGENT_STATE}}/.rig/playbooks/performance.md`. The diff review gate always routes `spec-reviewer` and `taste-reviewer`, plus `uiux-reviewer` for a user-visible surface, `security-reviewer` for the security triggers above, `performance-reviewer` only when the plan routes `{{AGENT_STATE}}/.rig/playbooks/performance.md`, `test-reviewer` for shipping behavior, and `docs-reviewer` for a documented rule.
 
    For a change built by an implementer, confirm its certification block against the diff and recorded check, as `{{AGENT_STATE}}/.rig/playbooks/parallel.md` says.
 
-   Reviewer choice is by role; `spec-reviewer` owns product S6, security S7, and performance S8. The user reads a change touching a path on the sensitive-path list in `pi/HARNESS.md`; no per-path owner file exists in this repository. Keep each reviewer to its role.
+   Reviewer choice is by role; `spec-reviewer` owns S1-S6 (product S6 only when the plan routes the product rules), `security-reviewer` owns S7, `performance-reviewer` owns S8, `taste-reviewer` owns T1-T9, `test-reviewer` owns V1-V8, `docs-reviewer` owns D1-D3, and `uiux-reviewer` owns the UI rules and flow. The user reads a change touching a path on the sensitive-path list in `pi/HARNESS.md`; no per-path owner file exists in this repository. Keep each reviewer to its role.
+
+   When the saved `build-review` workflow runs a unit, it launches the unit's routed reviewers in parallel only after the implementer's check passes. When two or more reviewer reports cover one unit or batch, one `review-coordinator` consolidates them. The coordinator returns consolidated findings, conflicts, duplicates, and coverage only, with no verdict; the orchestrator computes the verdict from the reports and states the decision. If the workflow or a child fails, record the failure, fall back to named `Agent` calls with the same briefs, and report the substitution as a defect.
 
    A review round covers one landed stream while other streams keep running. One round may cover a batch only when the streams' combined diff stays within `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` E1's 400-line cap, the brief names each stream's revision and tree, and the round returns one verdict per stream or tree under A5's one approval per tree. When the combined diff exceeds the 400-line cap, split the round into under-cap batches by unit or stream and launch every batch's reviewers in the same message; mark a batch that cannot start within the active-subagent cap `Unverified` until its own round. Never approve one tree from another tree's review.
 2. **Brief each reviewer** with the template below. State in the brief the turn budget set in step 3, the efficiency instruction from `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`, and the shared-machine rules from the template. The reviewer chooses its checks and judges independently. When the change includes the target app's feature map `verify/features.tsv` and driver `verify/drive.py`, load `verify-app`, run it, and put its result under `Existing evidence:` with the screenshot path. Do not create map or driver files during review; report a missing map as an evidence gap. `Task and specification` carries what the change does and why; the public record is the Backlog task and the commit subject, as `CONTRIBUTING.md` defines. When a description no longer matches the diff, ask the author to correct it before the review starts. For a plan review, put the plan's plan-readiness card and a `Check:` line naming the `check-plan` gate result (`gate skipped: no backlog/` when the repository has no `backlog/`) in the brief, following the template below; do not paste the whole task.
@@ -36,8 +41,8 @@ Check: <command> -> exit <code>: <result line>
 Existing evidence: <checks already run and their results>
 Settled findings: <findings already decided, with their outcome>
 Open questions: <what you want answered>
-Shared machine: you are not alone in this repo. Do not edit outside your scope, do not spawn agents, stop the jobs you started, and delete your temp files. Your report follows `{{AGENT_STATE}}/.rig/playbooks/reviewing.md`.
-Budget: <turns> turns. Work efficiently, as `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` says.
+Shared machine: you are not alone in this repo. Do not edit outside your scope, do not spawn agents, stop the jobs you started, and delete your temp files. Your report follows the reviewing rules in your card.
+Budget: <turns> turns. Work efficiently, as the reviewing rules in your card say.
 ```
 
 ## Small changes
@@ -46,7 +51,7 @@ A change carries one thing, its tests, and the documentation that is no longer t
 
 ## When a reviewer cannot run
 
-Use `fallback-runner` only when a reviewer cannot launch or complete because its provider, quota, session, or model is unavailable. Give it the model `{{AGENT_STATE}}/.rig/playbooks/workflow.md` Roles requires, the failed reviewer's agent definition verbatim, the `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` playbook beside this one, and the brief. Pass the failed reviewer's turn budget explicitly in the launch call, since `fallback-runner` carries none of its own. Report the substitution as a defect in the run; the review still counts.
+When a reviewer cannot launch or complete because its provider, quota, session, or model is unavailable, launch the failed role with an explicit model override. Pass the failed role's turn budget explicitly in the launch call, give it the same brief and the failed role's own name and card, and report the substitution as a defect in the run; the review still counts. `fallback-runner` is removed, so no separate fallback card exists.
 
 ## Limits
 
