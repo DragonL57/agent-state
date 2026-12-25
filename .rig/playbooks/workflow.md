@@ -56,6 +56,21 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
 
    The plan names what changes, in which files, the steps with their checks, the exit condition as a command whose success settles it (`Done when: <command>`, a read-back for a document), a default for each open decision, the sketch each routed playbook defines, and what is out of scope.
 
+   The plan carries a plan-readiness card of at most 12 lines as a fenced block at the start of its plan, one field per line:
+
+   ```text
+   Goal: <one sentence>
+   Scope: <what the change does>
+   Requirements: <acceptance criterion id and requirement>
+   Files: <each owned path: the change>
+   Units and waits: <unit IDs, waits, and the Fan-out line>
+   Routed playbooks: <playbook paths and skills>
+   Defaults: <open decision and chosen default>
+   Out of scope: <non-goals>
+   Risks: <unverified assumptions and known limits>
+   Checks: <done-when and routed check commands>
+   ```
+
    When the project has a knowledge file, read it before the plan, as the `project-knowledge` skill says.
 
    Run the information sweep before drafting: read the task entry, relevant repository files, git status and recent history, and open observations; resolve every unknown a repository read, command, or public source can settle; record every user-only unknown with a recommended default. Do not ask a question a command can answer. Run the command, and report the result. When the sweep spans two or more independent areas, spawn 2 to 4 `Explore` agents in one message for the areas that do not decide the plan, and read the files that do. Read-only recon runs beside plan review. When a task is difficult, mature, or controversial, plan, execute, and verify it like any other.
@@ -93,7 +108,7 @@ After `/reload` or compaction, finish the playbook reads that Delegation require
    The plan carries the mandatory `### Graph` block below, and step 1 runs the check-plan gate stated in `## The run graph`. The `Fan-out:` line sits after the closing fence, outside the fenced `rig-graph` block.
 
    `python3 -I "$AGENT_STATE_DIR/tools/riglog.py" mark plan --task <TASK-id>`
-2. **Review the plan.** Send the plan to `spec-reviewer` before any code exists, except for a single-file change under the exemption. Send it to `taste-reviewer` when the plan carries an architecture sketch or a code-shape choice the user will see. Send it to `uiux-reviewer` when the plan touches anything `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 gives that reviewer. Set the budget from `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3. Fix what they find and continue without a user approval gate; report what you rejected and why in the final report.
+2. **Review the plan.** Send the plan to `spec-reviewer` before any code exists, except for a single-file change under the exemption. Send it to `taste-reviewer` when the plan carries an architecture sketch or a code-shape choice the user will see. Send it to `uiux-reviewer` when the plan touches anything `{{AGENT_STATE}}/.rig/playbooks/review.md` step 1 gives that reviewer. Set the budget from `{{AGENT_STATE}}/.rig/playbooks/review.md` step 3. Fix what they find and continue without a user approval gate; report what you rejected and why in the final report. Send the plan-review brief through the template in `{{AGENT_STATE}}/.rig/playbooks/review.md`: it carries the plan's plan-readiness card and a `Check:` line naming the `check-plan` gate result (`gate skipped: no backlog/` when the repository has no `backlog/`), not the whole task.
 
    When a must-fix verdict returns the work to step 1, add `--status fail` to the mark command; at the second round, apply the reviewer's must-fix in the plan, then mark `plan-review` with `--status ok` and a note that the two-round budget forbids a third verdict round.
 

@@ -146,7 +146,7 @@ test("review, the reviewers, the implementer, and README carry the performance r
 		"spec-reviewer read line does not name performance.md",
 	);
 	assert.ok(
-		flat(specReviewer).includes("Then judge the diff on eight checks."),
+		flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the eight checks in scope."),
 		"the spec-reviewer check count is not eight",
 	);
 	const s8 = lineStarting(specReviewer, "- **S8**");

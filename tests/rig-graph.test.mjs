@@ -447,6 +447,91 @@ test("workflow.md numbers each step with its ledger marks and keeps the gate in 
 	);
 });
 
+test("spec-reviewer scopes a plan review to routed playbooks and the readiness card", () => {
+	const spec = read("pi/agents/spec-reviewer.md");
+	const specRead = spec.split("\n").find((line) => line.startsWith("Read "));
+	assert.ok(specRead, "spec-reviewer.md has no Read line");
+	for (const phrase of [
+		"Read `{{AGENT_STATE}}/.rig/playbooks/reviewing.md` before every review;",
+		"on a diff review also read `{{AGENT_STATE}}/.rig/playbooks/docs.md`, `{{AGENT_STATE}}/.rig/playbooks/product.md`, `{{AGENT_STATE}}/.rig/playbooks/security.md`, and `{{AGENT_STATE}}/.rig/playbooks/performance.md`;",
+		"on a plan review read the playbooks the plan routes and no other playbooks, and judge the supplied plan-readiness card.",
+	]) {
+		assert.ok(specRead.includes(phrase), `the spec-reviewer Read line is missing: ${phrase}`);
+	}
+	assert.ok(
+		flat(spec).includes(
+			"For a plan review, judge the supplied plan-readiness card and the plan against S1, S2, and S4 and the routed checks S6, S7, and S8; there is no diff to trace.",
+		),
+		"spec-reviewer.md does not scope a plan review and its card input",
+	);
+});
+
+test("workflow step 1 defines the plan-readiness card and step 2 briefs with it", () => {
+	const workflowRaw = read(".rig/playbooks/workflow.md");
+	const stepOneStart = workflowRaw.indexOf("1. **Write the plan.**");
+	const stepTwoStart = workflowRaw.indexOf("2. **Review the plan.**");
+	const stepThreeStart = workflowRaw.indexOf("3. **Resolve blockers and proceed.**");
+	assert.ok(stepOneStart !== -1 && stepTwoStart > stepOneStart && stepThreeStart > stepTwoStart, "workflow steps 1-3 are missing");
+	const stepOneRaw = workflowRaw.slice(stepOneStart, stepTwoStart);
+	assert.ok(
+		flat(stepOneRaw).includes("The plan carries a plan-readiness card of at most 12 lines as a fenced block at the start of its plan, one field per line:"),
+		"workflow step 1 does not define the plan-readiness card template",
+	);
+	const cardBlock = stepOneRaw.match(/plan-readiness card of at most 12 lines[\s\S]*?```text\n([\s\S]*?)\n\s*```/);
+	assert.ok(cardBlock, "workflow step 1 has no plan-readiness card fenced block");
+	const cardLines = cardBlock[1].split("\n").map((line) => line.trim());
+	assert.ok(cardLines.length <= 12, `the plan-readiness card has ${cardLines.length} lines, over the 12-line cap`);
+	for (const line of cardLines) {
+		assert.match(line, /^[A-Z][A-Za-z ]+: \S/, `malformed plan-readiness card line: ${line}`);
+	}
+	assert.deepEqual(
+		cardLines.map((line) => line.slice(0, line.indexOf(":"))),
+		["Goal", "Scope", "Requirements", "Files", "Units and waits", "Routed playbooks", "Defaults", "Out of scope", "Risks", "Checks"],
+		"the plan-readiness card fields changed or left their order",
+	);
+	const stepTwo = flat(workflowRaw.slice(stepTwoStart, stepThreeStart));
+	assert.ok(
+		stepTwo.includes(
+			"Send the plan-review brief through the template in `{{AGENT_STATE}}/.rig/playbooks/review.md`: it carries the plan's plan-readiness card and a `Check:` line naming the `check-plan` gate result (`gate skipped: no backlog/` when the repository has no `backlog/`), not the whole task.",
+		),
+		"workflow step 2 does not send the card and Check line in the plan-review brief",
+	);
+});
+
+test("review.md step 2 and the Brief template carry the plan-readiness card and Check line", () => {
+	const reviewRaw = read(".rig/playbooks/review.md");
+	const stepTwoStart = reviewRaw.indexOf("2. **Brief each reviewer**");
+	const stepThreeStart = reviewRaw.indexOf("3. **Set the budget**");
+	assert.ok(stepTwoStart !== -1 && stepThreeStart > stepTwoStart, "review.md step 2 is missing");
+	assert.ok(
+		flat(reviewRaw.slice(stepTwoStart, stepThreeStart)).includes(
+			"For a plan review, put the plan's plan-readiness card and a `Check:` line naming the `check-plan` gate result (`gate skipped: no backlog/` when the repository has no `backlog/`) in the brief, following the template below; do not paste the whole task.",
+		),
+		"review.md step 2 does not put the card and Check line in a plan-review brief",
+	);
+	const template = reviewRaw.match(/## Brief template\n\n```\n([\s\S]*?)\n```/);
+	assert.ok(template, "review.md has no Brief template block");
+	const templateLines = template[1].split("\n").map((line) => line.trim());
+	const taskSpec = templateLines.indexOf("Task and specification: <IDs and paths>");
+	const evidence = templateLines.indexOf("Existing evidence: <checks already run and their results>");
+	assert.ok(taskSpec !== -1 && evidence > taskSpec, "the Brief template lost Task and specification or Existing evidence");
+	assert.deepEqual(
+		templateLines.slice(taskSpec + 1, evidence),
+		[
+			"Plan-readiness card: <the plan's card for a plan review; omitted for a diff review>",
+			"Check: <command> -> exit <code>: <result line>",
+		],
+		"the Brief template does not carry the plan-readiness card and Check lines after Task and specification",
+	);
+});
+
+test("the CHANGELOG Unreleased section carries the TASK-67 entry", () => {
+	const entry = changelogEntry("TASK-67");
+	for (const token of ["spec-reviewer.md", "reviewing.md", "plan-readiness card", "check-plan", "decision-16"]) {
+		assert.ok(hasToken(entry, token), `the TASK-67 changelog entry does not name ${token}`);
+	}
+});
+
 test("parallel.md owns the ### Graph rig-graph plan block and its rules", () => {
 	const parallel = read(".rig/playbooks/parallel.md");
 	const plan = section(parallel, "## The plan that makes parallel work");

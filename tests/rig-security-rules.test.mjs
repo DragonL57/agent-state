@@ -98,11 +98,11 @@ test("review and the contract send a trigger-list change to spec-reviewer S7", (
 	const readLine = lineStarting(specReviewer, "Read ");
 	const securityPath = "`{{AGENT_STATE}}/.rig/playbooks/security.md`";
 	assert.ok(readLine.includes(securityPath), `the read line does not name ${securityPath}`);
-	assert.ok(flat(specReviewer).includes("Then judge the diff on eight checks."), "the check count is not eight");
+	assert.ok(flat(specReviewer).includes("Then judge the diff, or the plan on a plan review, on the eight checks in scope."), "the check count is not eight");
 	const s7 = lineStarting(specReviewer, "- **S7**");
 	assert.ok(s7, "S7 is missing");
 	for (const phrase of [
-		"Check the diff against `security.md`",
+		"Check the change against `security.md`",
 		"report each red flag the change breaks, quoted",
 		"each sketch line the plan leaves out",
 		"Follow `security.md`'s severity model.",

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-67 Scope plan review reads and add a plan-readiness card
+
+- `pi/agents/spec-reviewer.md` reads `reviewing.md` before every review; a diff review reads `docs.md`, `product.md`, `security.md`, and `performance.md`, while a plan review reads only the playbooks the plan routes and no other playbooks, and judges the supplied plan-readiness card against S1, S2, S4, and the routed S6, S7, and S8 checks. The checks preamble and closing line cover a diff or a plan.
+- `.rig/playbooks/workflow.md` step 1 defines a fenced plan-readiness card template of at most 12 lines with ten fields (goal, scope, requirements, files, units and waits, routed playbooks, defaults, out of scope, risks, checks). Step 2 and `.rig/playbooks/review.md` step 2 name the card and a `Check:` line with the `check-plan` gate result (or `gate skipped: no backlog/`) in the plan-review brief; the Brief template adds both lines. `tests/rig-graph.test.mjs`, `tests/rig-product-rules.test.mjs`, `tests/rig-security-rules.test.mjs`, and `tests/rig-performance-rules.test.mjs` pin the rule, and `backlog/decisions/decision-16` records the choice.
+- Live timing is unmeasured: the read surface and card are cut, and the speed claim stays UNVERIFIED until a plan review runs with the new read set.
+
 ### TASK-71 Allow background precompute with active context edits
 
 - Background precompute now allows active projected `context_edit` entries (Pi recovery omissions and replacements) instead of blocking on any raw `context_edit`, and ignores edits summarized away before the newest compaction boundary. The planner mirrors Pi projection, and the plan and held summary record the ordered active projected edit ids; a new active edit during preparing aborts the job, including a threshold `take` with no intervening `observe`, and a changed id set makes a held summary stale, which falls back with one failed attempt. `/compact-at status` drops `blocked: context edits on this branch`; all other precompute rules, status rows, and the two-attempt cap stay unchanged.
