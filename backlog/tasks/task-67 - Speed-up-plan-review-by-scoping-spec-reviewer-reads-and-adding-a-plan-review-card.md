@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@thelong'
 created_date: '2026-12-24T08:47:00Z'
-updated_date: '2026-12-25T06:56:00Z'
+updated_date: '2026-12-25T06:57:00Z'
 labels: []
 dependencies: []
 references:
@@ -30,7 +30,7 @@ Blocked automatic-upgrade cluster from open observation 20261223T190817Z-plan-re
 - [x] #3 tests/rig-graph.test.mjs pins the exact read line, scope sentence, card block and 12-line cap, brief lines, and workflow step 2 sentence.
 - [x] #4 CHANGELOG.md [Unreleased] carries the ### TASK-67 entry.
 - [x] #5 npm run check passes.
-- [ ] #6 Observation 20261223T190817Z is resolved after the change commit and its resolution move is committed.
+- [x] #6 Observation 20261223T190817Z is resolved after the change commit and its resolution move is committed.
 <!-- AC:END -->
 
 ## Implementation Plan

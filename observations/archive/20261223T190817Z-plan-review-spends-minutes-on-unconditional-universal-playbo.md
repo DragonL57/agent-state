@@ -3,8 +3,10 @@ title = "Plan review spends minutes on unconditional universal playbook reads an
 date = 2026-12-23
 targets = ["agent:spec-reviewer", "playbook:workflow"]
 kind = "gap"
-status = "open"
+status = "done"
 task = "TASK-65"
+resolution = "TASK-67 (d29d4df): spec-reviewer reads reviewing.md and, on a plan review, only the playbooks the plan routes plus a bounded 12-line plan-readiness card; workflow step 1 and review.md brief carry the card and a Check line with the check-plan gate result; decision-16 records the choice; live timing claim stays UNVERIFIED. The over-400-line single-unit split path stays open as observation 20261224T084730Z. (commit d29d4df)"
+resolved = 2026-12-25
 +++
 
 ## What happened
