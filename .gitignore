@@ -1,59 +1,61 @@
-# agent-state: host-only credentials, runtime data and caches.
-# tools/state.py refuses the names in its HOST_ONLY list; the rest of this
-# file is git-only.
+# Credentials and host-state names at any depth
 .env
+.env.*
+!.env.example
 .env.keys
 auth.json
 trust.json
 models-store.json
-# Root settings.json and pi-permissions.jsonc are host-only; the tracked
-# subsets live at pi/settings.json and pi/pi-permissions.jsonc.
-/settings.json
-/pi-permissions.jsonc
-sessions/
-npm/
-git/
-/bin/
-node_modules/
-/cache/
+settings.json
+pi-permissions.jsonc
+config.toml
+hooks.toml
+trusted_folders.toml
+.trusted_folders.toml.lock
+vibehistory
+cache.toml
+whoami_cache.json
+model_catalog_cache.json
+managed_config_cache.json
+ui_startup_config.json
+utility_model_cache.json
+experiment_eval_cache.json
+experiment_held_eval_cache.json
+scheduled-loops.json
+goal.json
 mcp-cache.json
 mcp-npx-cache.json
+connector_bootstrap_cache.json
+.connector_bootstrap_cache.json.lock
+.last-cleanup
+
+# Host-state directories at any depth
+sessions/
+logs/
+cache/
+locks/
+shell-tool/
+worktrees/
+plugin-data/
+skills-registry-cache/
+npm/
+git/
 install/
 downloads/
-.last-cleanup
-*.bak.*
 
-# Vibe host state, if a checkout ever sits in ~/.vibe. Root-anchored rules
-# keep nested canonical sources trackable. /*.bak covers plain root backups;
-# the earlier *.bak.* rule covers dated backups.
-/config.toml
-/*.bak
-/hooks.toml
-/trusted_folders.toml
-/.trusted_folders.toml.lock
-/vibehistory
-/cache.toml
-/logs/
-/locks/
-/shell-tool/
-/worktrees/
-/plugin-data/
-/skills-registry-cache/
-/connector_bootstrap_cache.json
-/.connector_bootstrap_cache.json.lock
-/whoami_cache.json
-/model_catalog_cache.json
-/managed_config_cache.json
-/ui_startup_config.json
-/utility_model_cache.json
-/experiment_eval_cache.json
-/experiment_held_eval_cache.json
-/scheduled-loops.json
-/goal.json
-
+# Root owner state
+/.pi/
+/.openidea/
+/bin/
 /loops/
-# Observation bodies that must not be published; the tracked store is public.
 /observations/local/
-*.tgz
+
+# Runtime and dependency state
+node_modules/
 __pycache__/
 *.pyc
+*.tgz
+
+# Backups
+*.bak
+*.bak.*

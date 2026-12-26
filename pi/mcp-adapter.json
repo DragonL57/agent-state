@@ -1,7 +1,0 @@
-{
-  "mcpServers": {
-    "chrome-devtools": {
-      "lifecycle": "lazy-keep-alive"
-    }
-  }
-}

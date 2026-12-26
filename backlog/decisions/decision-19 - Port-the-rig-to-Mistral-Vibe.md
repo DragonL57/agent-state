@@ -2,7 +2,7 @@
 id: decision-19
 title: Port the rig to Mistral Vibe
 date: '2026-12-25T13:31:00Z'
-status: accepted
+status: superseded
 ---
 ## Context
 
