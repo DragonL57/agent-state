@@ -145,14 +145,30 @@ The rig can derive an opt-in Mistral Vibe host from the same canonical sources, 
 
 ### Vibe commands
 
+From the clone root, this example renders and inspects only disposable homes:
+
 ```bash
-export AGENT_STATE_DIR=~/agent-state
-python3 -I ~/agent-state/tools/state.py sync                            # unset selector: pi only, as before
-AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py sync     # derived Vibe home only
-AGENT_STATE_HOSTS=pi,vibe python3 -I ~/agent-state/tools/state.py sync  # both homes
-AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py check
-AGENT_STATE_HOSTS=vibe python3 -I ~/agent-state/tools/state.py info     # names each selected home
+(
+  set -euo pipefail
+  export AGENT_STATE_DIR="$PWD"
+  export AGENT_STATE_TEST=1
+  tmp="$(mktemp -d)"
+  trap 'rm -rf -- "$tmp"' EXIT
+  export HOME="$tmp/home"
+  export VIBE_HOME="$tmp/runtime-vibe"
+  export AGENT_PI_HOME="$tmp/pi"
+  export AGENT_VIBE_HOME="$tmp/vibe"
+  mkdir -p "$HOME" "$VIBE_HOME" "$AGENT_PI_HOME" "$AGENT_VIBE_HOME"
+  unset AGENT_STATE_HOSTS
+  python3 -I "$AGENT_STATE_DIR/tools/state.py" sync                            # unset selector: pi only
+  AGENT_STATE_HOSTS=vibe python3 -I "$AGENT_STATE_DIR/tools/state.py" sync     # derived Vibe home only
+  AGENT_STATE_HOSTS=pi,vibe python3 -I "$AGENT_STATE_DIR/tools/state.py" sync  # both disposable homes
+  AGENT_STATE_HOSTS=vibe python3 -I "$AGENT_STATE_DIR/tools/state.py" check
+  AGENT_STATE_HOSTS=vibe python3 -I "$AGENT_STATE_DIR/tools/state.py" info     # names each selected home
+)
 ```
+
+Every real-home sync or cutover requires fresh explicit owner approval of the current exact owner-read manifest. Do not remove the temporary-home overrides or run against the default homes without that approval and manifest.
 
 ## pi setup
 

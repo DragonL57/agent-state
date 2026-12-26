@@ -98,10 +98,93 @@ test("the measure home holds only rendered files and existing runtime links", ()
 });
 
 
+test("_build_home preserves the non-test fallback only under a temporary HOME", () => {
+	const parent = mkdtempSync(join(tmpdir(), "measure-non-test-home-"));
+	const home = join(parent, "home");
+	const ambientHome = join(parent, "ambient-home");
+	const install = join(ambientHome, ".pi", "agent", "install");
+	mkdirSync(home);
+	mkdirSync(install, { recursive: true });
+	const script = String.raw`
+import importlib.util, os, sys
+from pathlib import Path
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location('agent_state_measure_non_test_home', sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+home = Path(sys.argv[2])
+ambient = Path(sys.argv[3])
+os.environ.pop('AGENT_STATE_TEST', None)
+os.environ.pop('AGENT_PI_HOME', None)
+os.environ['HOME'] = str(ambient)
+with patch.object(module.Path, 'home', return_value=ambient), \
+     patch.object(module.STATE, 'render_pi', return_value=[]) as render:
+    written = module._build_home(home)
+assert written == []
+render.assert_called_once()
+link = home / 'install'
+assert link.is_symlink(), 'non-test fallback did not link the temporary install directory'
+assert os.readlink(link) == str(ambient / '.pi' / 'agent' / 'install')
+assert sorted(path.name for path in home.iterdir()) == ['install']
+print('non-test temporary-home fallback OK')
+`;
+	try {
+		const env = { ...cleanEnv(), HOME: ambientHome };
+		delete env.AGENT_STATE_TEST;
+		delete env.AGENT_PI_HOME;
+		delete env.AGENT_STATE_DIR;
+		const result = spawnSync("python3", ["-I", "-c", script, SCRIPT, home, ambientHome], { encoding: "utf8", env });
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /non-test temporary-home fallback OK/);
+	} finally {
+		rmSync(parent, { recursive: true, force: true });
+	}
+});
+
+test("_build_home refuses test mode without an explicit pi home before any fallback read or link", () => {
+	const parent = mkdtempSync(join(tmpdir(), "measure-missing-home-"));
+	const home = join(parent, "home");
+	const ambientHome = join(parent, "ambient-home");
+	mkdirSync(home);
+	mkdirSync(ambientHome);
+	const script = String.raw`
+import importlib.util, os, sys
+from pathlib import Path
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location('agent_state_measure_missing_home', sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+home = Path(sys.argv[2])
+os.environ['AGENT_STATE_TEST'] = '1'
+os.environ.pop('AGENT_PI_HOME', None)
+with patch.object(module.Path, 'home', side_effect=AssertionError('Path.home() fallback was read')), \
+     patch.object(module.STATE, 'render_pi', side_effect=AssertionError('render_pi was called')), \
+     patch.object(module.os, 'symlink', side_effect=AssertionError('a home link was created')):
+    try:
+        module._build_home(home)
+    except SystemExit as error:
+        assert 'AGENT_PI_HOME' in str(error) and 'AGENT_STATE_TEST=1' in str(error), str(error)
+    else:
+        raise AssertionError('missing AGENT_PI_HOME was accepted')
+assert list(home.iterdir()) == [], 'refusal wrote into the target home'
+print('missing-home refusal OK')
+`;
+	try {
+		const env = { ...cleanEnv(), AGENT_STATE_TEST: "1", HOME: ambientHome };
+		delete env.AGENT_PI_HOME;
+		delete env.AGENT_STATE_DIR;
+		const result = spawnSync("python3", ["-I", "-c", script, SCRIPT, home], { encoding: "utf8", env });
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /missing-home refusal OK/);
+	} finally {
+		rmSync(parent, { recursive: true, force: true });
+	}
+});
+
 test("_run hands an isolated explicit pi home to the captured launcher", () => {
 	const parent = mkdtempSync(join(tmpdir(), "measure-launcher-parent-"));
 	const script = String.raw`
-import importlib.util, json, os, sys, tempfile
+import importlib.util, os, sys, tempfile
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('agent_state_measure_launcher', sys.argv[1])
 module = importlib.util.module_from_spec(spec)
@@ -119,28 +202,38 @@ os.environ["AGENT_VIBE_HOME"] = str(parent / "ambient-override")
 os.environ["VIBE_HOME"] = str(parent / "ambient-vibe")
 os.environ["HOME"] = str(parent / "ambient-home")
 os.environ["PI_BIN"] = str(fake_pi)
+os.environ["PI_CODING_AGENT_DIR"] = str(parent / "ambient-pi-dir")
+os.environ["AGENT_STATE_DIR"] = str(parent / "ambient-state")
 try:
     written = module._build_home(home)
-    captured = {"calls": 0}
+    captured = {"calls": 0, "envs": []}
     def fake_popen(args, **kwargs):
         captured["calls"] += 1
         captured["args"] = args
+        captured["envs"].append(kwargs["env"])
         captured.update(kwargs)
         return object()
     module.subprocess.Popen = fake_popen
+    os.environ.pop("AGENT_VIBE_HOME", None)
     module._run(home, 12345, written)
     assert captured["calls"] == 1
+    assert "AGENT_VIBE_HOME" not in captured["envs"][0], "missing-default scenario raised or leaked AGENT_VIBE_HOME"
+    os.environ["AGENT_VIBE_HOME"] = str(parent / "ambient-override")
+    module._run(home, 12345, written)
+    assert captured["calls"] == 2
     env = captured["env"]
-    summary = {key: env.get(key) for key in ("AGENT_PI_HOME", "HOME", "VIBE_HOME", "AGENT_STATE_TEST")}
-    summary["AGENT_STATE_HOSTS_present"] = "AGENT_STATE_HOSTS" in env
-    summary["AGENT_VIBE_HOME_present"] = "AGENT_VIBE_HOME" in env
-    print(json.dumps(summary, sort_keys=True))
+    assert "AGENT_VIBE_HOME" not in env, "hostile-set scenario leaked AGENT_VIBE_HOME"
     resolved = module.STATE.home_for("pi", env)
     assert resolved == home.resolve(), (resolved, home.resolve())
     assert env["AGENT_PI_HOME"] == str(home.resolve())
     assert env["AGENT_PI_HOME"] != str(parent)
     assert env["HOME"] == str(home.resolve())
-    assert env["VIBE_HOME"] == str(home.resolve() / ".vibe-test")
+    assert Path(env["VIBE_HOME"]).resolve().is_relative_to(home.resolve())
+    assert env["VIBE_HOME"] != str(parent / "ambient-vibe")
+    assert env["PI_CODING_AGENT_DIR"] == str(home.resolve())
+    assert env["PI_CODING_AGENT_DIR"] != str(parent / "ambient-pi-dir")
+    assert env["AGENT_STATE_DIR"] == str(module.ROOT)
+    assert env["AGENT_STATE_DIR"] != str(parent / "ambient-state")
     assert env["AGENT_STATE_TEST"] == "1"
     assert "AGENT_STATE_HOSTS" not in env
     assert "AGENT_VIBE_HOME" not in env

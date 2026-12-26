@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { assertCheckIds, assertProfileInstructions, assertReviewingCheckIds } from "./review-rule-helpers.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const MANAGER = new URL("../tools/state.py", import.meta.url).pathname;
@@ -61,7 +62,17 @@ const EXCLUDED_SKILLS = [
 	"project-knowledge",
 	"verify-app",
 ];
-const EXCLUDED_EXTENSION_CAPABILITIES = ["pi-state", "pi-compact-at", "websearch"];
+const EXCLUDED_EXTENSION_CAPABILITIES = [
+	"pi-state",
+	"pi-compact-at",
+	"websearch",
+	"pi-hashline-edit-pro",
+	"pi-mcp-adapter",
+	"pi-background-tasks",
+	"rpiv-todo",
+	"builtin:codemode",
+	"builtin:tool-search",
+];
 const EXTENSION_CLAIM_PATTERN = /\bextension\s+capabilit(?:y|ies)\s+(?:are|is)\s+(?:available|enabled|ported|planned)/i;
 const FORBIDDEN_PATTERNS = [
 	/\bwebfetch\b/i,
@@ -342,13 +353,8 @@ test("Vibe owner-read gate carries all eight sensitive paths in tracked and deri
 	assert.equal(forbiddenScanText("HARNESS.md", allowed, /\bExa\b/i), allowed, "unrelated pattern received an exemption");
 	const changedDescription = allowed.replace("tracked", "canonical");
 	assert.equal(forbiddenScanText("HARNESS.md", changedDescription, pathPattern), changedDescription, "changed description hid the modified line");
+	assert.equal(forbiddenScanText("contract", allowed, pathPattern), allowed, "non-HARNESS surface received the HARNESS-only exemption");
 });
-
-function assertCheckIds(text, role, ids) {
-	for (const id of ids) {
-		assert.ok(text.includes(`**${id}`) || text.includes(`| ${id} |`), `${role} is missing ${id}`);
-	}
-}
 
 test("the real overlay uses only canonical keys and old/new fragments", () => {
 	const overlay = JSON.parse(readFileSync(OVERLAY, "utf8"));
@@ -401,6 +407,7 @@ test("the real derived surface renders exactly twelve profiles and one skill", (
 		assert.deepEqual(Object.keys(surface.profiles).sort(), [...ROLES].sort());
 		assert.deepEqual(surface.skillDirectories, ["agent-state"]);
 		for (const [role, profile] of Object.entries(surface.profiles)) {
+			assertProfileInstructions(role, profile.instructions);
 			assert.deepEqual(Object.keys(profile).sort(), ["agent_type", "description", "enabled_tools", "instructions"].sort(), role);
 			assert.equal(profile.agent_type, "subagent", role);
 			assert.ok(profile.description.trim(), role);
@@ -457,7 +464,7 @@ test("every derived role preserves its routed checks and report formats", () => 
 		}
 		for (const role of REVIEWERS) {
 			const text = surface.profiles[role].instructions;
-			assertCheckIds(text, role, ["E1", "E2", "E3", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]);
+			assertReviewingCheckIds(text, role, ["E1", "E2", "E3", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]);
 			for (const phrase of ["## Report format", "## Verdict", "## Findings", "## Good", "## Coverage", "- Checked:", "- Unverified:", "- Turns:"]) {
 				assert.ok(text.includes(phrase), `${role} is missing report format ${phrase}`);
 			}
@@ -634,10 +641,12 @@ test("canonical safety, observation, and routed sketch procedures survive", () =
 test("derived procedures use only verified Vibe transport and explicit named children", () => {
 	assert.equal(savedWorkflowClaim("Saved workflows, other skills, and integrations are later/UNVERIFIED."), false);
 	assert.equal(savedWorkflowClaim("No saved workflow or automatic scheduler is claimed."), false);
-	assert.equal(savedWorkflowClaim("Do not launch the saved workflow by name."), false);
+	assert.equal(savedWorkflowClaim("Do not invoke the saved workflow by name."), false);
 	assert.equal(savedWorkflowClaim("Invoke the saved workflow by name."), true);
 	assert.equal(savedWorkflowClaim("The workflow runs one scout per area."), true);
 	assert.equal(savedWorkflowClaim("The saved workflow is excluded but available."), true);
+	assert.equal(savedWorkflowClaim("The saved workflow is claimed."), true);
+	assert.equal(savedWorkflowClaim("The saved workflow is not planned; it runs nightly."), true);
 	withDerivedSurface(({ surface }) => {
 		for (const [name, text] of outputEntries(surface)) {
 			assert.equal(savedWorkflowClaim(text), false, `${name} claims saved-workflow execution`);
@@ -676,6 +685,7 @@ test("extension negative scans distinguish exclusions from capability claims", (
 	assert.equal(extensionCapabilityClaim("`pi-state` is excluded entirely, not later port work.", "pi-state"), false);
 	assert.equal(extensionCapabilityClaim("`pi-state` is available on Vibe.", "pi-state"), true);
 	assert.equal(extensionCapabilityClaim("Load `pi-state` for state.", "pi-state"), true);
+	assert.equal(extensionCapabilityClaim("`pi-state` can be loaded.", "pi-state"), true);
 	assert.equal(extensionCapabilityClaim("`pi-state` is excluded but available.", "pi-state"), true);
 	assert.doesNotMatch("Host extension capabilities are excluded entirely, not later port work.", EXTENSION_CLAIM_PATTERN);
 	assert.match("Host extension capabilities are available on Vibe.", EXTENSION_CLAIM_PATTERN);

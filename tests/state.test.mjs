@@ -17,6 +17,8 @@ const IDENTITY = {
 };
 const AMBIENT_HOST_VARIABLES = [
 	"AGENT_STATE_HOSTS",
+	"AGENT_PI_HOME",
+	"AGENT_STATE_DIR",
 	"AGENT_VIBE_HOME",
 	"VIBE_HOME",
 	"AGENT_CLAUDE_HOME",
@@ -36,10 +38,13 @@ function cleanEnv(overrides = {}) {
 	for (const name of AMBIENT_HOST_VARIABLES) {
 		if (!Object.hasOwn(overrides, name)) delete env[name];
 	}
+	for (const name of Object.keys(env)) {
+		if (name.startsWith("GIT_") && !Object.hasOwn(IDENTITY, name) && !Object.hasOwn(overrides, name)) delete env[name];
+	}
 	if (!Object.hasOwn(overrides, "HOME")) env.HOME = TEST_HOME;
 	if (!Object.hasOwn(overrides, "VIBE_HOME")) env.VIBE_HOME = TEST_VIBE_HOME;
-	env.GIT_CONFIG_GLOBAL = "/dev/null";
-	env.GIT_CONFIG_SYSTEM = "/dev/null";
+	if (!Object.hasOwn(overrides, "GIT_CONFIG_GLOBAL")) env.GIT_CONFIG_GLOBAL = "/dev/null";
+	if (!Object.hasOwn(overrides, "GIT_CONFIG_SYSTEM")) env.GIT_CONFIG_SYSTEM = "/dev/null";
 	return env;
 }
 
@@ -58,6 +63,64 @@ test("AC3 cleanEnv defaults HOME unless explicitly overridden", () => {
 	assert.equal(Object.hasOwn(process.env, "HOME"), hadHome);
 });
 
+test("cleanEnv scrubs ambient host and Git variables but preserves explicit overrides", () => {
+	const names = [
+		"AGENT_STATE_HOSTS",
+		"AGENT_PI_HOME",
+		"AGENT_STATE_DIR",
+		"AGENT_VIBE_HOME",
+		"VIBE_HOME",
+		"AGENT_CLAUDE_HOME",
+		"AGENT_OMP_HOME",
+		"PI_CODING_AGENT_DIR",
+		"PI_STATE_DIR",
+		"GIT_DIR",
+		"GIT_WORK_TREE",
+		"GIT_INDEX_FILE",
+		"GIT_OBJECT_DIRECTORY",
+		"GIT_CONFIG_COUNT",
+	];
+	const saved = new Map(names.map((name) => [name, process.env[name]]));
+	try {
+		for (const name of names) process.env[name] = `ambient-${name}`;
+		const env = cleanEnv();
+		for (const name of names) {
+			if (name === "VIBE_HOME") assert.equal(env[name], TEST_VIBE_HOME, "VIBE_HOME lost its disposable default");
+			else assert.ok(!Object.hasOwn(env, name), `${name} leaked into cleanEnv`);
+			assert.equal(cleanEnv({ [name]: "explicit" })[name], "explicit", `${name} lost its intentional override`);
+		}
+		assert.equal(env.VIBE_HOME, TEST_VIBE_HOME);
+		assert.equal(cleanEnv({ VIBE_HOME: "explicit-vibe" }).VIBE_HOME, "explicit-vibe");
+		assert.equal(env.GIT_CONFIG_GLOBAL, "/dev/null");
+		assert.equal(env.GIT_CONFIG_SYSTEM, "/dev/null");
+	} finally {
+		for (const [name, value] of saved) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	}
+});
+
+test("manager ignores an ambient pi home and leaves its canary untouched", () => {
+	const root = fixture();
+	const ambient = mkdtempSync(join(tmpdir(), "agent-ambient-pi-"));
+	const canary = join(ambient, "CANARY");
+	const previous = process.env.AGENT_PI_HOME;
+	writeFileSync(canary, "untouched\n");
+	process.env.AGENT_PI_HOME = ambient;
+	try {
+		const result = manager(root, "sync");
+		assert.equal(result.code, 0, result.err);
+		assert.equal(readFileSync(canary, "utf8"), "untouched\n");
+		assert.deepEqual(readdirSync(ambient), ["CANARY"], "manager rendered into the ambient home");
+	} finally {
+		if (previous === undefined) delete process.env.AGENT_PI_HOME;
+		else process.env.AGENT_PI_HOME = previous;
+		rmSync(root, { recursive: true, force: true });
+		rmSync(ambient, { recursive: true, force: true });
+	}
+});
+
 function git(root, ...args) {
 	const env = { ...cleanEnv(), ...IDENTITY };
 	return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", env }).trim();
@@ -69,14 +132,20 @@ function literal(path) {
 }
 
 function manager(root, ...args) {
-	// A throwaway pi home: AGENT_STATE_TEST=1 refuses to render without
-	// AGENT_PI_HOME, and these tests do not inspect that home. A test that
-	// does inspect it sets AGENT_PI_HOME itself and keeps it.
-	const own = !process.env.AGENT_PI_HOME;
-	const pi = process.env.AGENT_PI_HOME ?? mkdtempSync(join(tmpdir(), "agent-pi-"));
+	// Every default home is disposable and owned by this call. Ambient home
+	// variables are never reused as authorization to render.
+	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
+	try {
+		return managerAtHome(pi, root, ...args);
+	} finally {
+		rmSync(pi, { recursive: true, force: true });
+	}
+}
+
+/** The manager with an intentional, test-owned pi home. */
+function managerAtHome(pi, root, ...args) {
 	const env = { ...cleanEnv(), ...IDENTITY, AGENT_STATE_DIR: root, AGENT_STATE_TEST: "1", AGENT_PI_HOME: pi };
 	const result = spawnSync("python3", ["-I", MANAGER, ...args], { env, encoding: "utf8" });
-	if (own) rmSync(pi, { recursive: true, force: true });
 	return { code: result.status, out: result.stdout, err: result.stderr };
 }
 
@@ -415,9 +484,8 @@ test("snapshot with nothing changed says so and does not commit", () => {
 test("sync renders the pi home and check reports a stale copy", () => {
 	const root = fixture();
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
-	process.env.AGENT_PI_HOME = pi;
 	try {
-		let result = manager(root, "sync");
+		let result = managerAtHome(pi, root, "sync");
 		assert.equal(result.code, 0, result.err);
 		const piContract = readFileSync(join(pi, "AGENTS.md"), "utf8");
 		assert.match(piContract, /^# Contract\n\nRead the playbooks\.\n/);
@@ -429,18 +497,17 @@ test("sync renders the pi home and check reports a stale copy", () => {
 			assert.ok(!text.includes("{{AGENT_STATE}}"), `${rel} keeps no token`);
 		}
 
-		result = manager(root, "check");
+		result = managerAtHome(pi, root, "check");
 		assert.equal(result.code, 0, "a fresh render is not drift");
 
 		writeFileSync(join(pi, "AGENTS.md"), "# hand edit\n");
-		result = manager(root, "check");
+		result = managerAtHome(pi, root, "check");
 		assert.equal(result.code, 1);
 		assert.match(result.out, new RegExp("the pi copy at " + literal(join(pi, "AGENTS.md")) + " is stale"));
 
-		manager(root, "sync");
-		assert.equal(manager(root, "check").code, 0);
+		managerAtHome(pi, root, "sync");
+		assert.equal(managerAtHome(pi, root, "check").code, 0);
 	} finally {
-		delete process.env.AGENT_PI_HOME;
 		rmSync(root, { recursive: true, force: true });
 		rmSync(pi, { recursive: true, force: true });
 	}
@@ -1018,19 +1085,18 @@ test("pull refuses a dirty tree and fast-forwards a clean one", () => {
 		git(other, "commit", "-qm", "chore: v2");
 		git(other, "push", "-q");
 
-		process.env.AGENT_PI_HOME = join(origin, "pihome");
+		const pihome = join(origin, "pihome");
 		writeFileSync(join(clone, "dirty.txt"), "x");
-		let result = manager(clone, "pull");
+		let result = managerAtHome(pihome, clone, "pull");
 		assert.equal(result.code, 1);
 		assert.match(result.err, /dirty/);
 
 		rmSync(join(clone, "dirty.txt"));
-		result = manager(clone, "pull");
+		result = managerAtHome(pihome, clone, "pull");
 		assert.equal(result.code, 0, result.err);
 		assert.match(readFileSync(join(clone, "pi", "AGENTS.md"), "utf8"), /v2/);
 		assert.ok(existsSync(join(origin, "pihome", "AGENTS.md")), "the pull rendered the pi home");
 
-		delete process.env.AGENT_PI_HOME;
 		rmSync(seed, { recursive: true, force: true });
 		rmSync(other, { recursive: true, force: true });
 		rmSync(origin, { recursive: true, force: true });
@@ -1043,7 +1109,6 @@ test("pull refuses a dirty tree and fast-forwards a clean one", () => {
 test("a rendered file names a target that exists on this machine", () => {
 	const root = fixture();
 	const pi = mkdtempSync(join(tmpdir(), "agent-pi-"));
-	process.env.AGENT_PI_HOME = pi;
 	// A `~/` path in a rendered file, resolved against a temp HOME so the
 	// check's `~/` branch runs without touching the real home.
 	const fakeHome = mkdtempSync(join(tmpdir(), "agent-fakehome-"));
@@ -1068,7 +1133,7 @@ test("a rendered file names a target that exists on this machine", () => {
 		);
 		git(root, "add", "-A");
 		git(root, "commit", "-qm", "chore: target");
-		const result = manager(root, "sync");
+		const result = managerAtHome(pi, root, "sync");
 		assert.equal(result.code, 0, result.err);
 		for (const rel of ["agents/worker.md", "prompts/duo.md", "skills/example/SKILL.md"]) {
 			const source = readFileSync(join(root, "pi", rel), "utf8");
@@ -1098,7 +1163,6 @@ test("a rendered file names a target that exists on this machine", () => {
 		assert.ok(tilde > 0, "the `~/` branch of the check ran");
 
 	} finally {
-		delete process.env.AGENT_PI_HOME;
 		rmSync(root, { recursive: true, force: true });
 		rmSync(pi, { recursive: true, force: true });
 		rmSync(fakeHome, { recursive: true, force: true });

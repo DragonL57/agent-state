@@ -14,8 +14,10 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8");
 const TEST_ENV_ROOT = mkdtempSync(join(tmpdir(), "rig-workflows-env-"));
 const TEST_HOME = join(TEST_ENV_ROOT, "home");
 const TEST_VIBE_HOME = join(TEST_ENV_ROOT, "vibe");
+const TEST_AGENT_VIBE_HOME = join(TEST_ENV_ROOT, "agent-vibe");
 mkdirSync(TEST_HOME, { recursive: true });
 mkdirSync(TEST_VIBE_HOME, { recursive: true });
+mkdirSync(TEST_AGENT_VIBE_HOME, { recursive: true });
 process.on("exit", () => rmSync(TEST_ENV_ROOT, { recursive: true, force: true }));
 function cleanEnv(overrides = {}) {
 	const env = Object.assign({}, process.env, overrides);
@@ -24,8 +26,27 @@ function cleanEnv(overrides = {}) {
 	}
 	if (!Object.hasOwn(overrides, "HOME")) env.HOME = TEST_HOME;
 	if (!Object.hasOwn(overrides, "VIBE_HOME")) env.VIBE_HOME = TEST_VIBE_HOME;
+	if (!Object.hasOwn(overrides, "AGENT_VIBE_HOME")) env.AGENT_VIBE_HOME = TEST_AGENT_VIBE_HOME;
 	return env;
 }
+
+test("cleanEnv scrubs the selector and defaults the Vibe render home under the temporary root", () => {
+	const previousSelector = process.env.AGENT_STATE_HOSTS;
+	process.env.AGENT_STATE_HOSTS = "vibe";
+	try {
+		const env = cleanEnv();
+		assert.equal(env.HOME, TEST_HOME);
+		assert.equal(env.VIBE_HOME, TEST_VIBE_HOME);
+		assert.equal(env.AGENT_VIBE_HOME, TEST_AGENT_VIBE_HOME);
+		assert.ok(env.AGENT_VIBE_HOME.startsWith(`${TEST_ENV_ROOT}/`));
+		assert.ok(!Object.hasOwn(env, "AGENT_STATE_HOSTS"));
+		const override = join(TEST_ENV_ROOT, "override-agent-vibe");
+		assert.equal(cleanEnv({ AGENT_VIBE_HOME: override }).AGENT_VIBE_HOME, override);
+	} finally {
+		if (previousSelector === undefined) delete process.env.AGENT_STATE_HOSTS;
+		else process.env.AGENT_STATE_HOSTS = previousSelector;
+	}
+});
 
 function isLiteralMetaValue(node) {
 	if (!node) return false;

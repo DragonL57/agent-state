@@ -1547,3 +1547,67 @@ print("round-1 LF boundaries OK")
 	assert.equal(result.code, 0, result.err);
 	assert.match(result.out, /round-1 LF boundaries OK/);
 });
+
+test("snapshot scans tracked-unmodified JSON before staging an unrelated change", () => {
+	const root = fixture();
+	const { pi, vibe } = homes();
+	try {
+		mkdirSync(join(root, "backlog", "tasks"), { recursive: true });
+		writeFileSync(join(root, "backlog", "tasks", "task-1 - Test.md"), "---\nid: TASK-1\n---\n");
+		writeFileSync(join(root, "tracked-secret.json"), '{"token":"literal-tracked-unmodified"}\n');
+		git(root, "add", "-A");
+		git(root, "commit", "-qm", "add tracked fixture");
+		writeFileSync(join(root, "unrelated.txt"), "unrelated change\n");
+		const index = readFileSync(join(root, ".git", "index"));
+		const result = run(root, pi, vibe, ["snapshot", "TASK-1 refusal"], "pi");
+		assert.equal(result.code, 1, result.out);
+		assert.match(result.err, /Literal secrets/);
+		assert.match(result.err, /tracked-secret\.json/);
+		assert.ok(!result.err.includes("literal-tracked-unmodified"), "snapshot echoed its input");
+		assert.ok(!result.out.includes("literal-tracked-unmodified"), "snapshot echoed its input to stdout");
+		assert.ok(index.equals(readFileSync(join(root, ".git", "index"))), "snapshot changed the index");
+	} finally {
+		cleanup(root, pi, vibe);
+	}
+});
+
+test("snapshot refuses invalid UTF-8 with one clean diagnostic", () => {
+	const root = fixture();
+	const { pi, vibe } = homes();
+	try {
+		writeFileSync(join(root, "new-untracked.json"), Buffer.from([0xff, 0xfe]));
+		const index = readFileSync(join(root, ".git", "index"));
+		const result = run(root, pi, vibe, ["snapshot", "chore: refusal"], "pi");
+		assert.equal(result.code, 1, result.out);
+		assert.match(result.err, /invalid UTF-8/);
+		assert.equal(result.err.trim().split("\n").length, 1, result.err);
+		assert.doesNotMatch(result.err, /Traceback/);
+		assert.ok(index.equals(readFileSync(join(root, ".git", "index"))), "snapshot changed the index");
+	} finally {
+		cleanup(root, pi, vibe);
+	}
+});
+
+test("Vibe overlay closed skill and tool surfaces refuse invalid additions", () => {
+	const source = LOAD_STATE + String.raw`
+def refuse(data, expected):
+    try:
+        m.Overlay(data)
+    except m.StateError as error:
+        assert expected in str(error), (expected, str(error))
+    else:
+        raise AssertionError(f"accepted {data!r}")
+
+refuse({"skill_allowlist": ["agent-state", "other"]}, "minimal Vibe surface")
+refuse({"skill_allowlist": ["agent-state", "agent-state"]}, "contains duplicates")
+refuse({"skill_allowlist": []}, "non-empty array")
+refuse({"tool_map": {"unknown": ["bash"]}}, "unknown canonical tool")
+refuse({"tool_map": {"bash": 1}}, "must be a string or array")
+refuse({"tool_map": {"bash": [""]}}, "contains an invalid name")
+refuse({"tool_map": {"bash": ["bash", "bash"]}}, "contains duplicates")
+print("closed skill and tool surfaces OK")
+`;
+	const result = probe(source);
+	assert.equal(result.code, 0, result.err);
+	assert.match(result.out, /closed skill and tool surfaces OK/);
+});

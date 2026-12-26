@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@thelong'
 created_date: '2026-12-25T12:01:00Z'
-updated_date: '2026-12-25T14:36:00Z'
+updated_date: '2026-12-25T17:05:00Z'
 labels: []
 dependencies:
   - TASK-73
@@ -200,4 +200,6 @@ Minor outcomes: accept deterministic StateError for non-string/mixed keys, parse
 No correction for these new findings has been applied. The earlier measure_surface launcher fix remains applied and delta-clean. Full final npm, root-inclusive pi baseline, dual-host sync/check, S/A/D batches, owner read, commit, and push remain Unverified. No real-home manager sync, source commit, or port-branch push occurred.
 
 Handoff: the owner selected a fresh follow-up task. TASK-77 - Complete the Mistral Vibe rig port after renderer hardening is now In Progress and owns the V2/V3 corrections, fresh reviews, remaining verification, and any eventually authorized local commit. TASK-76 remains stopped and incomplete at its 2026-12-25T14:34:30Z cap; do not resume or rewrite its riglog ledger. TASK-77 depends on completed TASK-73, not on TASK-76. All uncommitted work and the delta-clean measure_surface correction are preserved.
+
+Handoff erratum (2026-12-25T17:05:04Z): TASK-77 is also stopped/incomplete; TASK-78 is the sole active owner of the port completion. The earlier TASK-77 handoff in these notes is historical, not current authorization. TASK-76 and TASK-77 riglog ledgers must not be resumed or rewritten. Earlier resume authorizations, review approvals, and owner-read approvals are historical only; fresh explicit owner approval is required for new sync, commit, or push actions.
 <!-- SECTION:NOTES:END -->

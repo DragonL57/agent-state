@@ -128,9 +128,9 @@ The clone at <root> sits inside the home it renders (<home>). Clone beside the h
 
 `sync` and `pull` exit 1 with that error; `pull` performs its Git fast-forward before the render guard runs. `status` prints `cannot render: <error>` beside the Git summary, and `check` prints `agent-state: <error>` and exits 1. Clone beside the home, for example `~/agent-state`, and set `AGENT_STATE_DIR` when the clone lives elsewhere. The check runs on resolved paths, so a symlinked home or a `..` in `AGENT_PI_HOME` cannot hide the nesting.
 
-## The derived Vibe home (TASK-76)
+## The derived Vibe home
 
-The clone can also render an opt-in Mistral Vibe home derived from the same canonical sources. The authoritative product truth is `backlog/docs/specs/vibe-host.md`; this section owns the Vibe render map, selector matrix, overlay order, profile schema, and combined validation. Pi rendering above is unchanged, and an unset selector still renders only the pi home byte-for-byte.
+The clone can also render an opt-in Mistral Vibe home derived from the same canonical sources. The authoritative product truth is `backlog/docs/specs/vibe-host.md`; this section summarizes operational use, while that specification owns the normative contract and prevails if wording differs. Pi rendering above is unchanged, and an unset selector still renders only the pi home byte-for-byte.
 
 ### Host selection matrix
 
@@ -152,7 +152,7 @@ The contract is closed and order-sensitive: only unset, `pi`, `vibe`, and `pi,vi
 
 ### Vibe source and output map
 
-| Vibe home path | Canonical source | Derivation |
+| Vibe home path | Source | Derivation |
 | --- | --- | --- |
 | `AGENTS.md` | `pi/AGENTS.md` | Include expansion, exact contract overlays from `vibe/overlay.json`, token rewrite. Required; a missing source is an error before any write. |
 | `HARNESS.md` | `vibe/HARNESS.md` | Small host header plus ordered canonical includes; include expansion, focused harness overlays, token rewrite. A missing source prunes the home copy only when no harness overlay fragments target it; targeting fragments refuse before any write. |
@@ -176,7 +176,7 @@ Instruction-limit enforcement is owned separately from profile parsing and must 
 
 ### Owned trees and host-only preservation
 
-`agents/` and `skills/agent-state/` in the Vibe home are renderer-owned trees, plus the mapped `AGENTS.md` and `HARNESS.md` leaves. Removed sources, hand-placed files, and empty orphan directories inside owned trees are drift and `sync` prunes them. Unknown root files and every host-only file survive: Vibe `config.toml`, `hooks.toml`, `trusted_folders.toml`, `.env`, `vibehistory`, logs, sessions, locks, caches, `shell-tool/`, `worktrees/`, plugin data, and every unmapped file or symlink target are preserved and never read for rendering. Source or owned-tree symlinks abort before writes; a mapped leaf symlink is replaced without touching its target.
+`agents/` and `skills/agent-state/` in the Vibe home are renderer-owned trees, plus the mapped `AGENTS.md` and `HARNESS.md` leaves. Removed sources, hand-placed files, and empty orphan directories inside owned trees are drift and `sync` prunes them. Unknown root files, host-only files, and unmapped files outside those owned trees survive: Vibe `config.toml`, `hooks.toml`, `trusted_folders.toml`, `.env`, `vibehistory`, logs, sessions, locks, caches, `shell-tool/`, `worktrees/`, and plugin data are preserved and never read for rendering. Symlink targets are not touched. Source or owned-tree symlinks abort before writes; a mapped leaf symlink is replaced without touching its target.
 
 ### Combined prewrite validation
 
@@ -184,7 +184,7 @@ Every selected plan is built and fully validated before any write to any home. E
 
 ### Temporary pi+vibe sync and check
 
-Use fresh temporary homes and a scrubbed environment; never point the manager at the owner's real homes. Test/renderer processes use temporary homes only and TASK-76 performs no real-home manager sync, but host-managed Vibe session logging may independently write real `~/.vibe` logs; those logs are not inspected.
+Use fresh temporary homes and a scrubbed environment for tests. A temporary-home test render with `AGENT_STATE_TEST=1` is allowed when the current brief explicitly requests it; `AGENT_STATE_TEST=1` test/renderer processes always use temporary homes. TASK-76/TASK-77 performed no real-home manager sync. TASK-78 records one separate owner-approved Vibe-only real-home sync exception at revision `3843b3dd98a0363910b2cbb9290f50062e3b72b85f853e3e6302f0ee4bfb8309`; pi was not synced and no commit or push occurred. Any further real-home cutover requires fresh explicit owner approval and a current manifest. Host-managed Vibe session logging may independently write real `~/.vibe` logs; those logs are not inspected.
 
 ```bash
 root="$PWD"
@@ -209,7 +209,7 @@ With `AGENT_STATE_TEST=1`, every selected home override must be set or the manag
 
 ### Pi baseline preservation
 
-The immutable 168-file pi baseline is compared by relative paths, bytes, and modes, including missing/extra entries, for both omitted-selector and explicit-`pi` runs; zero differences are required. `git diff --exit-code -- extensions pi .rig pi/HARNESS.md` must pass: `extensions/`, canonical pi content, and `pi/HARNESS.md` stay zero-diff. Vibe 3.2.9 is the only runtime evidence target; other Vibe versions and effective shell permissions are UNVERIFIED, and TASK-76 performs no real-home manager sync (host-managed Vibe session logging may independently write real `~/.vibe` logs, which are not inspected).
+The immutable 168-file pi baseline comparison is root-inclusive and covers the root mode, relative paths, bytes, modes, and missing/extra entries for both omitted-selector and explicit-`pi` runs; zero differences are required. `git diff --exit-code -- extensions pi .rig pi/HARNESS.md` must pass: `extensions/`, canonical pi content, and `pi/HARNESS.md` stay zero-diff. Vibe 3.2.9 is the only runtime evidence target; other Vibe versions and effective shell permissions are UNVERIFIED. TASK-78 records the single approved Vibe-only exception; any further real-home cutover requires fresh explicit owner approval and a current manifest (host-managed Vibe session logging may independently write real `~/.vibe` logs, which are not inspected).
 
 ## Hermetic test and check
 
