@@ -455,6 +455,86 @@ test("check-plan accepts the fixture graph", (t) => {
 	assert.equal(result.stderr, "");
 });
 
+test("check-plan validates Vibe budget declarations", (t) => {
+	const env = setup();
+	t.after(() => rmSync(env.root, { recursive: true, force: true }));
+	const one = (file = "src/a.py", turns = 40, id = "A", waits = "none") =>
+		`${id} | files=${file} | waits=${waits} | check=node --test tests/a.test.mjs | isolation=shared | turns=${turns}`;
+	const two = `${one("src/a.py", 20)}\n${one("src/b.py", 20, "B", "A")}`;
+	const focused = "mode=focused, children=4, reviews=2, corrections=1, turns=40, minutes=30";
+	const standard = "mode=standard, children=3, reviews=2, corrections=1, turns=80, minutes=60";
+	const card = (budget, host = "vibe") => [
+		"```text",
+		"Goal: Fixture.",
+		...(host === null ? [] : [`Host: ${host}`]),
+		...(budget === null ? [] : [`Budget: ${budget}`]),
+		"```",
+		"",
+	];
+	const write = (budget, { host = "vibe", block = one(), extra = [] } = {}) => {
+		writeTask(env.root, {
+			block,
+			fanout: block.includes("\n") ? DEFAULT_FANOUT : "Fan-out: one unit, because fixture.",
+			planExtra: [...card(budget, host), ...extra],
+		});
+		mkdirSync(join(env.root, "vibe"), { recursive: true });
+		writeFileSync(
+			join(env.root, "vibe", "HARNESS.md"),
+			"# Fixture\n\n## Owner-read gate and sensitive paths\n\n- `vibe/HARNESS.md`: fixture.\n- `custom/sensitive`: fixture.\n\n## Next\n",
+		);
+	};
+	const check = () => run(env, ["check-plan", "TASK-60"]);
+
+	write(focused);
+	assert.equal(check().status, 0, "valid focused budget");
+	write(standard, { block: DEFAULT_BLOCK });
+	assert.equal(check().status, 0, "valid standard budget");
+	writeTask(env.root, {});
+	assert.equal(check().status, 0, "legacy plan without Host/Budget");
+
+	const cases = [
+		["children ceiling", focused.replace("children=4", "children=5"), {}, /children/],
+		["reviews exact", focused.replace("reviews=2", "reviews=1"), {}, /reviews/],
+		["corrections ceiling", focused.replace("corrections=1", "corrections=2"), {}, /corrections/],
+		["turns ceiling", focused.replace("turns=40", "turns=41"), {}, /turns/],
+		["minutes ceiling", focused.replace("minutes=30", "minutes=31"), {}, /minutes/],
+		["one unit", focused, { block: two }, /exactly one graph unit/],
+		["graph turn sum", standard.replace("turns=80", "turns=79"), { block: DEFAULT_BLOCK }, /graph.*turns|turns.*graph/i],
+		["children lower bound", focused.replace("children=4", "children=2"), {}, /children/],
+		["zero", focused.replace("children=4", "children=0"), {}, /children.*positive/i],
+		["negative", focused.replace("minutes=30", "minutes=-1"), {}, /minutes.*positive/i],
+		["malformed", focused.replace("children=4", "children=many"), {}, /children.*positive|malformed/i],
+		["duplicate key", `${focused}, children=4`, {}, /duplicate|fixed order|six/i],
+		["unknown key", focused.replace("children=4", "agents=4"), {}, /unknown|fixed order/i],
+		["missing key", focused.replace(", minutes=30", ""), {}, /six|missing|fixed order/i],
+		["key order", focused.replace("children=4, reviews=2", "reviews=2, children=4"), {}, /fixed order/i],
+		["host", focused, { host: "pi" }, /Host.*vibe/],
+		["missing Budget", null, {}, /together|Budget/],
+		["missing Host", focused, { host: null }, /together|Host/],
+		["sensitive file", focused, { block: one("custom/sensitive") }, /sensitive/],
+	];
+	for (const [name, budget, options, pattern] of cases) {
+		write(budget, options);
+		const result = check();
+		assert.equal(result.status, 1, `${name}: ${result.stderr}`);
+		assert.match(result.stderr, pattern, name);
+		assert.doesNotMatch(result.stderr, /Traceback/, name);
+	}
+
+	write(focused, { extra: ["Host: vibe"] });
+	assert.match(check().stderr, /opening|outside|card/i, "outside-card declaration");
+	write(focused, { extra: ["Use `Host: pi` and `Budget: mode=focused` as prose."] });
+	assert.equal(check().status, 0, "inline grammar is ignored");
+	writeTask(env.root, {
+		block: one(),
+		fanout: "Fan-out: one unit, because fixture.",
+		planExtra: ["```text", "Goal: Fixture.", "Host: vibe", "Host: vibe", `Budget: ${focused}`, "```", ""],
+	});
+	assert.match(check().stderr, /once|duplicate/i, "duplicate Host in card");
+	write(standard, { block: one("vibe/HARNESS.md", 80) });
+	assert.equal(check().status, 0, "standard mode allows sensitive files");
+});
+
 test("check-plan requires an Implementation Plan, a Done when value, and no placeholders", (t) => {
 	const env = setup();
 	t.after(() => rmSync(env.root, { recursive: true, force: true }));

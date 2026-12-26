@@ -34,6 +34,7 @@ import hashlib
 import json
 import math
 import os
+import posixpath
 import re
 import stat
 import statistics
@@ -77,6 +78,8 @@ OWNING_RETURNS = {
 }
 ISOLATIONS = ("shared", "worktree", "workspace")
 EXPECTED_KEYS = ("files", "waits", "check", "isolation", "turns")
+BUDGET_KEYS = ("mode", "children", "reviews", "corrections", "turns", "minutes")
+BUDGET_DECLARATION = re.compile(r"^(Host|Budget):(.*)$")
 TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite", "reasoning")
 COUNTED_TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite")
 LEDGER_KEYS = frozenset(
@@ -847,7 +850,7 @@ def cmd_mark(args: argparse.Namespace) -> int:
         if correction_count(task_marks) >= MAX_CORRECTIONS:
             raise mark_rejection(task, correction_cap_reason(task_marks), task_marks)
         _path, text = load_task(Path.cwd(), task)
-        problems = evaluate_plan(task, text)
+        problems = evaluate_plan(task, text, Path.cwd())
         if problems:
             raise RiglogError(f"{task}: plan gate fails: {problems[0]}; rerun check-plan")
         scope = compute_scope_hash(text)
@@ -1524,8 +1527,136 @@ def placeholder_problems(task_id: str, section: str) -> list[str]:
     return problems
 
 
-def evaluate_plan(task_id: str, text: str) -> list[str]:
-    _units, problems = parse_plan_graph(task_id, text)
+def opening_readiness_card(section: str) -> tuple[int, int] | None:
+    lines = section.splitlines()
+    for start, line in enumerate(lines):
+        if line.strip() != "```text":
+            continue
+        for end in range(start + 1, len(lines)):
+            if lines[end].strip() != "```":
+                continue
+            if any(item.startswith("Goal:") for item in lines[start + 1 : end]):
+                return start, end
+            break
+    return None
+
+
+def parse_budget_value(task_id: str, value: str) -> tuple[dict | None, list[str]]:
+    pairs: list[tuple[str, str]] = []
+    for part in (item.strip() for item in value.split(",")):
+        if part.count("=") != 1:
+            return None, [f"{task_id}: malformed Budget field {part!r}"]
+        pairs.append(tuple(part.split("=", 1)))
+    keys = [key for key, _value in pairs]
+    if len(set(keys)) != len(keys):
+        return None, [f"{task_id}: duplicate Budget key"]
+    if len(pairs) != len(BUDGET_KEYS):
+        return None, [f"{task_id}: Budget requires six fields: {', '.join(BUDGET_KEYS)}"]
+    if set(keys) != set(BUDGET_KEYS):
+        return None, [f"{task_id}: unknown or missing Budget keys; use {', '.join(BUDGET_KEYS)}"]
+    if tuple(keys) != BUDGET_KEYS:
+        return None, [f"{task_id}: Budget keys must use fixed order {', '.join(BUDGET_KEYS)}"]
+    values = dict(pairs)
+    result: dict = {"mode": values["mode"]}
+    problems: list[str] = []
+    if result["mode"] not in ("standard", "focused"):
+        problems.append(f"{task_id}: Budget mode must be standard or focused")
+    for key in BUDGET_KEYS[1:]:
+        parsed = parse_positive_int(values[key])
+        if parsed is None:
+            problems.append(f"{task_id}: Budget {key} must be a positive integer")
+        else:
+            result[key] = parsed
+    return result, problems
+
+
+def parse_budget_declaration(task_id: str, section: str) -> tuple[dict | None, list[str]]:
+    card = opening_readiness_card(section)
+    declarations: list[tuple[str, str]] = []
+    problems: list[str] = []
+    for index, line in enumerate(section.splitlines()):
+        match = BUDGET_DECLARATION.match(line)
+        if match is None:
+            continue
+        if card is not None and card[0] < index < card[1]:
+            declarations.append((match.group(1), match.group(2).strip()))
+        else:
+            problems.append(
+                f"{task_id}: {match.group(1)}: must be inside the opening plan-readiness card"
+            )
+    if not declarations:
+        return None, problems
+    values: dict[str, str] = {}
+    for key in ("Host", "Budget"):
+        found = [value for name, value in declarations if name == key]
+        if len(found) != 1:
+            problems.append(
+                f"{task_id}: {key}: must appear exactly once in the opening plan-readiness card"
+            )
+        else:
+            values[key] = found[0]
+    if problems:
+        return None, problems
+    if values["Host"] != "vibe":
+        problems.append(f"{task_id}: Host must be vibe")
+    budget, budget_problems = parse_budget_value(task_id, values["Budget"])
+    return budget, problems + budget_problems
+
+
+def vibe_sensitive_paths(repo: Path) -> set[str]:
+    path = repo / "vibe" / "HARNESS.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise RiglogError(f"cannot read Vibe sensitive paths from {path}: {error}") from error
+    marker = "## Owner-read gate and sensitive paths"
+    if marker not in text:
+        raise RiglogError(f"{path}: missing {marker}")
+    body = text.split(marker, 1)[1].split("\n## ", 1)[0]
+    paths = re.findall(r"^- `([^`]+)`:", body, re.MULTILINE)
+    if not paths:
+        raise RiglogError(f"{path}: sensitive-path list is empty")
+    return {posixpath.normpath(item) for item in paths}
+
+
+def budget_problems(
+    task_id: str, section: str, units: list[dict], repo: Path
+) -> list[str]:
+    budget, problems = parse_budget_declaration(task_id, section)
+    if budget is None or problems:
+        return problems
+    graph_turns = sum(unit["turns"] for unit in units)
+    if graph_turns > budget["turns"]:
+        problems.append(
+            f"{task_id}: graph turns {graph_turns} exceed Budget turns {budget['turns']}"
+        )
+    if budget["children"] < budget["reviews"] + budget["corrections"]:
+        problems.append(
+            f"{task_id}: Budget children must be at least reviews plus corrections"
+        )
+    if budget["mode"] == "standard":
+        return problems
+    if len(units) != 1:
+        problems.append(f"{task_id}: focused mode requires exactly one graph unit")
+    for key, limit in (("children", 4), ("turns", 40), ("minutes", 30), ("corrections", 1)):
+        if budget[key] > limit:
+            problems.append(f"{task_id}: focused {key}={budget[key]} exceeds {limit}")
+    if budget["reviews"] != 2:
+        problems.append(f"{task_id}: focused reviews must be 2 (plan and diff)")
+    if problems:
+        return problems
+    sensitive = vibe_sensitive_paths(repo)
+    for unit in units:
+        for name in unit["files"]:
+            if posixpath.normpath(name) in sensitive:
+                problems.append(
+                    f"{task_id}: focused mode refuses sensitive file {name}; use standard mode"
+                )
+    return problems
+
+
+def evaluate_plan(task_id: str, text: str, repo: Path | None = None) -> list[str]:
+    units, problems = parse_plan_graph(task_id, text)
     section = plan_section(text)
     if section is None:
         problems.append(
@@ -1534,13 +1665,16 @@ def evaluate_plan(task_id: str, text: str) -> list[str]:
         return problems
     problems.extend(done_when_problems(task_id, section))
     problems.extend(placeholder_problems(task_id, section))
+    problems.extend(
+        budget_problems(task_id, section, units, repo if repo is not None else Path.cwd())
+    )
     return problems
 
 
 def cmd_check_plan(args: argparse.Namespace) -> int:
     repo = Path.cwd()
     _path, text = load_task(repo, args.task)
-    problems = evaluate_plan(args.task, text)
+    problems = evaluate_plan(args.task, text, repo)
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
@@ -1708,7 +1842,7 @@ def cmd_next(args: argparse.Namespace) -> int:
     payload = next_state(args.task, task_marks)
     gate_applies = payload["state"] == "next" and payload["step"] in (1, 2)
     if gate_applies:
-        problems = evaluate_plan(args.task, text)
+        problems = evaluate_plan(args.task, text, repo)
         if problems:
             gate = node_payload(args.task, "plan")
             gate["state"] = "gate"

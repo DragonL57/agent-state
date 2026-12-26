@@ -1319,3 +1319,22 @@ test("derived Vibe dispatch corrections stay delta-scoped without task expansion
 		}
 	});
 });
+
+test("Vibe focused budgets are automatic and side quests stay out", () => {
+	const source = readFileSync(join(ROOT, "vibe", "HARNESS.md"), "utf8");
+	const scope = flattened(source.slice(source.indexOf("## Vibe dispatch scope")));
+	for (const phrase of [
+		"Focused path is automatic.",
+		"Host: vibe",
+		"Budget: mode=focused, children=4, reviews=2, corrections=1, turns=40, minutes=30",
+		"check-plan` must pass before build",
+		"mandatory plan `spec-reviewer`",
+		"at most one correction re-review",
+		"No automatic side quests.",
+		"Notes-only closeout does not rerun unchanged code checks",
+		"sensitive graph files",
+		"current spawn has no host turn/count enforcement",
+	]) {
+		assert.ok(scope.includes(phrase), `Vibe focused budget scope is missing: ${phrase}`);
+	}
+});

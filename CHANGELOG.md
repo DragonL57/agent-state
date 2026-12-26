@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-83 Make focused Vibe tasks finish within a hard budget
+
+- `check-plan` validates optional Vibe Host/Budget declarations, focused assignment and wall-time caps, graph-turn sums, and sensitive graph files read from `vibe/HARNESS.md`; legacy plans without the pair are unchanged.
+- Focused Vibe work keeps plan and diff spec reviews, defaults to the main session, allows one delta correction, and captures observations without automatic upgrades or notes-only reruns. Actual host spawn enforcement and live speedup remain UNVERIFIED.
+
 ### TASK-82 Finish shared pi and Vibe hardening
 
 - The shared renderer now uses recursive JSON-category equality, validates every configured home relationship and selected root/ancestor shape, binds direct-helper targets and environment freshness, and requires a sealed token at the common apply boundary. JSON merge bases, exact action targets, dynamic prune candidates, and raw relative tree-file/directory keys are revalidated before writing; numeric `1` and `1.0` remain equal, and mid-apply I/O races remain explicitly non-transactional.

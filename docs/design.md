@@ -47,6 +47,12 @@ New plans use a schema-2 scope lock at plan approval. `tools/riglog.py` hashes c
 
 One global correction budget of two fail marks spans all task history across plan-review, build, review, and verify. The second fail is recorded and stops `next`; later non-stop marks are rejected without append. Failed verify returns only to build, followed by review. Post-lock skips and verify-to-plan edges are removed. Optional, duplicate, minor, and out-of-scope findings are nonblocking notes and create no Backlog task. Generic stop requires explicit same-scope `--resume`; `--terminal` stops, cap stops, and commit cannot resume. New scope requires an owner-requested new task. The executable contract and migration cases live in `tests/rig-scope.test.mjs`; live turnaround improvement remains UNVERIFIED.
 
+## Vibe focused budgets
+
+Vibe plans can declare `Host: vibe` and a six-field `Budget:` in the opening readiness card. `check-plan` validates positive values, graph-turn sums, and focused caps (children=4, reviews=2, corrections=1, turns=40, minutes=30); focused graphs naming sensitive paths from `vibe/HARNESS.md` must use standard mode. Plans without the pair keep legacy behavior.
+
+Focused work keeps mandatory plan and whole-diff spec reviews, defaults to the main session, allows one correction, and captures observations without automatic upgrades. Notes-only closeout does not rerun unchanged checks. Actual spawn counts and one-behavior classification are orchestrator-reported; host enforcement and live speedup remain UNVERIFIED.
+
 ## Lean tool surface
 
 - **Launcher defaults.** `pi/bin/pi` copies the pi 1.10.0 managed launcher and sets `MCP_DIRECT_TOOLS=__none__` and `PI_BG_FEATURES=process` only when unset, so an explicit caller value wins. MCP stays reachable through the `mcp` gateway and `mcp__<server>` proxies; background work keeps the process tools.

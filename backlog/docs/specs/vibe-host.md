@@ -3,11 +3,13 @@ id: doc-1
 title: Vibe host rendering
 type: specification
 created_date: '2026-12-25T13:29:00Z'
-updated_date: '2026-12-26T15:52:56Z'
+updated_date: '2026-12-26T16:34:00Z'
 ---
 # Vibe host rendering
 
-Authoritative product specification for the derived Mistral Vibe host slice originated in TASK-76 and continues under TASK-82. TASK-76 and TASK-77 remain stopped/incomplete historical records; TASK-78 remains historical port context with its task record unchanged; TASK-82 owns current completion. Criterion IDs and priority are owned by TASK-82 AC1-AC7 (priority `high`); `doc-1` identifies this specification. `README.md` and `docs/` provide orientation and operational guidance; this specification is authoritative if wording differs. Canonical shared procedures stay in `pi/AGENTS.md`, `pi/agents/*.md`, `pi/skills/agent-state/SKILL.md`, and `.rig/playbooks/`. Vibe-specific derivation inputs are bounded to `vibe/overlay.json` and `vibe/HARNESS.md`; this spec does not reproduce canonical procedures or create a second canonical role/skill tree. Product user/job, current workaround, smallest outcome, success signal, and failure path are owned by TASK-82's Evidence and product sketch and continuation plan; TASK-76/TASK-77/TASK-78 remain history and this specification does not duplicate them.
+Authoritative product specification for the derived Mistral Vibe host slice originated in TASK-76 and continues under TASK-82. TASK-76 and TASK-77 remain stopped/incomplete historical records; TASK-78 remains historical port context with its task record unchanged; TASK-82 owns current completion. Renderer criterion IDs and priority are owned by TASK-82 AC1-AC7; focused throughput criteria are owned by TASK-83 AC1-AC5 (both priority `high`); `doc-1` identifies this specification. `README.md` and `docs/` provide orientation and operational guidance; this specification is authoritative if wording differs. Canonical shared procedures stay in `pi/AGENTS.md`, `pi/agents/*.md`, `pi/skills/agent-state/SKILL.md`, and `.rig/playbooks/`. Vibe-specific derivation inputs are bounded to `vibe/overlay.json` and `vibe/HARNESS.md`; this spec does not reproduce canonical procedures or create a second canonical role/skill tree. Product user/job, current workaround, smallest outcome, success signal, and failure path are owned by TASK-82's Evidence and product sketch and continuation plan; TASK-76/TASK-77/TASK-78 remain history and this specification does not duplicate them.
+
+TASK-83 AC1-AC5 owns the focused throughput budget contract and its product sketch. The user is the owner running a small task; the workaround is a declared cap; the smallest outcome is one main-session behavior with mandatory plan and diff spec reviews; success is Done when inside the cap; budget exhaustion stops for an owner scope decision.
 
 ## Goals
 
@@ -73,6 +75,12 @@ Saved pi workflow JavaScript (`plan-swarm`, `build-review`) is not ported. Deriv
 
 Current spawn has no model-selection argument, so cross-model refutation is UNVERIFIED. Derived contract, HARNESS, skill, and all twelve profiles record that limitation and any actual substitution; no different-model route or mandatory same-model substitute is claimed.
 
+### Focused throughput budgets (TASK-83)
+
+Focused Vibe plans declare `Host: vibe` and `Budget: mode=standard|focused, children=N, reviews=N, corrections=N, turns=N, minutes=N` in the opening readiness card. `check-plan` requires positive values, children at least reviews plus corrections, graph-turn sums within Budget turns, and focused caps children=4, reviews=2, corrections=1, turns=40, minutes=30. Focused graphs naming any path in the `vibe/HARNESS.md` owner-read list are refused; standard mode and plans without the pair keep existing behavior.
+
+Focused work defaults to the main session, keeps mandatory plan and whole-diff spec reviews, permits at most one implementer and one delta correction, and captures observations without automatic upgrades or new tasks. Notes-only closeout does not rerun unchanged checks. Actual spawn counts and one-behavior classification are orchestrator-reported; host enforcement and live speedup remain UNVERIFIED.
+
 ## Role profiles
 
 Exactly twelve profiles compile from the twelve canonical cards: `implementer`, `scout`, `planner`, `plan-critic`, `review-coordinator`, `spec-reviewer`, `taste-reviewer`, `test-reviewer`, `docs-reviewer`, `uiux-reviewer`, `security-reviewer`, `performance-reviewer`.
@@ -121,6 +129,7 @@ Instruction-limit ownership is split and must not be conflated:
 
 ## Verification requirements
 
+- TASK-83 tests cover valid and invalid budget grammar, every focused ceiling, card placement, graph-turn sums, legacy and standard preservation, and a custom sensitive list read from `vibe/HARNESS.md`; actual host spawn enforcement and controlled wall-time improvement remain UNVERIFIED.
 - Focused red/green probes cover recursive JSON categories, selected root/ancestor shapes, every configured home relationship, direct-helper binding, stale contexts and merge bases, token-checked apply, retargeted actions, and dynamic prune candidates. Every refusal asserts unchanged selected homes and fake host-only sentinels.
 - Six provenance regressions cover canonical contract/source, included playbook, host HARNESS, and exact overlay contract/role/skill ownership with unrelated source and rendered outputs byte-identical. The extracted prune blocks also run with a neutral fake runtime to prove scrubbed paths, `cmp` handoffs, identical prompts, distinct render-hash canaries, credential absence, output assertions, and cleanup; this does not claim live authenticated replay.
 - Derived positive and negative read-back scans cover transport limits, every commit-approval fragment, reversible-work controls, unsafe prune/replay paths, and all 27 contract/HARNESS/skill/description/profile output identities.
