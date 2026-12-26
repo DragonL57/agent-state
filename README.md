@@ -42,6 +42,16 @@ Playbooks stay in the clone and are read in place by the orchestrator; includes 
 
 ## The rig as a graph
 
+### Schema-2 scope-locked graph
+
+For every new plan, plan approval records `--lock-scope` and a schema-2 hash of the canonical plan and AC text. AC checkbox state, status, notes, and final summary stay outside the hash, so finalization can still mark `commit`. Later scope edits fail closed. One global correction budget of two fail marks spans the task history across plan-review, build, review, and verify. The second fail stops the run; a third fail or any other non-stop mark is rejected without append.
+
+The locked successors are `plan` -> `plan-review` -> `build` -> `review` -> `verify` -> `commit`. Failed verify returns only to `build`, then review runs again. Post-lock skips and verify-to-plan returns are disabled. No edge creates a Backlog task. Generic stop requires explicit same-scope `--resume`; `--terminal` stops, cap stops, and `commit` cannot resume. New scope requires an owner-requested new task.
+
+### Legacy schema-1 graph
+
+The definitions, drawings, per-node budgets, verify-to-plan return, and automatic stop read-through below apply only to tasks with no schema-2 mark. New plans use the scope-locked graph above.
+
 The rig is an agentic computation graph: a run is a path through fixed nodes, and the policy around it changes only through a gated upgrade. Both drawings below are Mermaid.
 
 - **Node:** one workflow step or one planned unit.
@@ -104,7 +114,7 @@ The full procedure lives in `.rig/playbooks/workflow.md`. A run that asks for a 
 | 2. Plan-review gate | Send the plan to the baseline `spec-reviewer` for a change above the single-file exemption; add `taste-reviewer` for an architecture sketch or user-visible code-shape choice, `uiux-reviewer` for anything the user sees or operates, `security-reviewer` only when security is routed, and `performance-reviewer` only when performance is routed. Fix valid findings and report what you rejected and why. | Review reports and a reviewed plan. |
 | 3. Build | Apply plan defaults and reviewer user decisions with a safe default; ask one numbered batch for user-only answers that have no safe default. For shipping code, write failing invariants first. Compute wait-ordered waves from the graph and invoke `build-review` by name with `{task, plan, waves}` for shared-checkout units; it runs one test-first `implementer` per ready unit, its routed reviewers on a passing check, and one `review-coordinator` for two or more reports. Worktree and workspace units use named `Agent` calls: a worktree unit spawns with `Agent(isolation: "worktree")` and a runtime unit gets a rig workspace after the current-turn go-ahead naming the workspace. Count implementers and reviewers together: eight active subagents by default; start at five when the split is uncertain. A workflow failure falls back the same way with the substitution reported as a defect. | Tested units and a per-unit review corpus. |
 | 4. Review | Judge the build-review reports and run any remaining review round while other units keep running. Launch every reviewer of a round in one message; a single stream gets one round, and a batch only within the 400-line cap with one verdict per stream or tree. The coordinator consolidates findings and coverage only, with no verdict; the orchestrator computes the verdict and states the decision. Fix valid findings; a must-fix returns to step 3. A must-fix resumes the unit's implementer session and the raising reviewer's session with only the delta. | Review reports and verdicts, with each finding fixed, waived, or decided. |
-| 5. Verify | Read the diff, run proportionate checks, and report the real output, including any failure. Mark each `Done when` clause met or not met, record what the checks did not cover, and stop once current criteria and checks pass. A failed verify returns to step 1 on a plan defect or step 3 on a build defect. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
+| 5. Verify | Read the diff, run proportionate checks, and report the real output, including any failure. Mark each `Done when` clause met or not met, record what the checks did not cover, and stop once current criteria and checks pass. For schema-2 locked tasks, a failed verify returns only to step 3 and plan defects stop terminally; schema-1-only tasks keep the legacy step 1 or step 3 return. | Check results that settle the change, with each `Done when` item met or not met and what the checks did not cover. |
 | 6. Hand off and commit once | Write the session handoff into the task notes; append the recorded phase chain. Run the retrospective and automatic upgrade gate; resolve or enter observations; make one local commit without asking for the task (an automatic upgrade also commits its resolution moves). Push, merge, and other gated git actions stay on the user's go-ahead. | One local commit for the task, a task record, and the entered or resolved observations named, or observations: none. |
 
 ## Backing up and restoring with agent-state

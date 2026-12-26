@@ -1233,7 +1233,7 @@ test("check validates every ledger line and reports line numbers", (t) => {
 	assert.doesNotMatch(corrupt.stderr, /Traceback/);
 
 	writeLedgerRaw(env, [
-		{ schema: 2, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-1" },
+		{ schema: 3, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-1" },
 		{ schema: 1, event: "other", ts: "2026-12-22T10:00:00Z", phase: "plan", task: "TASK-1" },
 		{ schema: 1, event: "mark", ts: "2026-12-22T10:00:00Z", phase: "bogus", task: "TASK-1" },
 		{ schema: 1, event: "mark", ts: "yesterday", phase: "plan", task: "TASK-1" },
@@ -1243,7 +1243,7 @@ test("check validates every ledger line and reports line numbers", (t) => {
 	const invalid = run(env, ["check"]);
 	assert.equal(invalid.status, 1);
 	for (const [line, pattern] of [
-		[1, /schema must be 1/],
+		[1, /schema must be 1 or 2/],
 		[2, /event must be "mark"/],
 		[3, /phase 'bogus'/],
 		[4, /not an ISO timestamp/],

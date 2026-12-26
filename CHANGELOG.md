@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-80 Lock workflow scope and bound corrections
+
+- New plans can record a schema-2 scope lock at plan approval. `tools/riglog.py` hashes canonical plan content and AC numbers/text while excluding checkbox and finalization state; later scope drift fails before append, and schema-1-only ledgers keep their prior behavior.
+- One global budget of two fail marks spans plan-review, build, review, and verify. Failed verify returns only to build, post-lock skips and verify-to-plan edges are removed, and no graph edge creates a Backlog task.
+- Generic stop requires explicit same-scope `--resume`; terminal stops, cap stops, and commit cannot resume. `tests/rig-scope.test.mjs` covers the executable contract and migration, with verification evidence recorded in TASK-80.
+
 ### TASK-79 Scope Vibe dispatch and review to focused work
 
 - `vibe/HARNESS.md` now keeps one behavior of at most 400 changed lines in the main session or one implementer with focused tests and one whole-diff spec review. Specialists require concrete triggers; per-file role matrices and focused-plan swarms are excluded.

@@ -11,12 +11,18 @@ Commands:
     next       print the next workflow node from task marks
     check      validate every ledger line
 
-`mark` enforces the phase order, owning-node fail returns, the first-mark rule
-(`plan` and `stop` need no note; any other phase, including `commit`, needs a
-non-empty `--note` naming the recorded chain), skip cases with the recovery ban,
-status restriction, and read-through of trailing `stop` marks; rejection text
-lists only reachable non-skip phases and names any `--skip` ban, and `next` reads
-trailing stops through to the resume node.
+`mark plan-review --status ok --lock-scope` writes the first schema-2 record.
+Its scope hash covers canonical plan and AC text. Any schema-2 mark locks the
+whole task to one global two-fail budget, build-only correction returns, disabled
+skips, explicit `--resume` after generic stop, and terminal `--terminal`, cap,
+and commit states. Later marks and `next` reject scope drift before append.
+
+For schema-1-only tasks, `mark` enforces the legacy phase order, owning-node fail
+returns, the first-mark rule (`plan` and `stop` need no note; any other phase,
+including `commit`, needs a non-empty `--note` naming the recorded chain), skip
+cases with the recovery ban, status restriction, and read-through of trailing
+`stop` marks; rejection text lists only reachable non-skip phases and names any
+`--skip` ban, and `next` reads trailing stops through to the resume node.
 The ledger is host-local at $RIG_LOG_DIR, else $XDG_STATE_HOME/rig/ledger, else
 ~/.local/state/rig/ledger, with events in events.jsonl. Session JSONL files are
 read only.
@@ -24,6 +30,7 @@ read only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -60,6 +67,9 @@ LEGACY_NEXT = {
 }
 LEDGER_PHASES = (*PHASES, *LEGACY_PHASES)
 STATUS_PHASES = ("plan-review", "review", "verify")
+SCOPED_STATUS_PHASES = ("plan-review", "build", "review", "verify")
+MAX_CORRECTIONS = 2
+SCOPED_RETURNS = {"build": "build", "review": "build", "verify": "build"}
 OWNING_RETURNS = {
     "plan-review": ("plan",),
     "review": ("build",),
@@ -70,8 +80,15 @@ EXPECTED_KEYS = ("files", "waits", "check", "isolation", "turns")
 TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite", "reasoning")
 COUNTED_TOKEN_FIELDS = ("input", "output", "cacheRead", "cacheWrite")
 LEDGER_KEYS = frozenset(
-    ("schema", "event", "ts", "phase", "task", "unit", "status", "note", "skipped")
+    (
+        "schema", "event", "ts", "phase", "task", "unit", "status", "note",
+        "skipped", "scope", "resume", "terminal",
+    )
 )
+AC_BEGIN = "<!-- AC:BEGIN -->"
+AC_END = "<!-- AC:END -->"
+AC_LINE = re.compile(r"^\s*-\s+\[[ xX]\]\s+#(\d+)\s+(.*?)\s*$")
+SCOPE_HEX = re.compile(r"^[0-9a-f]{64}$")
 NOTE_LIMIT = 4096
 DEFAULT_LIMIT = 20
 BRIEF_DAYS = 14
@@ -246,8 +263,8 @@ def validate_record(record: object) -> list[str]:
         return ["expected one JSON object per line"]
     problems: list[str] = []
     schema = record.get("schema")
-    if type(schema) is not int or schema != 1:
-        problems.append("schema must be 1")
+    if type(schema) is not int or schema not in (1, 2):
+        problems.append("schema must be 1 or 2")
     if record.get("event") != "mark":
         problems.append('event must be "mark"')
     for key in ("ts", "phase", "task"):
@@ -283,10 +300,21 @@ def validate_record(record: object) -> list[str]:
             problems.append(f"note is {len(note)} characters; keep it at {NOTE_LIMIT} or fewer")
     if "skipped" in record:
         problems.extend(skipped_problems(record.get("skipped")))
+    if schema == 2:
+        scope = record.get("scope")
+        if not isinstance(scope, str) or not SCOPE_HEX.fullmatch(scope):
+            problems.append("schema 2 requires scope as 64 lowercase hex characters")
+        for key in ("resume", "terminal"):
+            if key in record and record[key] is not True:
+                problems.append(f"{key} must be true when present")
+    else:
+        for key in ("scope", "resume", "terminal"):
+            if key in record:
+                problems.append(f"{key} requires schema 2")
     extra = sorted(key for key in record if key not in LEDGER_KEYS)
     if extra:
         problems.append(
-            f"unknown field {', '.join(extra)}; use only schema, event, ts, phase, task, unit, status, note, skipped"
+            f"unknown field {', '.join(extra)}; use only {', '.join(sorted(LEDGER_KEYS))}"
         )
     return problems
 
@@ -450,6 +478,8 @@ def allowed_advance_text(phase: str, marks: list[dict], has_stop: bool) -> str:
 
 
 def allowed_next_text(marks: list[dict]) -> str:
+    if scope_locked(marks):
+        return scoped_allowed_next_text(marks)
     base, has_stop = split_trailing_stops(marks)
     if not base:
         return first_mark_text(has_stop)
@@ -639,6 +669,138 @@ def validate_mark(
     return validate_advance(task_id, phase, base[-1], requested_skip, marks)
 
 
+def scope_locked(marks: list[dict]) -> bool:
+    return any(mark.get("schema") == 2 and mark.get("scope") for mark in marks)
+
+
+def latest_scope(marks: list[dict]) -> str:
+    for mark in reversed(marks):
+        if mark.get("schema") == 2 and isinstance(mark.get("scope"), str):
+            return mark["scope"]
+    raise RiglogError("scope-locked task has no scope hash; run `riglog check`")
+
+
+def correction_count(marks: list[dict]) -> int:
+    return sum(
+        1
+        for mark in marks
+        if mark.get("phase") in SCOPED_STATUS_PHASES and mark.get("status") == "fail"
+    )
+
+
+def correction_cap_reason(marks: list[dict]) -> str:
+    return (
+        f"global correction budget exhausted ({correction_count(marks)}/{MAX_CORRECTIONS}); "
+        "start a new owner-requested task"
+    )
+
+
+def scoped_pending_phase(marks: list[dict]) -> str | None:
+    base, _has_stop = split_trailing_stops(marks)
+    if not base:
+        return "plan"
+    last = base[-1]
+    if last["phase"] == "commit":
+        return None
+    if last.get("status") == "fail":
+        return SCOPED_RETURNS.get(last["phase"])
+    return NEXT_PHASE.get(last["phase"]) or LEGACY_NEXT.get(last["phase"])
+
+
+def validate_scoped_mark(
+    task_id: str,
+    phase: str,
+    note: str | None,
+    skip_raw: str | None,
+    marks: list[dict],
+    *,
+    resume: bool,
+    terminal: bool,
+) -> list[str]:
+    base, has_stop = split_trailing_stops(marks)
+    if base and base[-1]["phase"] == "commit":
+        raise mark_rejection(task_id, "the task is done at commit; commit is terminal", marks)
+    if phase == "stop":
+        if has_stop:
+            raise mark_rejection(task_id, "stop is not legal as a second consecutive stop", marks)
+        if skip_raw is not None or resume:
+            raise mark_rejection(task_id, "stop accepts neither --skip nor --resume", marks)
+        return []
+    if skip_raw is not None:
+        raise mark_rejection(task_id, "--skip is disabled after scope lock", marks)
+    if has_stop:
+        if terminal:
+            raise mark_rejection(task_id, "--terminal is accepted only on stop", marks)
+        if not resume:
+            raise mark_rejection(
+                task_id,
+                "scope-locked stop requires explicit --resume; automatic read-through is disabled",
+                marks,
+            )
+        if marks[-1].get("terminal") is True:
+            raise mark_rejection(
+                task_id, "terminal stop cannot resume; start a new owner-requested task", marks
+            )
+        if correction_count(marks) >= MAX_CORRECTIONS:
+            raise mark_rejection(task_id, correction_cap_reason(marks), marks)
+        note_text = note.strip() if isinstance(note, str) else ""
+        if not note_text.startswith("Owner resume:") or note_text == "Owner resume:":
+            raise mark_rejection(
+                task_id, "--resume requires a note of the form 'Owner resume: <reason>'", marks
+            )
+        pending = scoped_pending_phase(marks)
+        if phase != pending:
+            raise mark_rejection(
+                task_id, f"resume must mark the pending phase {pending!r}, not {phase!r}", marks
+            )
+        return []
+    if resume or terminal:
+        raise mark_rejection(
+            task_id, "--resume requires a generic stop; --terminal requires a stop mark", marks
+        )
+    if not base:
+        raise mark_rejection(task_id, "a scope lock requires a prior plan mark", marks)
+    if correction_count(marks) >= MAX_CORRECTIONS:
+        raise mark_rejection(task_id, correction_cap_reason(marks), marks)
+    last = base[-1]
+    if last.get("status") == "fail":
+        target = SCOPED_RETURNS.get(last["phase"])
+        if phase != target:
+            raise mark_rejection(
+                task_id,
+                f"phase {phase!r} is not an owning-node return after failed {last['phase']}; "
+                f"allowed next: {target}",
+                marks,
+            )
+        return []
+    target = NEXT_PHASE.get(last["phase"]) or LEGACY_NEXT.get(last["phase"])
+    if phase != target:
+        raise mark_rejection(
+            task_id, f"phase {phase!r} is not allowed after {last['phase']!r}; allowed next: {target}", marks
+        )
+    return []
+
+
+def scoped_allowed_next_text(marks: list[dict]) -> str:
+    base, has_stop = split_trailing_stops(marks)
+    if base and base[-1]["phase"] == "commit":
+        return "the task is done at commit; commit is terminal"
+    if has_stop:
+        if marks[-1].get("terminal") is True:
+            return "terminal stop; start a new owner-requested task"
+        if correction_count(marks) >= MAX_CORRECTIONS:
+            return f"no further marks; {correction_cap_reason(marks)}"
+        pending = scoped_pending_phase(marks)
+        return (
+            f"stopped; allowed next: mark {pending} --resume "
+            "--note 'Owner resume: <reason>'"
+        )
+    if correction_count(marks) >= MAX_CORRECTIONS:
+        return f"allowed next: stop; {correction_cap_reason(marks)}"
+    pending = scoped_pending_phase(marks)
+    return f"allowed next: {pending}, stop, or stop --terminal at an owner decision"
+
+
 def cmd_mark(args: argparse.Namespace) -> int:
     if args.phase not in PHASES:
         raise RiglogError(
@@ -660,25 +822,79 @@ def cmd_mark(args: argparse.Namespace) -> int:
         )
     records = require_ledger()
     task_marks = sorted_task_marks(records, task)
-    if args.status is not None and args.phase not in STATUS_PHASES:
+    locked = scope_locked(task_marks)
+    locking = args.lock_scope
+    status_phases = SCOPED_STATUS_PHASES if locked or locking else STATUS_PHASES
+    if args.status is not None and args.phase not in status_phases:
         raise mark_rejection(
             task,
-            f"--status {args.status!r} is accepted only on {', '.join(STATUS_PHASES)}; "
+            f"--status {args.status!r} is accepted only on {', '.join(status_phases)}; "
             f"omit --status on phase {args.phase!r}",
             task_marks,
         )
-    skipped = validate_mark(task, args.phase, args.note, args.skip, task_marks)
+    scope: str | None = None
+    if locking:
+        if locked:
+            raise mark_rejection(task, "scope is already locked", task_marks)
+        if args.phase != "plan-review" or args.status != "ok":
+            raise mark_rejection(
+                task, "--lock-scope requires `mark plan-review --status ok`", task_marks
+            )
+        if args.resume or args.terminal or args.skip is not None:
+            raise mark_rejection(
+                task, "--lock-scope cannot combine with --resume, --terminal, or --skip", task_marks
+            )
+        if correction_count(task_marks) >= MAX_CORRECTIONS:
+            raise mark_rejection(task, correction_cap_reason(task_marks), task_marks)
+        _path, text = load_task(Path.cwd(), task)
+        problems = evaluate_plan(task, text)
+        if problems:
+            raise RiglogError(f"{task}: plan gate fails: {problems[0]}; rerun check-plan")
+        scope = compute_scope_hash(text)
+        skipped = validate_mark(task, args.phase, args.note, args.skip, task_marks)
+    elif locked:
+        scope = latest_scope(task_marks)
+        if not (args.phase == "stop" and args.terminal):
+            verify_task_scope(task, task_marks)
+        if args.phase == "plan-review" and args.status == "fail":
+            raise mark_rejection(
+                task,
+                "post-lock plan defects require `mark stop --terminal`; plan cannot reopen",
+                task_marks,
+            )
+        validate_scoped_mark(
+            task,
+            args.phase,
+            args.note,
+            args.skip,
+            task_marks,
+            resume=args.resume,
+            terminal=args.terminal,
+        )
+        skipped = []
+    else:
+        if args.resume or args.terminal:
+            raise mark_rejection(
+                task, "--resume and --terminal require a schema-2 scope lock", task_marks
+            )
+        skipped = validate_mark(task, args.phase, args.note, args.skip, task_marks)
     record: dict = {
-        "schema": 1,
+        "schema": 2 if locked or locking else 1,
         "event": "mark",
         "ts": format_ts(now_utc()),
         "phase": args.phase,
         "task": task,
     }
+    if scope is not None:
+        record["scope"] = scope
     if args.status is not None:
         record["status"] = args.status
     if args.note is not None:
         record["note"] = args.note
+    if args.resume:
+        record["resume"] = True
+    if args.terminal:
+        record["terminal"] = True
     if skipped:
         record["skipped"] = skipped
     line = json.dumps(record, allow_nan=False)
@@ -1186,6 +1402,62 @@ def plan_section(text: str) -> str | None:
     return "\n".join(lines[start + 1 : stop])
 
 
+def canonical_scope_text(text: str) -> str:
+    lines = [line.rstrip() for line in text.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+def compute_scope_hash(text: str) -> str:
+    section = plan_section(text)
+    if section is None:
+        raise RiglogError("cannot lock scope: missing ## Implementation Plan")
+    required = ("Goal:", "Scope:", "Requirements:", "Files:", "Units and waits:", "Checks:")
+    missing = [
+        field
+        for field in required
+        if not any(line.strip().startswith(field) for line in section.splitlines())
+    ]
+    if missing:
+        raise RiglogError(f"cannot lock scope: readiness card missing {', '.join(missing)}")
+    lines = text.splitlines()
+    begins = [index for index, line in enumerate(lines) if line.strip() == AC_BEGIN]
+    ends = [index for index, line in enumerate(lines) if line.strip() == AC_END]
+    if len(begins) != 1 or len(ends) != 1 or begins[0] >= ends[0]:
+        raise RiglogError("cannot lock scope: expected one AC:BEGIN/AC:END region")
+    criteria: list[str] = []
+    seen: set[str] = set()
+    for line in lines[begins[0] + 1 : ends[0]]:
+        if not line.strip():
+            continue
+        match = AC_LINE.fullmatch(line)
+        if match is None:
+            raise RiglogError(f"cannot lock scope: malformed acceptance criterion {line!r}")
+        number, criterion = match.groups()
+        if number in seen:
+            raise RiglogError(f"cannot lock scope: duplicate acceptance criterion #{number}")
+        seen.add(number)
+        criteria.append(f"#{number} {criterion}")
+    if not criteria:
+        raise RiglogError("cannot lock scope: acceptance criteria are empty")
+    material = (
+        canonical_scope_text(section)
+        + "<!-- ACCEPTANCE CRITERIA -->\n"
+        + canonical_scope_text("\n".join(criteria))
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def verify_task_scope(task_id: str, marks: list[dict]) -> None:
+    _path, text = load_task(Path.cwd(), task_id)
+    if compute_scope_hash(text) != latest_scope(marks):
+        raise RiglogError(
+            f"{task_id}: scope lock mismatch; restore the locked plan and AC text, "
+            "or record `mark stop --terminal` and start a new owner-requested task"
+        )
+
+
 def unfenced_lines(section: str) -> list[str]:
     kept: list[str] = []
     fence_char = ""
@@ -1346,7 +1618,53 @@ def base_next_state(task_id: str, marks: list[dict]) -> dict:
     return node_payload(task_id, target)
 
 
+def scoped_next_state(task_id: str, marks: list[dict]) -> dict:
+    base, has_stop = split_trailing_stops(marks)
+    if not base:
+        return node_payload(task_id, "plan")
+    last = base[-1]
+    count = correction_count(marks)
+    capped = count >= MAX_CORRECTIONS
+    pending = scoped_pending_phase(marks)
+    if last["phase"] == "commit":
+        payload = node_payload(task_id, "commit")
+        payload["state"] = "done"
+        payload["mark"] = None
+    elif capped and last.get("status") == "fail":
+        payload = stopped_payload(task_id, last["phase"], correction_cap_reason(marks))
+    elif last.get("status") == "fail" and pending is not None:
+        payload = node_payload(task_id, pending)
+        payload["failed"] = True
+        payload["mark"] = None
+        payload["branches"] = ["step 3 build defect"]
+        payload["scoped"] = True
+        payload["corrections"] = count
+    elif pending is not None:
+        payload = node_payload(task_id, pending)
+    else:
+        raise RiglogError(f"task mark phase {last['phase']!r} has no scoped successor")
+    if not has_stop:
+        return payload
+    note = marks[-1].get("note") if isinstance(marks[-1].get("note"), str) else ""
+    if payload["state"] == "done":
+        return payload
+    payload["state"] = "stopped"
+    payload["mark"] = None
+    payload["note"] = note
+    if marks[-1].get("terminal") is True:
+        payload["reason"] = "terminal stop; start a new owner-requested task"
+    elif capped:
+        payload["reason"] = correction_cap_reason(marks)
+    else:
+        payload["reason"] = "stop condition reached; explicit owner resume required"
+        payload["resume"] = pending
+        payload["scoped"] = True
+    return payload
+
+
 def next_state(task_id: str, marks: list[dict]) -> dict:
+    if scope_locked(marks):
+        return scoped_next_state(task_id, marks)
     base, has_stop = split_trailing_stops(marks)
     payload = base_next_state(task_id, base)
     if not has_stop:
@@ -1380,6 +1698,13 @@ def cmd_next(args: argparse.Namespace) -> int:
     _path, text = load_task(repo, args.task)
     records = require_ledger()
     task_marks = sorted_task_marks(records, args.task)
+    terminal_stop = bool(
+        task_marks
+        and task_marks[-1]["phase"] == "stop"
+        and task_marks[-1].get("terminal") is True
+    )
+    if scope_locked(task_marks) and not terminal_stop:
+        verify_task_scope(args.task, task_marks)
     payload = next_state(args.task, task_marks)
     gate_applies = payload["state"] == "next" and payload["step"] in (1, 2)
     if gate_applies:
@@ -1403,10 +1728,17 @@ def cmd_next(args: argparse.Namespace) -> int:
     script = Path(__file__).resolve()
     if payload["state"] == "next":
         if payload["failed"] and payload["branches"]:
-            line = (
-                f"{args.task}: next step {payload['step']} {payload['title']}"
-                + verify_failure_text(args.task, script, payload["branches"])
-            )
+            if payload.get("scoped"):
+                line = (
+                    f"{args.task}: next step {payload['step']} {payload['title']}; "
+                    f"global corrections {payload['corrections']}/{MAX_CORRECTIONS} used; "
+                    f"record: python3 -I {script} mark {payload['phase']} --task {args.task}"
+                )
+            else:
+                line = (
+                    f"{args.task}: next step {payload['step']} {payload['title']}"
+                    + verify_failure_text(args.task, script, payload["branches"])
+                )
             print(line)
             return 0
         line = (
@@ -1419,7 +1751,14 @@ def cmd_next(args: argparse.Namespace) -> int:
         print(f"{args.task}: done at step 6 (commit marked).")
         return 0
     line = f"{args.task}: stopped; {payload['reason']}"
-    if payload["failed"] and payload["branches"]:
+    if payload.get("resume"):
+        line += (
+            f"; explicit owner resume: python3 -I {script} mark {payload['resume']} "
+            f"--task {args.task} --resume --note 'Owner resume: <reason>'"
+        )
+    elif payload.get("scoped"):
+        line += "; automatic resume is disabled"
+    elif payload["failed"] and payload["branches"]:
         line += verify_failure_text(args.task, script, payload["branches"])
     elif payload["mark"]:
         line += (
@@ -1872,6 +2211,9 @@ def main(argv: list[str]) -> int:
     mark.add_argument("--skip")
     mark.add_argument("--status")
     mark.add_argument("--note")
+    mark.add_argument("--lock-scope", action="store_true")
+    mark.add_argument("--resume", action="store_true")
+    mark.add_argument("--terminal", action="store_true")
 
     check_plan = commands.add_parser(
         "check-plan", help="validate a task's ### Graph rig-graph block"
