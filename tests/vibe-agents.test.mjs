@@ -690,3 +690,44 @@ test("extension negative scans distinguish exclusions from capability claims", (
 	assert.doesNotMatch("Host extension capabilities are excluded entirely, not later port work.", EXTENSION_CLAIM_PATTERN);
 	assert.match("Host extension capabilities are available on Vibe.", EXTENSION_CLAIM_PATTERN);
 });
+
+test("Vibe dispatch scope keeps focused work small and makes fan-out earn its place", () => {
+	const source = readFileSync(join(ROOT, "vibe", "HARNESS.md"), "utf8");
+	const marker = "## Vibe dispatch scope";
+	const start = source.indexOf(marker);
+	assert.ok(start >= 0, "Vibe dispatch scope is missing");
+	assert.ok(start > source.lastIndexOf("{{include:"), "Vibe dispatch scope must follow and narrow the canonical includes");
+	const scope = flattened(source.slice(start));
+	for (const phrase of [
+		"One behavior and at most 400 changed lines stays in the main session or one implementer",
+		"one whole-diff `spec-reviewer`",
+		"only for that role's concrete trigger",
+		"Never assign every role by default or spawn reviewers per unit, per file, or per finding.",
+		"independent deliverables with disjoint files and independent checks",
+		"Focused work gets no scout/planner/critic swarm",
+		"The default acceptable range is 1-4 children",
+		"more requires explicit owner approval for a large plan",
+		"reduce or split by behavior before dispatch",
+		"stop for an owner scope decision instead of creating assignments or follow-up tasks automatically",
+	]) {
+		assert.ok(scope.includes(phrase), `Vibe dispatch scope is missing: ${phrase}`);
+	}
+});
+
+test("derived Vibe dispatch corrections stay delta-scoped without task expansion", () => {
+	withDerivedSurface(({ surface }) => {
+		const harness = flattened(surface.harness);
+		const marker = "## Vibe dispatch scope";
+		assert.ok(harness.includes(marker), "derived HARNESS lost Vibe dispatch scope");
+		assert.ok(harness.indexOf(marker) > harness.indexOf("# Prune rules"), "Vibe dispatch scope does not follow the canonical procedures");
+		for (const phrase of [
+			"Re-review only the changed delta and affected evidence",
+			"Unchanged packets and approvals remain valid while their hashes are unchanged",
+			"unrelated edits do not restart the full tree",
+			"Record optional hardening and minor findings as nonblocking notes",
+			"never create Backlog tasks without an owner-requested deliverable",
+		]) {
+			assert.ok(harness.includes(phrase), `derived dispatch scope is missing: ${phrase}`);
+		}
+	});
+});

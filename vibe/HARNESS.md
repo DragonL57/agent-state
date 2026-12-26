@@ -7,7 +7,7 @@ Vibe 3.2.9 is the only runtime evidence target. Other Vibe versions are UNVERIFI
 - Use `read_file`, `write_file`, `edit`, `bash`, `skill`, `todo`, and `wait` for their named host operations. Role profiles statically narrow `enabled_tools`; effective shell permissions are UNVERIFIED.
 - Call `agents.spawn` and `agents.send_message` through `run_typescript`. Named profiles use `config_name`; generic children need explicit instructions. Follow-up input uses the returned `agent_path`.
 - Current spawn has no turn, model, or isolation argument. Set budgets in the brief and any workspace isolation in an explicit current-brief procedure, self-enforce them, and report actual turns and substitutions. No saved workflow, automatic scheduler, host queue, or automatic spawn isolation is claimed. Background integration is UNVERIFIED.
-- The canonical procedures below are carried in full. Only host transport is adapted. Host-neutral rules, review gates, budgets, autonomy, Git hygiene, and observation gates are not shortened. The current brief may narrow them further.
+- The canonical procedures below are carried in full. Host transport and the focused `Vibe dispatch scope` section adapt them for direct Vibe orchestration; that section takes precedence for Vibe sessions. The current brief may narrow them further.
 
 ## Owner-read gate and sensitive paths
 
@@ -59,3 +59,13 @@ Host extension capabilities are excluded entirely, not later port work.
 {{include: .rig/playbooks/workspaces.md}}
 {{include: .rig/playbooks/ui.md}}
 {{include: .rig/playbooks/prune.md}}
+
+## Vibe dispatch scope
+
+This section narrows the canonical defaults above for direct Vibe orchestration. It takes precedence over broader fan-out and review wording in those includes for Vibe sessions.
+
+- **Focused work stays focused.** One behavior and at most 400 changed lines stays in the main session or one implementer, with focused tests and one whole-diff `spec-reviewer`. Add `test-reviewer`, `docs-reviewer`, `security-reviewer`, `performance-reviewer`, `taste-reviewer`, or `uiux-reviewer` only for that role's concrete trigger. Never assign every role by default or spawn reviewers per unit, per file, or per finding.
+- **Fan-out is earned.** Use multiple children only for independent deliverables with disjoint files and independent checks where parallel work shortens the critical path. Focused work gets no scout/planner/critic swarm. The default acceptable range is 1-4 children; more requires explicit owner approval for a large plan in the current brief.
+- **Scope before dispatch.** One review covers the whole landed diff up to 400 changed lines. Above that, reduce or split by behavior before dispatch; do not multiply roles to cover overflow. If the work cannot fit, stop for an owner scope decision instead of creating assignments or follow-up tasks automatically.
+- **Corrections stay delta-scoped.** Re-review only the changed delta and affected evidence. Unchanged packets and approvals remain valid while their hashes are unchanged; unrelated edits do not restart the full tree.
+- **No task expansion.** Fix valid in-scope findings in the current task. Record optional hardening and minor findings as nonblocking notes; never create Backlog tasks without an owner-requested deliverable.

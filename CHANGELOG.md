@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-79 Scope Vibe dispatch and review to focused work
+
+- `vibe/HARNESS.md` now keeps one behavior of at most 400 changed lines in the main session or one implementer with focused tests and one whole-diff spec review. Specialists require concrete triggers; per-file role matrices and focused-plan swarms are excluded.
+- Fan-out requires independent deliverables with disjoint files and independent checks. The default range is 1-4 children, larger plans need explicit owner approval, and over-400-line work is reduced or split by behavior before dispatch. Corrections re-review only affected deltas while unchanged-hash approvals remain valid; optional findings create no automatic Backlog tasks.
+- `tests/vibe-agents.test.mjs` covers the tracked and derived scope rules, and `docs/design.md` records the direct-orchestration scope. Live turnaround improvement remains UNVERIFIED.
+
 ### TASK-78 Port the rig renderer and role cards to Mistral Vibe
 
 - Rig-only scope: one shared renderer (`tools/state.py`) derives an opt-in Mistral Vibe home from the canonical pi sources (`pi/AGENTS.md`, `pi/agents/*.md`, `pi/skills/agent-state/SKILL.md`, `.rig/playbooks/`) through exact, simultaneous, non-overlapping overlays in `vibe/overlay.json`, with `vibe/HARNESS.md` as a small host header plus canonical includes. Pi output must stay byte-for-byte unchanged; the immutable 168-file pi baseline comparison is root-inclusive and covers root mode, relative paths, bytes, modes, and missing/extra entries for omitted and explicit-`pi` runs after the last edit. Current results are recorded in TASK-78 rather than claimed here in advance.
