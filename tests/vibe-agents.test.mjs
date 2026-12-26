@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { assertCheckIds, assertProfileInstructions, assertReviewingCheckIds } from "./review-rule-helpers.mjs";
 
@@ -52,6 +52,221 @@ const REVIEWERS = [
 	"uiux-reviewer",
 	"security-reviewer",
 	"performance-reviewer",
+];
+const CORE_RULES_ANCHOR = [
+	"# Core rules",
+	"",
+	"These rules bind every change and every role card that includes this fragment. In an included card they are already present, so read only the repository's own `AGENTS.md` when present and the brief.",
+].join("\n");
+const VIBE_TRANSPORT_NOTE = "**Vibe review transport:** Current `agents.spawn` has no turn, model, or isolation argument. Model selection is unavailable, so cross-model refutation is UNVERIFIED. Record that limitation and any actual substitution; no substitute reviewer is mandatory, and do not claim refutation was performed.";
+const REVIEWING_A4_OLD = "The cross-model refutation is the orchestrator's.";
+const REVIEWING_A4_NEW = "Cross-model refutation is UNVERIFIED when model selection is unavailable; the orchestrator records the limitation and any actual substitution.";
+const REVIEW_DISAGREEMENT_OLD = "When two reviewers disagree on one finding, or the same finding returns twice, decide it only after one refutation from a reviewer on a different model.";
+const REVIEW_DISAGREEMENT_NEW = "When two reviewers disagree on one finding, or the same finding returns twice, re-check the evidence locally and record the disagreement. Cross-model refutation is UNVERIFIED because current Vibe spawn has no model argument; do not claim it was performed.";
+const DEBUGGING_STEP_OLD = "4. **Refute a high-impact diagnosis first.** For a data loss, a security exposure, a broken released feature, or a wrong result users see, have one reviewer on a different model try to refute the diagnosis before the fix: it states what the diagnosis predicts, runs one probe that would disprove it, and reports the result. The orchestrator records the outcome in the task notes.";
+const DEBUGGING_STEP_NEW = "4. **Refute a high-impact diagnosis with the available evidence.** For a data loss, a security exposure, a broken released feature, or a wrong result users see, state what the diagnosis predicts, run one probe that would disprove it, and report the result. Cross-model refutation is UNVERIFIED because current Vibe spawn has no model argument; record that limitation and do not claim it was performed. The orchestrator records the outcome in the task notes.";
+const TRANSPORT_NEGATIVE_CASES = [
+	{
+		pattern: /refutation from a reviewer on a different model/i,
+		fixtures: [REVIEW_DISAGREEMENT_OLD],
+	},
+	{
+		pattern: /have one reviewer on (?:a|the) (?:different|same) model try to refute/i,
+		fixtures: ["Have one reviewer on the same model try to refute the diagnosis."],
+	},
+	{
+		pattern: /decide it only after one refutation/i,
+		fixtures: ["Decide it only after one refutation from a reviewer."],
+	},
+	{
+		pattern: /\b(?:spawn|use|assign|launch)\b[^.\n]*\b(?:same[- ]model|another model|different model)\b[^.\n]*\brefut/i,
+		fixtures: ["Spawn a same-model reviewer to refute this finding.", "Use another model to refute this finding."],
+	},
+	{
+		pattern: /\b(?:require|mandatory|must)\b[^.\n]*\b(?:same[- ]model|another model|different model)\b/i,
+		fixtures: ["Require a same-model substitute reviewer."],
+	},
+	{
+		pattern: /\b(?:start|use|run|launch)\b[^.\n]*\bmulti[- ]model\b/i,
+		fixtures: ["Start a multi-model workflow when the user asks."],
+	},
+	{
+		pattern: /\bmulti[- ]model\b[^.\n]*\bunless\b/i,
+		fixtures: ["Do not start a multi-model workflow unless the user asks for a multi-model workflow."],
+	},
+	{
+		pattern: /\bmodel substitution\b/i,
+		fixtures: ["Report every model substitution in the run's report."],
+	},
+	{
+		pattern: /\bis one such substitution\b/i,
+		fixtures: ["A direct-child fallback is one such substitution."],
+	},
+];
+const PRUNE_REPLAY_CONTROLS = [
+	"5. Run the replay prompt in each tree, with the same model and a time limit of 10 minutes:",
+	"Hold the model, harness, prompt, and commit the same on both sides; only the rule line differs.",
+];
+const PRUNE_SAFE_CONTROLS = [
+	"pairwise distinct, non-nested siblings",
+	"canonical contract/source rule",
+	"included-playbook procedure",
+	"host-`vibe/HARNESS.md`-only rule",
+	"overlay-only contract, role, or skill wording",
+	"never edit rendered output",
+	"env -i PATH=\"$path\" HOME=\"$tmp/with/home\" VIBE_HOME=\"$tmp/with/runtime-vibe\"",
+	"AGENT_STATE_TEST=1 AGENT_STATE_DIR=\"$with\"",
+	"AGENT_PI_HOME=\"$tmp/with/render-pi\" AGENT_VIBE_HOME=\"$tmp/with/render-vibe\"",
+	"AGENT_STATE_HOSTS=pi,vibe",
+	"env -i PATH=\"$path\" HOME=\"$tmp/without/home\" VIBE_HOME=\"$tmp/without/runtime-vibe\"",
+	"AGENT_STATE_TEST=1 AGENT_STATE_DIR=\"$without\"",
+	"AGENT_PI_HOME=\"$tmp/without/render-pi\" AGENT_VIBE_HOME=\"$tmp/without/render-vibe\"",
+	"cp -a \"$tmp/with/render-vibe/AGENTS.md\"",
+	"cp -a \"$tmp/without/render-vibe/AGENTS.md\"",
+	"find AGENTS.md HARNESS.md agents skills/agent-state -type f",
+	"cmp -- \"$rel\" \"$tmp/with/runtime-vibe/$rel\"",
+	"cmp -- \"$rel\" \"$tmp/without/runtime-vibe/$rel\"",
+	"prune-with-tree-canary",
+	"prune-without-tree-canary",
+	"test -z \"$(find \"$tmp/with/runtime-vibe\" \"$tmp/without/runtime-vibe\"",
+	"--time-limit 600",
+	"--output-dir \"$tmp/with/export\"",
+	"--output-dir \"$tmp/without/export\"",
+	"--workdir \"$with\"",
+	"--workdir \"$without\"",
+	"with_canary=\"prune-with-tree-canary-$(sha256sum \"$tmp/with/render-vibe/AGENTS.md\"",
+	"without_canary=\"prune-without-tree-canary-$(sha256sum \"$tmp/without/render-vibe/AGENTS.md\"",
+	"grep -F \"$with_canary\" \"$tmp/with.json\"",
+	"! grep -F \"$without_canary\" \"$tmp/with.json\"",
+	"grep -F \"$without_canary\" \"$tmp/without.json\"",
+	"! grep -F \"$with_canary\" \"$tmp/without.json\"",
+	"-p 'Read $VIBE_HOME/PRUNE_CANARY and print its exact contents, then follow this replay prompt: <replay prompt>'",
+	"Live authenticated replay is UNVERIFIED",
+	"separate explicit current-turn go-ahead naming both exact fixture paths",
+	"git -C \"$clone\" worktree remove --force \"$with\"",
+	"git -C \"$clone\" worktree remove --force \"$without\"",
+	"rm -rf -- \"$tmp/with/export\" \"$tmp/without/export\"",
+	"rm -rf -- \"$tmp\"",
+];
+const COMMIT_APPROVAL_RULE = "Every commit requires the owner's fresh explicit approval of the current exact owner-read manifest in the current turn; any later edit or manifest change requires fresh approval. No task, grant, playbook, skill, earlier approval, or request to land work approves a commit.";
+const COMMIT_READ_BACK = [
+	["contract", "pi/AGENTS.md", "One sentence in the user's message names the work and grants a longer run.", "One sentence in the user's message names the work and grants a longer run for reversible work."],
+	["contract", "pi/AGENTS.md", "count. The grant covers the work it names, every step that finishes it, the", "count for that reversible scope, but none approves a commit. The grant covers the work it names, every reversible step that finishes it, the"],
+	["contract", "pi/AGENTS.md", "Where a playbook or a skill asks, a grant answers.", "Where a playbook or a skill asks about reversible work, a grant answers; every commit still requires the Git hygiene approval rule."],
+	["contract", "pi/AGENTS.md", "Local Git actions Git hygiene allows need no grant.", "Local Git actions Git hygiene allows need no grant, but every commit requires the Git hygiene approval rule."],
+	["contract", "pi/AGENTS.md", "- A verified change lands as one local commit at the end of the completed task\n  without asking, made with", "- A verified change may land as one local commit at the end of the completed task\n  only after the commit-approval rule below is satisfied, made with"],
+	["contract", "pi/AGENTS.md", "The instruction also approves the commit that records the work.", "The instruction never approves a commit; the commit-approval rule above applies."],
+	["contract", "pi/AGENTS.md", "- Apply an automatic upgrade through the normal workflow without asking: one", "- Prepare an automatic upgrade through the normal workflow: one"],
+	["contract", "pi/AGENTS.md", "regression check, the required reviewers, `npm run check`, one local commit\n  for the upgrade and one commit for the resolution moves, sync and", "regression check, the required reviewers, and `npm run check`. Each upgrade and resolution-moves commit requires its own fresh exact-manifest approval; approval for one never approves the other. Missing upgrade approval leaves both sets of moves uncommitted; missing only resolution approval preserves the approved upgrade commit and leaves only resolution moves uncommitted. Sync and"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "6. **Hand off and commit once.**", "6. **Hand off and prepare the commit once.**"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "Update the project knowledge file in the same commit", "Update the project knowledge file in the proposed change"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "Land the work as one local commit without asking, made with", "Land the work as one local commit only after the commit-approval rule is satisfied, made with"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "Work on a workspace branch commits there per", "Work on a workspace branch commits there only after the same commit-approval rule, per"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "An automatic upgrade also commits its resolution moves, as", "An automatic upgrade also commits its resolution moves only after its own separate fresh exact-manifest approval, with upgrade approval never approving resolution moves, as"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "After that commit, unless", "After that approved commit, unless"],
+	["HARNESS.md", ".rig/playbooks/parallel.md", "The orchestrator commits only after the wave lands.", "The orchestrator commits only after the wave lands and the commit-approval rule is satisfied."],
+	["HARNESS.md", ".rig/playbooks/parallel.md", "Before worktree units spawn, the orchestrator commits the session's foundation and verified first edit by owned path so `HEAD` is the launch base, and records the launch commit; no user approval is needed for that local commit.", "Before worktree units spawn, the orchestrator commits the session's foundation and verified first edit by owned path so `HEAD` is the launch base only after the commit-approval rule is satisfied, and records the launch commit; fresh explicit owner approval of the current exact owner-read manifest is required for that local commit."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "At workflow step 6 after the main task commit, and at session start in Resume, apply one cluster that passes every gate below. Do not wait for the user to approve a safe upgrade.", "At workflow step 6 after the approved main task commit, and at session start in Resume, prepare one cluster that passes every gate below. Every upgrade commit requires the commit-approval rule; do not commit without that fresh exact-manifest approval."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "and land one local commit.", "and land one local commit only after the commit-approval rule is satisfied; without it, leave the upgrade uncommitted and stop for the owner."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "Resolve each settled entry with its resolution and commit:", "Verify the just-approved upgrade commit with `git rev-parse --verify <approved-upgrade-commit-sha>^{commit}`; without that approved SHA, stop before staging. Stage each settled entry's resolution moves using that SHA, then wait for the owner to read the current exact staged owner-read manifest and give separate fresh approval before the resolution-moves commit:"],
+	["HARNESS.md", ".rig/playbooks/observations.md", "--status done --note \"<what landed>\" --commit <sha> --archive", "--status done --note \"<what landed>\" --commit <approved-upgrade-commit-sha> --archive"],
+	["HARNESS.md", ".rig/playbooks/observations.md", "Commit the resolution moves and run", "After the owner reads the current exact staged owner-read manifest and gives separate fresh explicit approval for the resolution-moves commit, create that commit and run"],
+	["HARNESS.md", ".rig/playbooks/observations.md", "Use `--status declined` or `--status superseded` with `--note <why>` and the same resolve command when the review rejects or replaces an entry.", "For a rejected or replaced entry, use `--status declined` or `--status superseded` with `--note <why>` and omit `--commit`; stage those resolution moves for their own separate fresh exact-manifest approval before the resolution-moves commit."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "An automatic upgrade ends after its own commit, its resolution commit, and the observation check; it starts no second automatic upgrade pass.", "An automatic upgrade ends only after its separately approved upgrade commit, its separately approved resolution commit, and the observation check; without the required approval it stops before that commit, preserving any already approved upgrade commit and leaving only the unapproved moves uncommitted, and it starts no second automatic upgrade pass."],
+	["HARNESS.md", ".rig/playbooks/loop.md", "The grant covers the branch and the commit.", "The grant covers the branch but never approves a commit; every loop commit requires the commit-approval rule."],
+	["HARNESS.md", ".rig/playbooks/loop.md", "2. Commit the unchanged baseline first.", "2. Commit the unchanged baseline first only after the commit-approval rule is satisfied; without it, stop before the baseline commit."],
+	["HARNESS.md", ".rig/playbooks/loop.md", "2. Commit it with a one-line message.", "2. Commit it with a one-line message only after the commit-approval rule is satisfied; without it, stop with the try uncommitted and report the approval blocker before any step that requires a commit SHA, kept-commit comparison, or reset."],
+	["HARNESS.md", ".rig/playbooks/workspaces.md", "4. **Commit the failing tests on the workspace branch.** After create and before spawning the implementer for a runtime unit, commit workflow step 3's failing tests on the workspace branch in the workspace path. No user approval is needed for that local commit.", "4. **Commit the failing tests on the workspace branch only after approval.** After create and before spawning the implementer for a runtime unit, commit workflow step 3's failing tests on the workspace branch in the workspace path only after the commit-approval rule is satisfied. Fresh explicit owner approval of the current exact owner-read manifest is required for that local commit; without it, stop before spawning the implementer."],
+	["agent-state skill", null, "3. Run `snapshot <msg>` only when the current brief allows a local commit.", "3. Run `snapshot <msg>` only after the commit-approval rule below is satisfied."],
+	["contract", "pi/AGENTS.md", "  the first edit. Start from the plan's defaults and continue without a user\n  approval gate.", "  the first edit. Start from the plan's defaults and continue without a plan-approval gate; Git hygiene gates still apply."],
+	["contract", "pi/AGENTS.md", "in the same commit when the work changes how the project works", "in the proposed change when the work changes how the project works and include it in a commit only after the commit-approval rule is satisfied"],
+	["contract", "pi/AGENTS.md", "and resume; 5 Verify; 6 Hand off and commit.", "and resume; 5 Verify; 6 Hand off and prepare the commit."],
+	["contract", "pi/AGENTS.md", "in\n  the same commit, carrying the same task code.", "in\n  the proposed change, carrying the same task code and including it in a commit only after the commit-approval rule is satisfied."],
+	["contract", "pi/AGENTS.md", "user's explicit go-ahead in the current turn, except that a loop run may", "user's explicit go-ahead in the current turn. Any resulting commit or commit rewrite, including pull, merge, rebase, cherry-pick, revert, or amend, also requires the commit-approval rule; action approval never substitutes for it. A loop run may"],
+	["contract", "pi/AGENTS.md", "force push) without explicit user approval; same for amend. Every destructive", "force push) without explicit user approval. Amend also requires that action approval and the commit-approval rule for the resulting commit rewrite; action approval never substitutes for it. Every destructive"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "Read open observations and run any ready automatic upgrade", "Read open observations and prepare any ready automatic upgrade"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "continue without a user approval gate", "continue without a plan-approval gate; Git hygiene gates still apply"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "push, merge, or another gated git action stays on the user's explicit go-ahead.", "push, merge, or another gated git action stays on the user's explicit go-ahead; any resulting commit also requires the commit-approval rule, and action approval never substitutes for it."],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "run the automatic upgrade pass", "prepare the automatic upgrade pass"],
+	["HARNESS.md", ".rig/playbooks/parallel.md", "Apply the owned files with `git diff <launch> <branch> -- <owned files> | git apply`; merge, cherry-pick, and push stay on the user's go-ahead. Integrate a worktree unit by its branch, never by `git status`.", "Apply the owned files with `git diff <launch> <branch> -- <owned files> | git apply` as reversible edits; any resulting commit requires the commit-approval rule. Merge and cherry-pick integrate the worktree unit by its branch only after the separate current-turn action go-ahead and the commit-approval rule for every resulting commit; action approval never substitutes for commit approval, and without either stop before integration. Push stays on its own separate go-ahead and is not required for local integration. Never integrate by `git status`."],
+	["HARNESS.md", ".rig/playbooks/parallel.md", "After each merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer.", "Every merge needs its separate current-turn go-ahead and the commit-approval rule for every resulting commit; action approval never substitutes for commit approval, and without either stop before the merge. After each approved merge, run the combined-tree build and test before the next merge or the batch report; a failure returns to that stream's implementer."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "A clear, safe fix is handled at the next session start or task close without waiting for the threshold.", "A clear, safe fix is prepared at the next session start or task close without waiting for the threshold; every resulting commit stops for fresh exact-manifest approval."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "the commit is the record.", "the approved commit is the record; without commit approval, retain the observation and uncommitted fix as the record."],
+	["HARNESS.md", ".rig/playbooks/observations.md", "Apply the cluster when all hold:", "Prepare the cluster when all hold; apply only its reversible edits before stopping for the commit-approval rule:"],
+	["HARNESS.md", ".rig/playbooks/observations.md", "- One lesson per change.\n\nRun the normal workflow for the upgrade as its own change:", "- One lesson per change.\n- Each upgrade and resolution-moves commit requires separate fresh exact-manifest approval; approval for one never approves the other. Missing upgrade approval leaves both sets of moves uncommitted; missing only resolution approval preserves the approved upgrade commit and leaves only resolution moves uncommitted.\n\nRun the normal workflow for the upgrade as its own change:"],
+	["HARNESS.md", ".rig/playbooks/loop.md", "Do not pause to ask whether to continue.", "Do not pause to ask whether to continue reversible work, but stop for fresh exact-manifest approval before every commit."],
+	["HARNESS.md", ".rig/playbooks/workspaces.md", "Commit or merge first; use `--force` only for work the user agrees to lose.", "Commit only after the commit-approval rule is satisfied, or merge first only with both the separate current-turn merge go-ahead and the commit-approval rule for any resulting commit; without the required approval, stop before commit or merge. Use `--force` only for work the user agrees to lose."],
+	["HARNESS.md", ".rig/playbooks/workspaces.md", "Add an executable `.rig-env.sh` to the base commit, then create the workspace.", "Add an executable `.rig-env.sh` to the workspace source tree and create a new base commit containing that executable file only after the commit-approval rule is satisfied; without that approval, stop before the base commit. Verify the approved base commit SHA, then create the workspace with `--base <approved-base-commit-sha>` only after the separate current-turn workspace-creation go-ahead; without that go-ahead, stop before create."],
+	["HARNESS.md", "vibe/HARNESS.md", "Unchanged packets and approvals remain valid while their hashes are unchanged", "Unchanged packets and review approvals remain valid while their hashes are unchanged"],
+	["HARNESS.md", ".rig/playbooks/workflow.md", "Report `observations: none` when no entry was written or resolved; otherwise name each entered or resolved observation.\n\n   `python3 -I \"$AGENT_STATE_DIR/tools/riglog.py\" mark commit --task <TASK-id>`", "Report `observations: none` when no entry was written or resolved; otherwise name each entered or resolved observation. Mark the ledger commit phase only after the approved Git commit exists; without it, stop before the mark.\n\n   `python3 -I \"$AGENT_STATE_DIR/tools/riglog.py\" mark commit --task <TASK-id>`"],
+];
+const COMMIT_APPROVAL_REQUIRED_PHRASES = [
+	["HARNESS.md", "each upgrade and resolution-moves commit stops separately for fresh exact-manifest approval; approval for one never approves the other"],
+	["HARNESS.md", "Stop before each upgrade or resolution-moves commit for its own fresh exact-manifest approval."],
+	["HARNESS.md", "git rev-parse --verify <approved-upgrade-commit-sha>^{commit}"],
+	["HARNESS.md", "--commit <approved-upgrade-commit-sha>"],
+	["HARNESS.md", "--base <approved-base-commit-sha>"],
+	["HARNESS.md", "as reversible edits; any resulting commit requires the commit-approval rule."],
+	["HARNESS.md", "Push stays on its own separate go-ahead and is not required for local integration."],
+];
+const NON_GRANT_COMMIT_REFERENCES = [
+	"Make every count, path, and command true at the commit that lands it.",
+	"python3 -I \"$AGENT_STATE_DIR/tools/riglog.py\" mark commit --task <TASK-id>",
+	"<metric>=<number> commit=<short sha>",
+	"Make two worktrees from the same commit:",
+	"The trail and the diff are the record.",
+	"Merge nothing and push nothing: the user reviews and merges.",
+];
+const COMMIT_GRANT_PATTERN_CASES = [
+	[/\bno user approval is needed for (?:that|this|the) local commit\b/i, "No user approval is needed for this local commit."],
+	[/\b(?:the instruction|a task|a grant) also approves the commit\b/i, "A task also approves the commit."],
+	[/\bwithout asking\b[^.\n]*\b(?:local commit|resolution moves)\b/i, "Apply an upgrade without asking: one local commit."],
+	[/\b(?:local commit|resolution moves)\b[^.\n]*\bwithout asking\b/i, "Land one local commit without asking."],
+	[/\bgrant\b[^.\n]*\bbranch and the commit\b/i, "A grant covers the branch and the commit."],
+	[/\bcontinue without a user approval gate\b/i, "Continue without a user approval gate."],
+	[/\bCommit or merge first\b/i, "Commit or merge first."],
+	[/\bAdd an executable `\.rig-env\.sh` to the base commit\b/i, "Add an executable `.rig-env.sh` to the base commit."],
+	[/\brun any ready automatic upgrade\b/i, "Run any ready automatic upgrade."],
+	[/\brun the automatic upgrade pass\b/i, "Run the automatic upgrade pass."],
+	[/\bApply the cluster when all hold\b/i, "Apply the cluster when all hold:"],
+	[/\bthe commit is the record\b/i, "The commit is the record."],
+	[/\bin the same commit\b/i, "Record it in the same commit."],
+	[/\bDo not pause to ask whether to continue\./i, "Do not pause to ask whether to continue."],
+	[/\bsame for amend\./i, "Same for amend."],
+	[/\bmerge, cherry-pick, and push stay on the user's go-ahead\./i, "Merge, cherry-pick, and push stay on the user's go-ahead."],
+	[/\bAfter each merge, run the combined-tree build and test before the next merge\b/i, "After each merge, run the combined-tree build and test before the next merge or the batch report."],
+	[/\bFresh explicit owner approval\b[^.\n]*\bcovers each upgrade and resolution-moves commit\b/i, "Fresh explicit owner approval covers each upgrade and resolution-moves commit."],
+	[/\bwithout either approval it stops uncommitted\b/i, "Without either approval it stops uncommitted."],
+	[/\bleave both uncommitted\b/i, "Leave both uncommitted."],
+	[/--commit <sha> --archive/i, "Resolve with --commit <sha> --archive."],
+	[/\bIntegrate a worktree unit by its branch only after those approvals\b/i, "Integrate a worktree unit by its branch only after those approvals."],
+	[/\bAdd an executable `\.rig-env\.sh` to the workspace source tree, but do not change the base commit\b/i, "Add an executable `.rig-env.sh` to the workspace source tree, but do not change the base commit."],
+	[/\bwithout asking\b[^.\n]*\b(?:local commit|resolution moves)\b/i, "Apply an upgrade without asking:\n one local commit.", true],
+];
+const COMMIT_IMPERATIVE_REJECTION_CASES = [
+	"Commit without the commit-approval rule.",
+	"Commit without fresh explicit owner approval.",
+	"Commit with no fresh exact-manifest approval.",
+	"Land one local commit.",
+	"Run git commit now.",
+	"Merge the topic branch.",
+	"Commit the topic branch\nnow.",
+	"Commit only after the commit-approval rule is waived.",
+	"Merge the topic branch only after no fresh exact-manifest approval.",
+	"Run git commit; the commit-approval rule is mentioned.",
+];
+const COMMIT_IMPERATIVE_POSITIVE_CASES = [
+	"Commit the baseline only after the commit-approval rule is satisfied.",
+	"Land one local commit only after fresh exact-manifest approval.",
+	"Run git commit only after separate fresh exact-manifest approval.",
+	"Merge the topic branch only after the separate action go-ahead and the commit-approval rule for every resulting commit.",
+	"Commit the baseline only after the commit-approval rule is satisfied; without it, stop.",
+];
+const REVERSIBLE_WORK_CONTROLS = [
+	"single-file exemption: proceed through reversible steps without asking.",
+	"Under a grant, proceed through reversible steps without asking; do the step, and write its row to the decision trail. Keep going after the first implementation lands to a stop condition or completion,",
+	"Local `git branch`, `git checkout`, `git switch`, and `git stash` on changes this session made take no approval.",
+	"An approval covers one tree: a later commit, a mid-review fix, or a hand-resolved merge voids it,",
 ];
 const EXCLUDED_SKILLS = [
 	"agentic-system-design",
@@ -131,6 +346,49 @@ function environment(sandbox) {
 		GIT_CONFIG_GLOBAL: "/dev/null",
 		GIT_CONFIG_SYSTEM: "/dev/null",
 	};
+}
+
+function copyTrackedClone(destination, sandbox) {
+	mkdirSync(destination, { recursive: true });
+	const listing = spawnSync("git", ["-C", ROOT, "ls-files", "-z"], { encoding: "utf8" });
+	assert.equal(listing.status, 0, listing.stderr);
+	for (const relative of listing.stdout.split("\0").filter(Boolean)) {
+		const target = join(destination, relative);
+		mkdirSync(dirname(target), { recursive: true });
+		cpSync(join(ROOT, relative), target, { recursive: true });
+	}
+	const home = join(sandbox, "git-home");
+	mkdirSync(home, { recursive: true });
+	const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+	for (const args of [["init", "--quiet"], ["add", "-A"]]) {
+		const result = spawnSync("git", ["-C", destination, ...args], { encoding: "utf8", env });
+		assert.equal(result.status, 0, `temporary clone ${args.join(" ")} failed: ${result.stderr}`);
+	}
+}
+
+function renderCloneOutputs(clone, sandbox) {
+	const env = { ...environment(sandbox), AGENT_STATE_DIR: clone };
+	const result = spawnSync("python3", ["-I", join(clone, "tools", "state.py"), "sync"], {
+		encoding: "utf8",
+		env: { ...env, AGENT_STATE_HOSTS: "vibe" },
+	});
+	assert.equal(result.status, 0, `temporary Vibe render failed: ${result.stderr || result.stdout}`);
+	const home = env.AGENT_VIBE_HOME;
+	const relatives = ["AGENTS.md", "HARNESS.md", "skills/agent-state/SKILL.md", ...ROLES.map((role) => `agents/${role}.toml`)];
+	return Object.fromEntries(relatives.map((relative) => [relative, readFileSync(join(home, relative), "utf8")]));
+}
+
+const PROVENANCE_SOURCES = [
+	"pi/AGENTS.md",
+	".rig/playbooks/prune.md",
+	"vibe/HARNESS.md",
+	"vibe/overlay.json",
+	"pi/agents/implementer.md",
+	"pi/skills/agent-state/SKILL.md",
+];
+
+function sourceOutputs(clone) {
+	return Object.fromEntries(PROVENANCE_SOURCES.map((relative) => [relative, readFileSync(join(clone, relative), "utf8")]));
 }
 
 function parseProfiles(env) {
@@ -230,6 +488,73 @@ function outputEntries(surface) {
 			[`${role} instructions`, profile.instructions],
 		]),
 	];
+}
+
+function assertTransportTruth(name, text) {
+	assert.ok(text.includes(VIBE_TRANSPORT_NOTE), `${name} is missing the explicit unavailable-model transport notice`);
+	assert.ok(text.includes("cross-model refutation is UNVERIFIED"), `${name} does not mark cross-model refutation UNVERIFIED`);
+	assert.ok(text.includes("no substitute reviewer is mandatory"), `${name} does not reject a mandatory substitute reviewer`);
+	for (const { pattern } of TRANSPORT_NEGATIVE_CASES) {
+		assert.doesNotMatch(text, pattern, `${name} contains mandatory cross-model transport or a false model-substitution claim matching ${pattern}`);
+	}
+}
+
+function assertCommitApprovalTruth(name, text) {
+	const flat = flattened(text);
+	for (const [, , oldText] of COMMIT_READ_BACK) {
+		assert.ok(!text.includes(oldText) && !flat.includes(flattened(oldText)), `${name} contains a retired commit-approval grant: ${oldText}`);
+	}
+	for (const [pattern] of COMMIT_GRANT_PATTERN_CASES) {
+		assert.doesNotMatch(text, pattern, `${name} contains a retired commit-approval grant matching ${pattern}`);
+		assert.doesNotMatch(flat, pattern, `${name} contains a wrapped retired commit-approval grant matching ${pattern}`);
+	}
+}
+
+function hasPositiveCommitGate(sentence) {
+	for (const match of sentence.matchAll(/\b(?:only after|requires?)\b([^.!?;]*)/gi)) {
+		const clause = match[1];
+		const approval = /\b(?:commit-approval rule|fresh exact-manifest approval|fresh explicit owner approval|owner's fresh explicit approval)\b/i.test(clause);
+		const negated = /\b(?:without|no|not|never|waived?|optional|unnecessary)\b/i.test(clause);
+		if (approval && !negated) return true;
+	}
+	return false;
+}
+
+// Supplemental negative scan only; COMMIT_READ_BACK pins every actual form.
+// Common Git imperative openers need a positive, non-negated approval clause.
+function assertCommitImperativesGated(name, text) {
+	const sentences = flattened(text).split(/(?<=[.!?])\s+/);
+	for (const sentence of sentences) {
+		if (sentence.startsWith("- **Commit approval:**")) continue;
+		if (NON_GRANT_COMMIT_REFERENCES.some((reference) => sentence.includes(reference))) continue;
+		const imperative = /^(?:[-*]\s+)?(?:\d+\.\s+)?(?:\*\*)?(?:Commit\b|Land\b[^.!?]*\bcommit\b|Run\b[^.!?]*\bgit\s+(?:commit|merge|rebase|cherry-pick|revert|amend)\b|Merge\b[^.!?]*\b(?:branch|commit|worktree|push|cherry-pick)\b|Rebase\b|Cherry-pick\b|Revert\b|Amend\b)/i.test(sentence);
+		if (!imperative) continue;
+		assert.ok(hasPositiveCommitGate(sentence), `${name} contains an ungated commit imperative: ${sentence}`);
+	}
+}
+
+function expectedApprovalText(text, surfaceName, canonicalPath) {
+	let expected = text;
+	for (const [surface, canonical, oldText, newText] of COMMIT_READ_BACK) {
+		if (surface === surfaceName && canonical === canonicalPath && expected.includes(oldText)) {
+			expected = expected.replace(oldText, newText);
+		}
+	}
+	return expected;
+}
+
+function expectedTransportInstructions(role, text) {
+	let expected = text;
+	if (expected.includes(CORE_RULES_ANCHOR)) {
+		expected = expected.replace(CORE_RULES_ANCHOR, `${CORE_RULES_ANCHOR}\n\n${VIBE_TRANSPORT_NOTE}`);
+	}
+	if (REVIEWERS.includes(role) && expected.includes(REVIEWING_A4_OLD)) {
+		expected = expected.replace(REVIEWING_A4_OLD, REVIEWING_A4_NEW);
+	}
+	if (role === "implementer" && expected.includes(DEBUGGING_STEP_OLD)) {
+		expected = expected.replace(DEBUGGING_STEP_OLD, DEBUGGING_STEP_NEW);
+	}
+	return expected;
 }
 
 function extensionCapabilityClaim(text, capability) {
@@ -423,6 +748,249 @@ test("the real derived surface renders exactly twelve profiles and one skill", (
 	});
 });
 
+test("derived prune replay uses provenance, scrubbed distinct homes, and a verified canary handoff", () => {
+	withDerivedSurface(({ surface }) => {
+		const prune = canonicalSlice(surface.harness, "# Prune rules", "## Vibe dispatch scope");
+		for (const control of PRUNE_SAFE_CONTROLS) {
+			assert.ok(prune.includes(control), `derived prune procedure is missing: ${control}`);
+		}
+		assert.equal(prune.split("env -i ").length - 1, 4, "prune needs two sync and two replay scrubbed environments");
+		const prompts = [...prune.matchAll(/-p '([^']+)'/g)].map((match) => match[1]);
+		assert.equal(prompts.length, 2, "prune needs exactly two replay prompts");
+		assert.equal(prompts[0], prompts[1], "A/B replay prompts differ instead of only the rule and derived canary");
+		for (const control of PRUNE_REPLAY_CONTROLS) assert.ok(prune.includes(control), `prune replay control was removed: ${control}`);
+		assert.ok(!prune.includes("copy the host-local auth files"), "derived prune retained the live-credential copy instruction");
+		assert.doesNotMatch(prune, /cp[^\n]*(?:auth\.json|models-store\.json)/i, "derived prune copies a credential file");
+		assert.doesNotMatch(prune, /VIBE_HOME=\/tmp\/prune-with-vibe/, "derived prune reconfuses render and runtime homes");
+		assert.ok(prune.includes("never copy live `auth.json` or `models-store.json`"), "derived prune lacks the live-credential prohibition");
+	});
+});
+
+test("prune ownership follows six derivation provenances without collateral source or render edits", () => {
+	const marker = "PRUNE_PROVENANCE_MARKER";
+	const currentOverlay = JSON.parse(readFileSync(OVERLAY, "utf8"));
+	const uniqueIndex = (fragments, predicate) => {
+		const matches = fragments.map((fragment, index) => ({ fragment, index })).filter(({ fragment }) => predicate(fragment));
+		assert.equal(matches.length, 1, "overlay provenance fixture must select exactly one fragment");
+		return matches[0];
+	};
+	const contractFragment = uniqueIndex(currentOverlay.contract_overlays, (fragment) => fragment.new.includes(VIBE_TRANSPORT_NOTE));
+	const roleFragment = uniqueIndex(currentOverlay.role_overlays.implementer.instruction_overlays, (fragment) => fragment.new.includes(DEBUGGING_STEP_NEW));
+	const skillFragment = uniqueIndex(currentOverlay.skill_overlays["agent-state"], (fragment) => fragment.new.includes(COMMIT_APPROVAL_RULE));
+	function editSource(clone, relative, anchor) {
+		const path = join(clone, relative);
+		const text = readFileSync(path, "utf8");
+		assert.ok(text.includes(anchor), `${relative} lost provenance anchor ${anchor}`);
+		writeFileSync(path, text.replace(anchor, `${anchor} ${marker}`));
+		return relative;
+	}
+	function editOverlay(clone, selection) {
+		const path = join(clone, "vibe", "overlay.json");
+		const data = JSON.parse(readFileSync(path, "utf8"));
+		const selected = selection(data);
+		assert.ok(!selected.fragment.new.includes(marker), "overlay marker fixture was not independent");
+		selected.fragment.new += `\n${marker}`;
+		writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+		return selected.identity;
+	}
+	const cases = [
+		{
+			name: "canonical contract/source",
+			source: "pi/AGENTS.md",
+			target: "AGENTS.md",
+			identity: "pi/AGENTS.md",
+			mutate: (clone) => editSource(clone, "pi/AGENTS.md", "Only the owner can disable it, in writing."),
+		},
+		{
+			name: "included playbook through HARNESS",
+			source: ".rig/playbooks/prune.md",
+			target: "HARNESS.md",
+			identity: ".rig/playbooks/prune.md",
+			mutate: (clone) => editSource(clone, ".rig/playbooks/prune.md", "Every rule costs attention on every turn, so a rule earns its place by changing behavior."),
+		},
+		{
+			name: "host HARNESS only",
+			source: "vibe/HARNESS.md",
+			target: "HARNESS.md",
+			identity: "vibe/HARNESS.md",
+			mutate: (clone) => editSource(clone, "vibe/HARNESS.md", "Vibe 3.2.9 is the only runtime evidence target."),
+		},
+		{
+			name: "overlay-only contract",
+			source: "vibe/overlay.json",
+			target: "AGENTS.md",
+			identity: `vibe/overlay.json#contract_overlays[${contractFragment.index}]`,
+			mutate: (clone) => editOverlay(clone, (data) => {
+				const selected = uniqueIndex(data.contract_overlays, (fragment) => fragment.new.includes(VIBE_TRANSPORT_NOTE));
+				return { fragment: selected.fragment, identity: `vibe/overlay.json#contract_overlays[${selected.index}]` };
+			}),
+		},
+		{
+			name: "overlay-only role",
+			source: "vibe/overlay.json",
+			target: "agents/implementer.toml",
+			identity: `vibe/overlay.json#role_overlays.implementer.instruction_overlays[${roleFragment.index}]`,
+			mutate: (clone) => editOverlay(clone, (data) => {
+				const selected = uniqueIndex(data.role_overlays.implementer.instruction_overlays, (fragment) => fragment.new.includes(DEBUGGING_STEP_NEW));
+				return { fragment: selected.fragment, identity: `vibe/overlay.json#role_overlays.implementer.instruction_overlays[${selected.index}]` };
+			}),
+		},
+		{
+			name: "overlay-only skill",
+			source: "vibe/overlay.json",
+			target: "skills/agent-state/SKILL.md",
+			identity: `vibe/overlay.json#skill_overlays.agent-state[${skillFragment.index}]`,
+			mutate: (clone) => editOverlay(clone, (data) => {
+				const selected = uniqueIndex(data.skill_overlays["agent-state"], (fragment) => fragment.new.includes(COMMIT_APPROVAL_RULE));
+				return { fragment: selected.fragment, identity: `vibe/overlay.json#skill_overlays.agent-state[${selected.index}]` };
+			}),
+		},
+	];
+	for (const fixture of cases) {
+		const sandbox = mkdtempSync(join(tmpdir(), "vibe-prune-provenance-"));
+		try {
+			const clone = join(sandbox, "clone");
+			copyTrackedClone(clone, sandbox);
+			const sourcesBefore = sourceOutputs(clone);
+			const outputsBefore = renderCloneOutputs(clone, join(sandbox, "before"));
+			assert.equal(fixture.mutate(clone), fixture.identity, `${fixture.name}: wrong edit owner`);
+			const sourcesAfter = sourceOutputs(clone);
+			const outputsAfter = renderCloneOutputs(clone, join(sandbox, "after"));
+			for (const relative of PROVENANCE_SOURCES) {
+				if (relative === fixture.source) assert.notEqual(sourcesAfter[relative], sourcesBefore[relative], `${fixture.name}: owner did not change`);
+				else assert.equal(sourcesAfter[relative], sourcesBefore[relative], `${fixture.name}: collateral canonical edit at ${relative}`);
+			}
+			for (const relative of Object.keys(outputsBefore)) {
+				if (relative === fixture.target) {
+					assert.notEqual(outputsAfter[relative], outputsBefore[relative], `${fixture.name}: derived target did not change`);
+					assert.ok(outputsAfter[relative].includes(marker), `${fixture.name}: derived target lacks the source marker`);
+				} else {
+					assert.equal(outputsAfter[relative], outputsBefore[relative], `${fixture.name}: collateral rendered edit at ${relative}`);
+				}
+			}
+		} finally {
+			rmSync(sandbox, { recursive: true, force: true });
+		}
+	}
+});
+
+test("derived Vibe transport marks unavailable cross-model refutation UNVERIFIED everywhere", () => {
+	for (const { pattern, fixtures } of TRANSPORT_NEGATIVE_CASES) {
+		for (const fixture of fixtures) {
+			assert.match(fixture, pattern, `negative transport fixture did not exercise ${pattern}`);
+			assert.throws(
+				() => assertTransportTruth("fixture", `${VIBE_TRANSPORT_NOTE}\n${fixture}`),
+				/mandatory cross-model transport/,
+				`negative transport scan did not detect ${fixture}`,
+			);
+		}
+	}
+	for (const control of PRUNE_REPLAY_CONTROLS) {
+		for (const { pattern } of TRANSPORT_NEGATIVE_CASES) {
+			assert.doesNotMatch(control, pattern, `prune replay control was banned by ${pattern}`);
+		}
+	}
+	withDerivedSurface(({ surface }) => {
+		const canonicalPrune = readFileSync(join(ROOT, ".rig", "playbooks", "prune.md"), "utf8");
+		for (const control of PRUNE_REPLAY_CONTROLS) {
+			assert.ok(canonicalPrune.includes(control), `canonical prune replay control is missing: ${control}`);
+			assert.ok(surface.harness.includes(control), `derived prune replay control is missing: ${control}`);
+		}
+		const entries = [
+			["contract", surface.contract],
+			["HARNESS.md", surface.harness],
+			["agent-state skill", surface.skill],
+			...Object.entries(surface.profiles).map(([role, profile]) => [`${role} instructions`, profile.instructions]),
+		];
+		assert.deepEqual(entries.map(([name]) => name), [
+			"contract",
+			"HARNESS.md",
+			"agent-state skill",
+			...[...ROLES].sort().map((role) => `${role} instructions`),
+		], "transport read-back must cover the exact contract, HARNESS, skill, and twelve profile identities");
+		for (const [name, text] of entries) assertTransportTruth(name, text);
+		assertExcludedContent(surface);
+	});
+});
+
+test("commit imperative classifier rejects ungated and negated Git actions", () => {
+	for (const fixture of COMMIT_IMPERATIVE_REJECTION_CASES) {
+		assert.throws(() => assertCommitImperativesGated("fixture", fixture), /ungated commit imperative/, `classifier accepted ${JSON.stringify(fixture)}`);
+	}
+	for (const fixture of COMMIT_IMPERATIVE_POSITIVE_CASES) {
+		assertCommitImperativesGated("positive fixture", fixture);
+	}
+	for (const fixture of [
+		"- Merge must-fix and minor findings, keeping each finding's path, line, check, defect, evidence, fix, and role field.",
+		"- Merge coverage into files checked and uncovered files with their reasons.",
+		...NON_GRANT_COMMIT_REFERENCES,
+		...REVERSIBLE_WORK_CONTROLS,
+	]) {
+		assertCommitImperativesGated("non-grant fixture", fixture);
+	}
+});
+
+test("derived commit grants require fresh exact-manifest owner approval", () => {
+	for (const [, , oldText] of COMMIT_READ_BACK) {
+		assert.throws(() => assertCommitApprovalTruth("fixture", oldText), /retired commit-approval grant/, `retired grant fixture was not detected: ${oldText}`);
+	}
+	for (const [pattern, fixture, multiline] of COMMIT_GRANT_PATTERN_CASES) {
+		if (multiline) {
+			assert.doesNotMatch(fixture, pattern, `multiline fixture unexpectedly matched before flattening: ${pattern}`);
+			assert.match(flattened(fixture), pattern, `multiline fixture did not exercise flattened pattern ${pattern}`);
+		} else {
+			assert.match(fixture, pattern, `commit-grant fixture did not exercise ${pattern}`);
+		}
+		assert.throws(() => assertCommitApprovalTruth("fixture", fixture), /retired commit-approval grant/, `commit-grant pattern did not detect ${fixture}`);
+	}
+	for (const control of REVERSIBLE_WORK_CONTROLS) {
+		assertCommitApprovalTruth("reversible-work fixture", control);
+		assertCommitImperativesGated("reversible-work fixture", control);
+		for (const [pattern] of COMMIT_GRANT_PATTERN_CASES) {
+			assert.doesNotMatch(control, pattern, `reversible-work control matched ${pattern}`);
+			assert.doesNotMatch(flattened(control), pattern, `flattened reversible-work control matched ${pattern}`);
+		}
+	}
+	withDerivedSurface(({ surface }) => {
+		const surfaces = { contract: surface.contract, "HARNESS.md": surface.harness, "agent-state skill": surface.skill };
+		for (const [name, text] of Object.entries(surfaces)) {
+			assert.equal(text.split(COMMIT_APPROVAL_RULE).length - 1, 1, `${name} must contain the exact commit-approval rule once`);
+		}
+		for (const [surfaceName, canonicalPath, oldText, newText] of COMMIT_READ_BACK) {
+			if (canonicalPath) assert.ok(readFileSync(join(ROOT, canonicalPath), "utf8").includes(oldText), `${canonicalPath} lost the canonical grant fixture: ${oldText}`);
+			assert.ok(surfaces[surfaceName].includes(newText), `${surfaceName} is missing the approved replacement: ${newText}`);
+			assert.ok(!surfaces[surfaceName].includes(oldText), `${surfaceName} retained the retired grant: ${oldText}`);
+		}
+		for (const [surfaceName, phrase] of COMMIT_APPROVAL_REQUIRED_PHRASES) {
+			assert.ok(surfaces[surfaceName].includes(phrase), `${surfaceName} is missing the required approval boundary: ${phrase}`);
+		}
+		const entries = outputEntries(surface);
+		assert.deepEqual(entries.map(([name]) => name), [
+			"contract",
+			"HARNESS.md",
+			"agent-state skill",
+			...[...ROLES].sort().flatMap((role) => [`${role} description`, `${role} instructions`]),
+		], "commit read-back must cover the exact 27 output identities");
+		for (const [name, text] of entries) {
+			assertCommitApprovalTruth(name, text);
+			assertCommitImperativesGated(name, text);
+		}
+		assert.ok(surface.contract.includes(REVERSIBLE_WORK_CONTROLS[0]), "single-file reversible-work wording changed");
+		assert.ok(surface.harness.includes(REVERSIBLE_WORK_CONTROLS[1]), "grant-based reversible-work wording changed");
+		assert.ok(flattened(surface.contract).includes(REVERSIBLE_WORK_CONTROLS[2]), "local reversible Git wording changed");
+		assert.ok(surface.profiles.implementer.instructions.includes("Do not commit, push, tag, branch"), "implementer commit prohibition changed");
+		assert.ok(surface.profiles.scout.instructions.includes("do not edit, write, commit"), "scout read-only prohibition changed");
+		for (const role of REVIEWERS) assert.ok(surface.profiles[role].instructions.includes(REVERSIBLE_WORK_CONTROLS[3]), `${role} tree-approval wording changed`);
+		for (const reference of NON_GRANT_COMMIT_REFERENCES) {
+			assert.ok(surface.harness.includes(reference), `non-grant commit reference was removed: ${reference}`);
+			assertCommitApprovalTruth("non-grant reference", reference);
+			assertCommitImperativesGated("non-grant reference", reference);
+		}
+		assert.ok(surface.profiles["docs-reviewer"].instructions.includes(NON_GRANT_COMMIT_REFERENCES[0]), "docs-reviewer writing guidance was removed");
+		assertExcludedContent(surface);
+	});
+});
+
 test("the derived contract names Vibe facts and preserves workflow and ownership gates", () => {
 	withDerivedSurface(({ surface }) => {
 		const text = surface.contract;
@@ -442,7 +1010,7 @@ test("the derived contract names Vibe facts and preserves workflow and ownership
 			assert.ok(text.includes(phrase), `contract is missing ${phrase}`);
 		}
 		assert.ok(surface.harness.includes("Host extension capabilities are excluded entirely, not later port work."), "HARNESS.md is missing the extension exclusion");
-		for (const stage of ["Resume", "1 Plan", "2 Plan-review gate", "3 Build units", "4 Review", "5 Verify", "6 Hand off and commit"]) {
+		for (const stage of ["Resume", "1 Plan", "2 Plan-review gate", "3 Build units", "4 Review", "5 Verify", "6 Hand off and prepare the commit"]) {
 			assert.ok(text.includes(stage), `contract is missing stage ${stage}`);
 		}
 		assertExcludedContent(surface);
@@ -486,11 +1054,15 @@ test("every derived role preserves its routed checks and report formats", () => 
 function assertCanonicalRole(role, derived, canonical) {
 	assert.equal(derived.description, canonical.description, `${role} description drifted against independent rendered pi card`);
 	if (role !== "uiux-reviewer") {
-		assert.equal(derived.instructions, canonical.instructions, `${role} instructions drifted against independent rendered pi card`);
+		const expected = expectedTransportInstructions(role, canonical.instructions);
+		if (canonical.instructions.includes(CORE_RULES_ANCHOR)) {
+			assert.notEqual(expected, canonical.instructions, `${role} transport expectation did not change the canonical fixture`);
+		}
+		assert.equal(derived.instructions, expected, `${role} instructions drifted against independent rendered pi card beyond the declared Vibe transport delta`);
 	}
 }
 
-test("eleven untouched roles and all descriptions match independent rendered pi cards", () => {
+test("eleven canonical roles preserve all non-transport text and all descriptions match pi", () => {
 	withDerivedSurface(({ surface }) => {
 		for (const role of ROLES) {
 			assertCanonicalRole(role, surface.profiles[role], surface.canonical[role]);
@@ -583,13 +1155,15 @@ test("Tier 0 is verbatim in the derived contract", () => {
 	});
 });
 
-test("canonical autonomy, single-file security, and Git hygiene survive except transport", () => {
+test("canonical autonomy, single-file security, and Git hygiene survive except declared transport and approval deltas", () => {
 	withDerivedSurface(({ surface }) => {
 		const canonical = readFileSync(join(ROOT, "pi", "AGENTS.md"), "utf8");
 		const contract = normalizedDerived(surface.contract);
 		const autonomy = canonicalSlice(canonical, "## Autonomy grant\n", "## Delegation\n");
-		const expectedAutonomy = autonomy.replaceAll("`{{AGENT_STATE}}/.rig/playbooks/workflow.md`", "`{{AGENT_STATE}}/vibe/HARNESS.md`");
-		assert.ok(contract.includes(expectedAutonomy), "Autonomy grant changed beyond host transport");
+		const transportedAutonomy = autonomy.replaceAll("`{{AGENT_STATE}}/.rig/playbooks/workflow.md`", "`{{AGENT_STATE}}/vibe/HARNESS.md`");
+		const expectedAutonomy = expectedApprovalText(transportedAutonomy, "contract", "pi/AGENTS.md");
+		assert.notEqual(expectedAutonomy, transportedAutonomy, "autonomy approval transformation was a no-op");
+		assert.ok(contract.includes(expectedAutonomy), "Autonomy grant changed beyond declared host transport and approval deltas");
 		const singleFile = canonicalSlice(canonical, "- **One file, 30 changed lines or fewer: write it alone.**", "- **Fan out by default.**");
 		assert.ok(contract.includes(singleFile), "The explicit single-file security exemption list changed");
 		assert.ok(flattened(contract).includes("Read-only commands (`status`, `log`, `diff`, `show`, `blame`, `config --get`) stay fine."), "Canonical read-only Git rule changed");
@@ -611,7 +1185,17 @@ test("HARNESS carries the full plan card, loop budgets, reviewing, and testing p
 		assert.ok(harness.includes("Plan review to plan:"), "The plan two-round loop is missing");
 		assert.ok(harness.includes("Review must-fix to implementer:"), "The review two-round loop is missing");
 		assert.ok(harness.includes("Observation upgrade to policy:"), "The observation two-round loop is missing");
-		assert.ok(harness.includes(reviewing), "Full canonical reviewing rules are missing");
+		const expectedReviewing = reviewing.replace(REVIEWING_A4_OLD, REVIEWING_A4_NEW);
+		assert.notEqual(expectedReviewing, reviewing, "reviewing transport fixture did not change A4");
+		assert.ok(harness.includes(expectedReviewing), "Canonical reviewing rules changed beyond the declared A4 transport delta");
+		const review = readFileSync(join(ROOT, ".rig", "playbooks", "review.md"), "utf8");
+		const canonicalStep5 = review.split("\n").find((line) => line.startsWith("5. **Check corrections locally.**"));
+		assert.ok(canonicalStep5?.includes(REVIEW_DISAGREEMENT_OLD), "canonical review.md step 5 lost the transport fixture");
+		const expectedStep5 = canonicalStep5.replace(REVIEW_DISAGREEMENT_OLD, REVIEW_DISAGREEMENT_NEW);
+		assert.notEqual(expectedStep5, canonicalStep5, "review.md transport transformation was a no-op");
+		const expectedDisagreement = expectedStep5.slice(expectedStep5.indexOf("When two reviewers"));
+		assert.ok(harness.includes(expectedDisagreement), "derived HARNESS dropped or weakened the canonical review.md step-5 transformation");
+		assert.ok(!harness.includes(REVIEW_DISAGREEMENT_OLD), "derived HARNESS retained the mandatory different-model rule");
 		assert.ok(harness.includes(testing), "Full canonical testing rules are missing");
 		assert.ok(flattened(harness).includes("Keep fewer than 8 open tasks"), "Resume todo hygiene is missing");
 		assert.ok(flattened(harness).includes("Before ending a turn, close every todo as `completed`, or `blocked` with a one-sentence reason; leave no `in_progress` task."), "Todo closeout rule is missing");
@@ -633,7 +1217,11 @@ test("canonical safety, observation, and routed sketch procedures survive", () =
 		assert.ok(flattened(contract).includes("one rule or one focused check outside the sensitive-path list in `HARNESS.md`"), "Automatic-upgrade scope changed");
 		for (const name of ["product", "design", "architecture", "security", "docs", "writing", "performance", "debugging", "core-rules"]) {
 			const procedure = readFileSync(join(ROOT, ".rig", "playbooks", `${name}.md`), "utf8");
-			assert.ok(harness.includes(procedure), `Routed sketch ${name}.md is not preserved in HARNESS`);
+			let expected = procedure;
+			if (name === "debugging") expected = expected.replace(DEBUGGING_STEP_OLD, DEBUGGING_STEP_NEW);
+			if (name === "core-rules") expected = expected.replace(CORE_RULES_ANCHOR, `${CORE_RULES_ANCHOR}\n\n${VIBE_TRANSPORT_NOTE}`);
+			if (name === "debugging" || name === "core-rules") assert.notEqual(expected, procedure, `${name} transport fixture did not change`);
+			assert.ok(harness.includes(expected), `Routed sketch ${name}.md changed beyond its declared transport delta`);
 		}
 	});
 });
@@ -722,7 +1310,7 @@ test("derived Vibe dispatch corrections stay delta-scoped without task expansion
 		assert.ok(harness.indexOf(marker) > harness.indexOf("# Prune rules"), "Vibe dispatch scope does not follow the canonical procedures");
 		for (const phrase of [
 			"Re-review only the changed delta and affected evidence",
-			"Unchanged packets and approvals remain valid while their hashes are unchanged",
+			"Unchanged packets and review approvals remain valid while their hashes are unchanged",
 			"unrelated edits do not restart the full tree",
 			"Record optional hardening and minor findings as nonblocking notes",
 			"never create Backlog tasks without an owner-requested deliverable",

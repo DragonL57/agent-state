@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### TASK-82 Finish shared pi and Vibe hardening
+
+- The shared renderer now uses recursive JSON-category equality, validates every configured home relationship and selected root/ancestor shape, binds direct-helper targets and environment freshness, and requires a sealed token at the common apply boundary. JSON merge bases, exact action targets, dynamic prune candidates, and raw relative tree-file/directory keys are revalidated before writing; numeric `1` and `1.0` remain equal, and mid-apply I/O races remain explicitly non-transactional.
+- Derived Vibe contract, HARNESS, skill, and profile read-back now records unavailable cross-model refutation as UNVERIFIED without mandating a same-model substitute. Every commit requires fresh explicit owner approval of the current exact owner-read manifest in the current turn; later edits need fresh approval, and task, grant, action, automatic-upgrade, or landing wording does not substitute. Reversible-work and non-grant tree/SHA references remain covered.
+- Prune ownership now follows canonical contract/source, included-playbook, host-HARNESS, and exact overlay contract/role/skill provenance. Replay blocks use scrubbed distinct A/B homes, derived-only `cmp`-checked handoffs, identical prompts, render-hash canaries with cross-negative output assertions, credential absence checks, and gated cleanup. Neutral executable wiring is tested; live authenticated replay remains UNVERIFIED.
+- `docs/rendering.md`, `docs/security.md`, and `backlog/docs/specs/vibe-host.md` own the current renderer, credential, approval, transport, provenance, and replay boundaries. The authoritative Vibe specification now assigns current completion to TASK-82 AC1-AC7 at `high` priority while retaining TASK-76/TASK-77/TASK-78 as unchanged history. Frozen-tree evidence and the exact owner-read manifest are recorded in TASK-82 before any commit or real-home sync; nothing is pushed without separate approval.
+
 ### TASK-80 Lock workflow scope and bound corrections
 
 - New plans can record a schema-2 scope lock at plan approval. `tools/riglog.py` hashes canonical plan content and AC numbers/text while excluding checkbox and finalization state; later scope drift fails before append, and schema-1-only ledgers keep their prior behavior.

@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import asyncio
+import filecmp
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,15 +43,16 @@ def isolated_environment(root: Path) -> dict[str, str]:
         }:
             os.environ.pop(key, None)
     home = root / "home"
+    runtime_home = root / "runtime-vibe"
     pi_home = root / "pi"
     vibe_home = root / "derived-vibe"
-    for path in (home, pi_home, vibe_home):
+    for path in (home, runtime_home, pi_home, vibe_home):
         path.mkdir(parents=True, exist_ok=True)
     os.environ.update(
         {
             "PATH": f"{EXPECTED_PYTHON.parent}:/usr/local/bin:/usr/bin:/bin",
             "HOME": str(home),
-            "VIBE_HOME": str(vibe_home),
+            "VIBE_HOME": str(runtime_home),
             "AGENT_STATE_TEST": "1",
             "AGENT_STATE_DIR": str(REPO),
             "AGENT_PI_HOME": str(pi_home),
@@ -88,6 +91,26 @@ def render(env: dict[str, str], vibe_home: Path) -> None:
     assert (vibe_home / "HARNESS.md").is_file()
     assert (vibe_home / "skills" / "agent-state" / "SKILL.md").is_file()
     assert sorted(path.name for path in (vibe_home / "skills").iterdir()) == ["agent-state"]
+
+
+def handoff_derived_outputs(render_home: Path, runtime_home: Path) -> None:
+    """Copy only derived non-secret outputs and verify every handoff byte."""
+    for relative in ("AGENTS.md", "HARNESS.md"):
+        shutil.copy2(render_home / relative, runtime_home / relative)
+    shutil.copytree(render_home / "agents", runtime_home / "agents")
+    (runtime_home / "skills").mkdir()
+    shutil.copytree(render_home / "skills" / "agent-state", runtime_home / "skills" / "agent-state")
+    relatives = ["AGENTS.md", "HARNESS.md"]
+    relatives.extend(
+        path.relative_to(render_home).as_posix()
+        for root in (render_home / "agents", render_home / "skills" / "agent-state")
+        for path in root.rglob("*") if path.is_file()
+    )
+    assert len(relatives) == 15, relatives
+    for relative in relatives:
+        assert filecmp.cmp(render_home / relative, runtime_home / relative, shallow=False), relative
+    assert not list(runtime_home.rglob("auth.json"))
+    assert not list(runtime_home.rglob("models-store.json"))
 
 
 def expected_tools(role: str) -> list[str]:
@@ -234,13 +257,18 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="vibe-runtime-check-") as temporary:
         root = Path(temporary)
         env = isolated_environment(root)
-        vibe_home = Path(env["AGENT_VIBE_HOME"])
-        render(env, vibe_home)
+        render_home = Path(env["AGENT_VIBE_HOME"])
+        runtime_home = Path(env["VIBE_HOME"])
+        assert runtime_home != render_home
+        render(env, render_home)
+        handoff_derived_outputs(render_home, runtime_home)
+        vibe_home = runtime_home
         state = load_state()
         profiles = read_profiles(vibe_home)
         check_installed_profiles(profiles, state)
         check_registry(profiles, vibe_home)
         check_instruction_boundaries(state)
+        print("Derived handoff: 15/15 cmp-identical; runtime/render homes distinct; credential files absent")
         print("Rendered profiles: 12/12; stdlib round-trips: 12/12")
         print("AgentProfile.from_toml: 12/12 config_error=None, AgentType.SUBAGENT, exact fields/overrides/tools")
         print("AgentRegistry: 12/12 discovered; failures=0; issues=0; override application=12/12")

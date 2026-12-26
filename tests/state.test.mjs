@@ -591,6 +591,118 @@ test("pi settings merge keeps the owner's keys and adds tracked packages", () =>
 	}
 });
 
+test("JSON category equality covers additive, stale, replacement, and merged-object drift", () => {
+	const script = String.raw`
+import importlib.util
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("agent_state_json_probe", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+failures = []
+
+def shape(value):
+    if value is None:
+        return ("null",)
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, (int, float)):
+        return ("number", value)
+    if isinstance(value, str):
+        return ("string", value)
+    if isinstance(value, list):
+        return ("array", tuple(shape(item) for item in value))
+    if isinstance(value, dict):
+        return ("object", tuple(sorted((key, shape(item)) for key, item in value.items())))
+    return (type(value).__name__, repr(value))
+
+def expect(label, actual, expected):
+    if shape(actual) != shape(expected):
+        failures.append({"case": label, "actual": shape(actual), "expected": shape(expected)})
+
+cases = [
+    (True, 1, False),
+    (False, 0, False),
+    (1, 1.0, True),
+    ({"nested": [True]}, {"nested": [1]}, False),
+    ({"nested": [False]}, {"nested": [0]}, False),
+    ({"nested": [1]}, {"nested": [1.0]}, True),
+    ([{"value": True}], [{"value": 1}], False),
+    (None, False, False),
+    (1, "1", False),
+]
+for left, right, equal in cases:
+    label = json.dumps([left, right], sort_keys=True)
+    additive = module._merge_additive(
+        Path("/unused"), Path("/tracked"), {"packages": [left]}, "packages", [right]
+    )
+    expect(f"additive {label}", additive, [left] if equal else [left, right])
+    action = module.MergeAction(Path("/unused"), {"value": left}, {"value": right}, False)
+    expect(f"stale {label}", module._merge_stale(action), not equal)
+    reverse = module.MergeAction(Path("/unused"), {"value": right}, {"value": left}, False)
+    expect(f"reverse stale {label}", module._merge_stale(reverse), not equal)
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    root = base / "clone"
+    home = base / "home"
+    (root / "pi").mkdir(parents=True)
+    home.mkdir()
+    module._bind(root)
+    tracked = root / "pi" / "settings.json"
+    target = home / "settings.json"
+    tracked.write_text(json.dumps({
+        "quietStartup": True,
+        "packages": [True, 1],
+        "nested": {"items": [False]},
+    }), encoding="utf-8")
+    target.write_text(json.dumps({
+        "quietStartup": 1,
+        "packages": [1],
+        "nested": {"items": [0]},
+    }), encoding="utf-8")
+    action = module._merge_action("settings.json", home, root)
+    expect("tracked replacement and merged object", action.merged, {
+        "quietStartup": True,
+        "packages": [1, True],
+        "nested": {"items": [False]},
+    })
+    expect("merged object is stale", module._merge_stale(action), True)
+
+    tracked.write_text(json.dumps({
+        "quietStartup": 1,
+        "packages": [1],
+        "nested": {"items": [1]},
+    }), encoding="utf-8")
+    target.write_text(json.dumps({
+        "quietStartup": 1.0,
+        "packages": [1.0],
+        "nested": {"items": [1.0]},
+    }), encoding="utf-8")
+    numeric = module._merge_action("settings.json", home, root)
+    expect("numeric merged object", numeric.merged, {
+        "quietStartup": 1,
+        "packages": [1.0],
+        "nested": {"items": [1]},
+    })
+    expect("numeric 1 and 1.0 are not stale", module._merge_stale(numeric), False)
+
+if failures:
+    print(json.dumps(failures, indent=2, default=repr))
+    raise SystemExit(1)
+print("JSON category probes OK")
+`;
+	const result = spawnSync("python3", ["-I", "-c", script, MANAGER], {
+		encoding: "utf8",
+		env: { ...cleanEnv(), AGENT_STATE_TEST: "1" },
+	});
+	assert.equal(result.status, 0, result.stdout + result.stderr);
+	assert.match(result.stdout, /JSON category probes OK/);
+});
+
 test("the tracked Pi subset leaves host-written keys to the host", () => {
 	const tracked = JSON.parse(readFileSync(new URL("../pi/settings.json", import.meta.url), "utf8"));
 	for (const key of [

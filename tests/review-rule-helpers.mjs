@@ -6,18 +6,18 @@ import { createHash } from "node:crypto";
 // prose or frontmatter, reordered, or weakened. Update them only with an
 // intentional canonical-rule change and review that change explicitly.
 export const INSTRUCTION_SHA256 = Object.freeze({
-	"docs-reviewer": "9f9659ae6e637322ec4a947d16fa79c4aea2dbdf84c349bfd60fdc534f923ef6",
-	implementer: "1e84263a9b77d98e4d8681f785eca5d5b0e391ae3c2810de00d4b23cebafa3b0",
-	"performance-reviewer": "b61f7c2390a6aa6a2f56ea15a8789a9f190297de683866dbbe84545a34e9e7c9",
-	"plan-critic": "cf144bd5f73b9133067d90bf9f3cbcd84a39255948dd8e720c153b28be9dd216",
-	planner: "5cb5e116a431a7275ad44bc173792f261dacad92b7310abf1e22bbae00403823",
-	"review-coordinator": "c23255c4647f6b85b01867392302ef660d8d790a33b8e782f0ca6f1673e7967f",
-	scout: "e8cae6367eb7b929d07d2dc1f646170bf99bcb67a7fa1add65aaba6c84311ac4",
-	"security-reviewer": "1f1e4c88a2b87a38bc39d40e60614f79293c5b6643ea7748a08d6693f6c50a40",
-	"spec-reviewer": "96ca70f56289ceb2ec8c4c08fbf972d4ecd7c58c8e133e9cb685226a8de821a4",
-	"taste-reviewer": "8472d598db251e9341e80bf995bbf84bea3aac3b683f65fe07839d2b4febace5",
-	"test-reviewer": "92b6ffb6a3afd5b3da7b2c83d2df77e6703a50d8503d373f96fc6ee62ac58562",
-	"uiux-reviewer": "11b31f528a39d77224796a03634189489c07e321b65c4b1a12564400f6ad62d6",
+	"docs-reviewer": "e14c6fe961f6d6080cdd6cc10980ce412226936d96366d01ff01cffcc39aa6de",
+	implementer: "59cde5ad0ed4ed05941e21dd5f8b2c17104e635803e9a5b267323c683c40160e",
+	"performance-reviewer": "dfba6f2dc380dc203b64c3292634c5ab67c5136d7e2a8bd7f9e57bc778f16554",
+	"plan-critic": "5c321f8a9a264f8bb19a4ef569bfc7865429ad54255ed0641d73741479f9e433",
+	planner: "8d6c8ace5e1f3e24805758811c20ca2e22d154d355e197a72c07cd731bc56f1b",
+	"review-coordinator": "c674d0f9a971dfb4b30e71eb953637bdd4ecb1d713eba855f573053c3ba25d89",
+	scout: "0134fea2f3dc3d1af6d45e82908a084202b47638006f2b2d3faee24b8a4281f4",
+	"security-reviewer": "306a2ec79ac7e7dca6d67df69450f2b890b88d620f10108ddef64091c461c762",
+	"spec-reviewer": "82df992505a64795500b6aa9b8235c46e7d8172256b2c4ed3f438a6f573d0637",
+	"taste-reviewer": "7c80f19ed173d344be0e0adb9d7d069b696fb551d0be3be6c8fb2c77f231f1e1",
+	"test-reviewer": "6396c2e2825e48da0215ec095ffe3b2bcbb382935cc810687f946e61f0f6cee5",
+	"uiux-reviewer": "19eab29b7b919284cc66056e18d0c5d76978211025d4a2a45a85e0b6310ce43f",
 });
 
 export function assertProfileInstructions(role, instructions) {

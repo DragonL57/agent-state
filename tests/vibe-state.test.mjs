@@ -409,6 +409,1360 @@ function homeSnapshot(home) {
 	return entries;
 }
 
+test("selected home roots and existing ancestors are directories before combined writes", async (t) => {
+	const buildSelected = String.raw`
+import importlib.util
+import json
+import sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("agent_state_build_shape", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+try:
+    module.build_selected_plans(Path(sys.argv[2]), env=json.loads(sys.argv[3]))
+except module.StateError as error:
+    print(str(error))
+    raise SystemExit(2)
+raise SystemExit(0)
+`;
+	for (const mode of ["vibe-root", "vibe-ancestor", "pi-root", "pi-ancestor"]) {
+		await t.test(mode, () => {
+		const root = fixture();
+		const container = mkdtempSync(join(tmpdir(), `vibe-state-${mode}-`));
+		let pi = join(container, "pi");
+		let vibe = join(container, "vibe");
+		const files = new Map();
+		try {
+			if (mode.endsWith("root")) {
+				const selected = mode.startsWith("pi") ? pi : vibe;
+				writeFileSync(selected, `${mode} sentinel\n`);
+				files.set(selected, readFileSync(selected));
+			} else {
+				const blocker = join(container, "blocker");
+				writeFileSync(blocker, `${mode} sentinel\n`);
+				files.set(blocker, readFileSync(blocker));
+				if (mode.startsWith("pi")) pi = join(blocker, "pi");
+				else vibe = join(blocker, "vibe");
+			}
+			const selected = mode.startsWith("pi") ? pi : vibe;
+			const other = mode.startsWith("pi") ? vibe : pi;
+			mkdirSync(other, { recursive: true });
+			writeFileSync(join(other, "keep"), `keep:${other}\n`);
+			const before = new Map([[other, homeSnapshot(other)]]);
+			const home = join(container, "home");
+			mkdirSync(home, { recursive: true });
+			const buildEnv = {
+				AGENT_STATE_TEST: "1",
+				AGENT_STATE_HOSTS: "pi,vibe",
+				AGENT_PI_HOME: pi,
+				AGENT_VIBE_HOME: vibe,
+				HOME: home,
+				VIBE_HOME: join(container, "runtime"),
+			};
+			const build = spawnSync(
+				"python3",
+				["-I", "-c", buildSelected, MANAGER, root, JSON.stringify(buildEnv)],
+				{ encoding: "utf8", env: environment(buildEnv) },
+			);
+			for (const [homePath, snapshot] of before) {
+				assert.deepEqual(homeSnapshot(homePath), snapshot, `${mode} build changed ${homePath}`);
+			}
+			for (const [path, contents] of files) {
+				assert.deepEqual(readFileSync(path), contents, `${mode} build changed ${path}`);
+			}
+			assert.equal(build.status, 2, `${mode} build accepted: ${build.stdout}${build.stderr}`);
+			assert.match(build.stdout, /not a directory/i, `${mode} build diagnostic: ${build.stdout}`);
+			const result = run(root, pi, vibe, "sync", "pi,vibe");
+			assert.equal(result.code, 1, `${mode} was accepted`);
+			assert.ok(!existsSync(join(selected, "AGENTS.md")), `${mode} wrote the selected home`);
+			for (const [home, snapshot] of before) {
+				assert.deepEqual(homeSnapshot(home), snapshot, `${mode} changed ${home}`);
+			}
+			for (const [path, contents] of files) {
+				assert.deepEqual(readFileSync(path), contents, `${mode} changed ${path}`);
+			}
+			assert.match(result.err, /not a directory/i, `${mode}: ${result.err}`);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+			rmSync(container, { recursive: true, force: true });
+		}
+		});
+	}
+});
+
+test("missing selected homes stay creatable and unselected file overrides get relationship checks only", () => {
+	const root = fixture();
+	const container = mkdtempSync(join(tmpdir(), "vibe-state-home-controls-"));
+	try {
+		const pi = join(container, "missing", "pi");
+		const vibe = join(container, "missing", "vibe");
+		let result = run(root, pi, vibe, "sync", "pi,vibe");
+		assert.equal(result.code, 0, result.err);
+		assert.ok(existsSync(join(pi, "AGENTS.md")));
+		assert.ok(existsSync(join(vibe, "AGENTS.md")));
+		assert.equal(run(root, pi, vibe, "check", "pi,vibe").code, 0);
+
+		const piOnly = join(container, "pi-only");
+		const unrelatedVibeFile = join(container, "unrelated-vibe-file");
+		writeFileSync(unrelatedVibeFile, "unselected vibe sentinel\n");
+		result = run(root, piOnly, unrelatedVibeFile, "sync", "pi");
+		assert.equal(result.code, 0, result.err);
+		assert.ok(existsSync(join(piOnly, "AGENTS.md")));
+		assert.equal(readFileSync(unrelatedVibeFile, "utf8"), "unselected vibe sentinel\n");
+
+		const unrelatedPiFile = join(container, "unrelated-pi-file");
+		const vibeOnly = join(container, "vibe-only");
+		writeFileSync(unrelatedPiFile, "unselected pi sentinel\n");
+		result = run(root, unrelatedPiFile, vibeOnly, "sync", "vibe");
+		assert.equal(result.code, 0, result.err);
+		assert.ok(existsSync(join(vibeOnly, "AGENTS.md")));
+		assert.equal(readFileSync(unrelatedPiFile, "utf8"), "unselected pi sentinel\n");
+
+		for (const selector of ["pi", "vibe"]) {
+			const sandbox = join(container, `absent-${selector}`);
+			const home = join(sandbox, "home");
+			const selected = join(sandbox, "selected");
+			mkdirSync(home, { recursive: true });
+			const env = environment({
+				AGENT_STATE_DIR: root,
+				AGENT_STATE_TEST: "1",
+				AGENT_STATE_HOSTS: selector,
+				AGENT_PI_HOME: selector === "pi" ? selected : join(sandbox, "unset-pi"),
+				AGENT_VIBE_HOME: selector === "vibe" ? selected : join(sandbox, "unset-vibe"),
+				HOME: home,
+				VIBE_HOME: join(sandbox, "runtime"),
+			});
+			if (selector === "pi") delete env.AGENT_VIBE_HOME;
+			else delete env.AGENT_PI_HOME;
+			const absent = spawnSync("python3", ["-I", MANAGER, "sync"], { encoding: "utf8", env });
+			assert.equal(absent.status, 0, `${selector}: ${absent.stderr}`);
+			assert.ok(existsSync(join(selected, "AGENTS.md")));
+			const implicit = selector === "pi" ? join(home, ".vibe") : join(home, ".pi", "agent");
+			assert.ok(!existsSync(implicit), `${selector} touched the unselected implicit home`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(container, { recursive: true, force: true });
+	}
+});
+
+test("every configured home is distinct and non-nested including unselected and implicit paths", () => {
+	const script = String.raw`
+import importlib.util
+import os
+import shutil
+import stat
+import sys
+import tempfile
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("agent_state_configured_homes", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+failures = []
+
+def snapshot(root):
+    entries = []
+    def visit(path, relative):
+        info = path.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        if stat.S_ISLNK(info.st_mode):
+            entries.append((relative, "link", mode, os.readlink(path)))
+        elif stat.S_ISDIR(info.st_mode):
+            entries.append((relative + "/" if relative else "", "dir", mode))
+            for child in sorted(path.iterdir(), key=lambda item: item.name):
+                child_relative = f"{relative}/{child.name}" if relative else child.name
+                visit(child, child_relative)
+        elif stat.S_ISREG(info.st_mode):
+            entries.append((relative, "file", mode, path.read_bytes()))
+        else:
+            entries.append((relative, "other", mode))
+    visit(root, "")
+    return entries
+
+def relationship_error(mode, error):
+    text = str(error)
+    if not any(word in text for word in ("distinct", "non-nested", "ancestor")):
+        failures.append(f"{mode}: wrong refusal diagnostic: {text}")
+
+for mode in ["nested", "equal", "parent", "implicit-vibe", "implicit-pi", "tilde-unselected"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        home = base / "home"
+        home.mkdir()
+        env = {
+            "AGENT_STATE_TEST": "1",
+            "HOME": str(home),
+            "VIBE_HOME": str(base / "runtime"),
+        }
+        if mode in {"nested", "equal", "parent"}:
+            env["AGENT_STATE_HOSTS"] = "vibe"
+            vibe = base / "vibe"
+            if mode == "nested":
+                pi = vibe / "agents"
+            elif mode == "equal":
+                pi = vibe
+            else:
+                pi = base / "pi"
+                vibe = pi / "nested" / "vibe"
+            env["AGENT_PI_HOME"] = str(pi)
+            env["AGENT_VIBE_HOME"] = str(vibe)
+            selected = vibe
+            sentinel = pi / "auth.json"
+        elif mode == "implicit-vibe":
+            env["AGENT_STATE_HOSTS"] = "vibe"
+            selected = home / ".pi" / "agent"
+            env["AGENT_VIBE_HOME"] = str(selected)
+            sentinel = selected / "auth.json"
+        elif mode == "implicit-pi":
+            env["AGENT_STATE_HOSTS"] = "pi"
+            selected = home / ".vibe" / "agents"
+            env["AGENT_PI_HOME"] = str(selected)
+            sentinel = selected / "agents" / "auth.json"
+        else:
+            env["AGENT_STATE_HOSTS"] = "pi"
+            selected = home / "tmp" / "pi"
+            env["AGENT_PI_HOME"] = str(selected)
+            env["AGENT_VIBE_HOME"] = "~//tmp/pi"
+            sentinel = selected / "auth.json"
+        sentinel.parent.mkdir(parents=True, exist_ok=True)
+        sentinel.write_text("fake-auth-sentinel", encoding="utf-8")
+        before = snapshot(base)
+        try:
+            plans = module.build_selected_plans(root, env=env)
+            module.apply_selected_plans(plans)
+        except module.StateError as error:
+            relationship_error(mode, error)
+        except Exception as error:
+            failures.append(f"{mode}: wrong error {type(error).__name__}: {error}")
+        else:
+            failures.append(f"{mode}: accepted equal or nested configured homes")
+        if snapshot(base) != before:
+            failures.append(f"{mode}: temporary tree changed before refusal")
+        if not sentinel.exists():
+            failures.append(f"{mode}: unselected sentinel was pruned")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    selected = base / "selected"
+    home.mkdir()
+    env = {
+        "AGENT_STATE_TEST": "1",
+        "AGENT_STATE_HOSTS": "pi",
+        "AGENT_PI_HOME": str(selected),
+        "HOME": str(home),
+        "VIBE_HOME": str(base / "runtime"),
+    }
+    try:
+        plans = module.build_selected_plans(root, env=env)
+        module.apply_selected_plans(plans)
+        if not (selected / "AGENTS.md").exists():
+            failures.append("positive supplied-env control did not render selected pi")
+        if (home / ".vibe").exists():
+            failures.append("positive supplied-env control created the unselected default")
+    except module.StateError as error:
+        failures.append(f"positive supplied-env control acquired the selected-home guard: {error}")
+    repeated = module.home_for("pi", {"AGENT_PI_HOME": "~//tmp/pi", "HOME": str(home)})
+    if repeated != home / "tmp" / "pi":
+        failures.append(f"selected repeated-slash home resolved to {repeated}")
+    dotted = module.home_for("pi", {"AGENT_PI_HOME": "~/../outside", "HOME": str(home)})
+    if dotted != base / "outside":
+        failures.append(f"tilde dot-dot semantics changed: {dotted}")
+
+for mode in ["clone-equal", "clone-descendant", "clone-ancestor"]:
+    with tempfile.TemporaryDirectory() as cloneTemporary, tempfile.TemporaryDirectory() as selectedTemporary:
+        base = Path(cloneTemporary)
+        clone = base / "clone"
+        shutil.copytree(root, clone)
+        selectedBase = Path(selectedTemporary)
+        selected = selectedBase / "selected"
+        selected.mkdir()
+        sentinel = selected / "auth.json"
+        sentinel.write_text("fake-auth-sentinel", encoding="utf-8")
+        home = base / "home"
+        home.mkdir()
+        unselected = {
+            "clone-equal": clone,
+            "clone-descendant": clone / "rendered",
+            "clone-ancestor": base,
+        }[mode]
+        env = {
+            "AGENT_STATE_TEST": "1",
+            "AGENT_STATE_HOSTS": "pi",
+            "AGENT_PI_HOME": str(selected),
+            "AGENT_VIBE_HOME": str(unselected),
+            "HOME": str(home),
+            "VIBE_HOME": str(base / "runtime"),
+        }
+        beforeClone = snapshot(base)
+        beforeSelected = snapshot(selectedBase)
+        try:
+            plans = module.build_selected_plans(clone, env=env)
+            module.apply_selected_plans(plans)
+        except module.StateError as error:
+            if "clone" not in str(error):
+                failures.append(f"{mode}: wrong clone diagnostic: {error}")
+        except Exception as error:
+            failures.append(f"{mode}: wrong error {type(error).__name__}: {error}")
+        else:
+            failures.append(f"{mode}: accepted unselected clone nesting")
+        if snapshot(base) != beforeClone or snapshot(selectedBase) != beforeSelected:
+            failures.append(f"{mode}: clone or selected tree changed before refusal")
+
+if failures:
+    print("\n".join(failures))
+    raise SystemExit(1)
+print("configured-home relationship probes OK")
+`;
+	const root = fixture();
+	try {
+		const result = probe(script, [root]);
+		assert.equal(result.code, 0, result.out + result.err);
+		assert.match(result.out, /configured-home relationship probes OK/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("direct helpers and apply bind explicit homes and every action target", () => {
+	const script = String.raw`
+import importlib.util
+import os
+import stat
+import sys
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("agent_state_direct_binding", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+failures = []
+
+def snapshot(root):
+    entries = []
+    def visit(path, relative):
+        info = path.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        if stat.S_ISLNK(info.st_mode):
+            entries.append((relative, "link", mode, os.readlink(path)))
+        elif stat.S_ISDIR(info.st_mode):
+            entries.append((relative + "/" if relative else "", "dir", mode))
+            for child in sorted(path.iterdir(), key=lambda item: item.name):
+                visit(child, f"{relative}/{child.name}" if relative else child.name)
+        elif stat.S_ISREG(info.st_mode):
+            entries.append((relative, "file", mode, path.read_bytes()))
+    visit(root, "")
+    return entries
+
+def env(base, pi, vibe, selector):
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "AGENT_STATE_TEST": "1",
+        "AGENT_STATE_HOSTS": selector,
+        "AGENT_PI_HOME": str(pi),
+        "AGENT_VIBE_HOME": str(vibe),
+        "HOME": str(base / "home"),
+        "VIBE_HOME": str(base / "runtime"),
+    }
+
+def refusal(label, function):
+    try:
+        function()
+    except module.StateError as error:
+        return str(error)
+    except Exception as error:
+        failures.append(f"{label}: wrong error {type(error).__name__}: {error}")
+    else:
+        failures.append(f"{label}: accepted an unbound or unsafe plan")
+    return ""
+
+for host in ["pi", "vibe"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        explicit = base / "explicit"
+        ambient = base / "ambient"
+        other = base / "other"
+        alias = explicit / "agents"
+        alias.mkdir(parents=True)
+        sentinel = alias / "auth.json"
+        sentinel.write_text("fake-auth-sentinel", encoding="utf-8")
+        pi = alias if host == "vibe" else ambient
+        vibe = alias if host == "pi" else ambient
+        before = snapshot(base)
+        with mock.patch.dict(os.environ, env(base, pi, vibe, host), clear=True):
+            error = refusal(
+                f"direct {host} unselected alias",
+                lambda: module.render_pi(root, explicit) if host == "pi" else module.render_vibe(root, explicit),
+            )
+        if error and not any(word in error for word in ("distinct", "non-nested", "ancestor")):
+            failures.append(f"direct {host}: wrong relationship diagnostic: {error}")
+        if snapshot(base) != before:
+            failures.append(f"direct {host}: trees changed before refusal")
+
+for host in ["pi", "vibe"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        explicit = base / "explicit"
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        ambientPi.mkdir()
+        ambientVibe.mkdir()
+        piSentinel = ambientPi / "keep"
+        vibeSentinel = ambientVibe / "keep"
+        piSentinel.write_text("pi ambient", encoding="utf-8")
+        vibeSentinel.write_text("vibe ambient", encoding="utf-8")
+        try:
+            with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe, host), clear=True):
+                if host == "pi":
+                    module.render_pi(root, explicit)
+                else:
+                    module.render_vibe(root, explicit)
+            if not (explicit / "AGENTS.md").exists():
+                failures.append(f"direct {host}: explicit home did not render")
+            if (ambientPi / "AGENTS.md").exists() or (ambientVibe / "AGENTS.md").exists():
+                failures.append(f"direct {host}: ambient home replaced explicit home")
+            if piSentinel.read_text(encoding="utf-8") != "pi ambient" or vibeSentinel.read_text(encoding="utf-8") != "vibe ambient":
+                failures.append(f"direct {host}: ambient sentinel changed")
+        except Exception as error:
+            failures.append(f"direct {host} explicit/ambient control failed: {type(error).__name__}: {error}")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    legacyHome = base / "legacy"
+    legacyHome.mkdir()
+    legacy = module.RenderPlan([], [], [], [], host="pi", home=legacyHome)
+    before = snapshot(base)
+    refusal("legacy manual plan", lambda: module.apply_selected_plans([legacy]))
+    if snapshot(base) != before:
+        failures.append("legacy manual plan changed its tree")
+
+for mode in ["retargeted", "unconfined", "home-mismatch", "home-ancestor-mismatch"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        home = base / "home"
+        other = base / "other"
+        home.mkdir()
+        other.mkdir()
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe, "pi"), clear=True):
+            plan = module.render_plan(root, home)
+            if mode == "retargeted":
+                plan.files[0].target = home / "RETARGETED"
+            elif mode == "unconfined":
+                plan.files.append(module.FileAction(base / "outside" / "escape", "escape"))
+            elif mode == "home-mismatch":
+                plan.home = other
+            else:
+                plan.home = home.parent
+            before = snapshot(base)
+            refusal(mode, lambda: module.apply_selected_plans([plan]))
+        if snapshot(base) != before:
+            failures.append(f"{mode}: trees changed before refusal")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    explicit = base / "explicit"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe, "pi"), clear=True):
+        plan = module.render_plan(root, explicit)
+        try:
+            module.apply_selected_plans([plan])
+            if not (explicit / "AGENTS.md").exists():
+                failures.append("bound explicit apply did not render explicit home")
+            if (ambientPi / "AGENTS.md").exists():
+                failures.append("bound explicit apply used ambient pi home")
+        except Exception as error:
+            failures.append(f"bound explicit apply control failed: {type(error).__name__}: {error}")
+
+for host in ["pi", "vibe"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        home = base / "home"
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        original = module.render_plan if host == "pi" else module.render_vibe_plan
+        def retarget(*args, _original=original, **kwargs):
+            plan = _original(*args, **kwargs)
+            plan.files[0].target = plan.home / "RETARGETED"
+            return plan
+        before = snapshot(base)
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe, host), clear=True):
+                if host == "pi":
+                    module.render_plan = retarget
+                    try:
+                        refusal("direct pi apply route", lambda: module.render_pi(root, home))
+                    finally:
+                        module.render_plan = original
+                else:
+                    module.render_vibe_plan = retarget
+                    try:
+                        refusal("direct vibe apply route", lambda: module.render_vibe(root, home))
+                    finally:
+                        module.render_vibe_plan = original
+        if snapshot(base) != before:
+            failures.append(f"direct {host} apply-route mutant changed trees")
+
+for mode in ["file", "remove"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        home = base / "home"
+        home.mkdir()
+        unselected = base / "unselected"
+        unselected.mkdir()
+        sentinel = unselected / "auth.json"
+        sentinel.write_text("fake-auth-sentinel", encoding="utf-8")
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        originalSeal = module._seal_render_context
+        def unsafeSeal(plan, _original=originalSeal, _mode=mode):
+            target = plan.home / ".." / "unselected" / "auth.json"
+            plan.files = [module.FileAction(target, "unsafe")] if _mode == "file" else []
+            plan.removes = [module.RemoveAction(target)] if _mode == "remove" else []
+            plan.merges = []
+            plan.trees = []
+            _original(plan)
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe, "pi"), clear=True):
+                module._seal_render_context = unsafeSeal
+                try:
+                    plan = module.render_plan(root, home)
+                finally:
+                    module._seal_render_context = originalSeal
+                before = snapshot(base)
+                refusal(f"matching-manifest .. {mode}", lambda: module.apply_selected_plans([plan]))
+        if snapshot(base) != before:
+            failures.append(f"matching-manifest .. {mode}: trees changed before refusal")
+        if not sentinel.exists() or sentinel.read_text(encoding="utf-8") != "fake-auth-sentinel":
+            failures.append(f"matching-manifest .. {mode}: credential sentinel changed")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    other = base / "other"
+    home.mkdir()
+    other.mkdir()
+    sentinel = other / "auth.json"
+    sentinel.write_text("fake-auth-sentinel", encoding="utf-8")
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe, "pi"), clear=True):
+        plan = module.render_plan(root, home)
+        plan.files = plan.files[:1]
+        plan.removes = []
+        plan.merges = []
+        plan.trees = []
+        before = snapshot(base)
+        def rebindAndApply():
+            plan.home = other
+            plan.context.selected_homes = (("pi", other),)
+            plan.context.targets = (("file", str(sentinel)),)
+            plan.files[0].target = sentinel
+            module.apply_selected_plans([plan])
+        refusal("post-build coordinated context rebind", rebindAndApply)
+    if snapshot(base) != before:
+        failures.append("post-build coordinated context rebind changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    other = base / "other"
+    other.mkdir()
+    sentinel = other / "auth.json"
+    sentinel.write_text("fake-auth-sentinel", encoding="utf-8")
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, base / "ambient-pi", ambientVibe, "pi"), clear=True):
+        context = module.RenderContext(
+            root.resolve(),
+            ("pi",),
+            (("pi", other),),
+            (("pi", other), ("vibe", ambientVibe)),
+            os.environ,
+            module._environment_fingerprint(os.environ),
+        )
+        plan = module.RenderPlan(
+            [module.FileAction(sentinel, "forged")], [], [], [],
+            host="pi", home=other, context=context,
+        )
+        context.targets = module._plan_target_manifest(plan)
+        before = snapshot(base)
+        refusal("caller-forged unsealed context", lambda: module.apply_selected_plans([plan]))
+    if snapshot(base) != before:
+        failures.append("caller-forged unsealed context changed trees")
+
+if failures:
+    print("\n".join(failures))
+    raise SystemExit(1)
+print("direct and target binding probes OK")
+`;
+	const root = fixture();
+	try {
+		const result = probe(script, [root]);
+		assert.equal(result.code, 0, result.out + result.err);
+		assert.match(result.out, /direct and target binding probes OK/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("apply refuses stale environments, roots, and JSON merge bases before writing", () => {
+	const script = String.raw`
+import importlib.util
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("agent_state_freshness", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+failures = []
+
+def snapshot(root):
+    entries = []
+    def visit(path, relative):
+        info = path.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        if stat.S_ISLNK(info.st_mode):
+            entries.append((relative, "link", mode, os.readlink(path)))
+        elif stat.S_ISDIR(info.st_mode):
+            entries.append((relative + "/" if relative else "", "dir", mode))
+            for child in sorted(path.iterdir(), key=lambda item: item.name):
+                visit(child, f"{relative}/{child.name}" if relative else child.name)
+        elif stat.S_ISREG(info.st_mode):
+            entries.append((relative, "file", mode, path.read_bytes()))
+    visit(root, "")
+    return entries
+
+def env(base, pi, vibe, selector="pi"):
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "AGENT_STATE_TEST": "1",
+        "AGENT_STATE_HOSTS": selector,
+        "AGENT_PI_HOME": str(pi),
+        "AGENT_VIBE_HOME": str(vibe),
+        "HOME": str(base / "home-env"),
+        "VIBE_HOME": str(base / "runtime"),
+    }
+
+def refusal(label, function, diagnostic=None):
+    try:
+        function()
+    except module.StateError as error:
+        if diagnostic and diagnostic not in str(error):
+            failures.append(f"{label}: wrong diagnostic: {error}")
+        return
+    except Exception as error:
+        failures.append(f"{label}: wrong error {type(error).__name__}: {error}")
+    else:
+        failures.append(f"{label}: accepted a stale plan")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(root, home)
+    before = snapshot(base)
+    refusal("stale process environment", lambda: module.apply_selected_plans([plan]), "environment")
+    if snapshot(base) != before:
+        failures.append("stale process environment changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    other = base / "other"
+    ambientVibe = base / "ambient-vibe"
+    mapping = env(base, home, ambientVibe)
+    plans = module.build_selected_plans(root, env=mapping)
+    mapping["AGENT_PI_HOME"] = str(other)
+    before = snapshot(base)
+    refusal("mutated explicit environment", lambda: module.apply_selected_plans(plans), "environment")
+    if snapshot(base) != before:
+        failures.append("mutated explicit environment changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    home = base / "home"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(clone, home)
+        clone.rename(base / "moved-clone")
+        before = snapshot(base)
+        refusal("stale clone root", lambda: module.apply_selected_plans([plan]), "root")
+        if snapshot(base) != before:
+            failures.append("stale clone root changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    firstHome = base / "first"
+    secondHome = base / "second"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        first = module.render_plan(root, firstHome)
+        second = module.render_plan(clone, secondHome)
+        before = snapshot(base)
+        refusal("mixed clone contexts", lambda: module.apply_selected_plans([first, second]), "mixed")
+    if snapshot(base) != before:
+        failures.append("mixed clone contexts changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    pi = base / "pi"
+    vibe = base / "vibe"
+    mapping = env(base, pi, vibe, "pi,vibe")
+    plans = module.build_selected_plans(root, env=mapping)
+    before = snapshot(base)
+    refusal("reversed bound hosts", lambda: module.apply_selected_plans(list(reversed(plans))), "hosts")
+    refusal("duplicate bound hosts", lambda: module.apply_selected_plans([plans[0], plans[0]]), "hosts")
+    if snapshot(base) != before:
+        failures.append("invalid bound host batches changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    cloneA = base / "clone-a"
+    cloneB = base / "clone-b"
+    shutil.copytree(root, cloneA)
+    shutil.copytree(root, cloneB)
+    home = base / "home"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(cloneA, home)
+        cloneA.rename(base / "original-a")
+        cloneA.symlink_to(cloneB, target_is_directory=True)
+        before = snapshot(base)
+        refusal("retargeted clone root symlink", lambda: module.apply_selected_plans([plan]), "root")
+        if snapshot(base) != before:
+            failures.append("retargeted clone root symlink changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    cloneA = base / "clone-a"
+    cloneB = base / "clone-b"
+    shutil.copytree(root, cloneA)
+    shutil.copytree(root, cloneB)
+    pi = base / "pi"
+    vibe = base / "vibe"
+    mapping = env(base, pi, vibe, "pi,vibe")
+    plansA = module.build_selected_plans(cloneA, env=mapping)
+    plansB = module.build_selected_plans(cloneB, env=mapping)
+    before = snapshot(base)
+    refusal("root-only mixed combined batch", lambda: module.apply_selected_plans([plansA[0], plansB[1]]), "mixed")
+    if snapshot(base) != before:
+        failures.append("root-only mixed combined batch changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    selected = base / "selected"
+    vibeA = base / "vibe-a"
+    vibeB = base / "vibe-b"
+    vibeA.mkdir()
+    vibeB.mkdir()
+    link = base / "vibe-link"
+    link.symlink_to(vibeA, target_is_directory=True)
+    mapping = env(base, selected, link, "pi")
+    plan = module.build_selected_plans(root, env=mapping)[0]
+    link.unlink()
+    link.symlink_to(vibeB, target_is_directory=True)
+    before = snapshot(base)
+    refusal("retargeted unselected home link", lambda: module.apply_selected_plans([plan]), "Configured home paths")
+    if snapshot(base) != before:
+        failures.append("retargeted unselected home link changed trees")
+
+for left, right, equal in [
+    (True, 1, False),
+    (False, 0, False),
+    (1, 1.0, True),
+    ({"nested": [True]}, {"nested": [1]}, False),
+    ([1, 2], [2, 1], False),
+    ({"a": 1, "b": 2}, {"b": 2, "a": 1}, True),
+]:
+    if (module._json_fingerprint(left) == module._json_fingerprint(right)) != equal:
+        failures.append(f"fingerprint semantics failed for {left!r} and {right!r}")
+
+cases = {
+    "settings.json": (
+        {"packages": ["npm:tracked"], "quietStartup": True},
+        {"hostLocal": "keep"},
+    ),
+    "subagents.json": (
+        {"defaultMaxTurns": 7},
+        {"hostLocal": "keep"},
+    ),
+    "mcp-adapter.json": (
+        {"mcpServers": {"tracked": {"url": "https://example.test"}}},
+        {"hostLocal": "keep", "mcpServers": {}},
+    ),
+}
+for kind, (tracked, current) in cases.items():
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        clone = base / "clone"
+        shutil.copytree(root, clone)
+        home = base / "home"
+        home.mkdir()
+        (clone / "pi" / kind).write_text(json.dumps(tracked), encoding="utf-8")
+        target = home / kind
+        target.write_text(json.dumps(current), encoding="utf-8")
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+            plan = module.render_plan(clone, home)
+            mutated = dict(current)
+            mutated["newHostKey"] = "fake-host-sentinel"
+            target.write_text(json.dumps(mutated, indent=4) + "\n", encoding="utf-8")
+            before = snapshot(base)
+            refusal(f"mutated {kind} merge base", lambda: module.apply_selected_plans([plan]), "merge base")
+            if snapshot(base) != before:
+                failures.append(f"mutated {kind} merge base changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    home = base / "home"
+    home.mkdir()
+    (clone / "pi" / "settings.json").write_text('{"quietStartup":true}\n', encoding="utf-8")
+    target = home / "settings.json"
+    target.write_text('{}\n', encoding="utf-8")
+    outside = base / "outside.json"
+    outside.write_text('{"fake":"sentinel"}\n', encoding="utf-8")
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(clone, home)
+        target.unlink()
+        target.symlink_to(outside)
+        before = snapshot(base)
+        refusal("symlink-swapped merge base", lambda: module.apply_selected_plans([plan]), "merge base")
+        if snapshot(base) != before:
+            failures.append("symlink-swapped merge base changed trees or its target")
+
+for initialSymlink in [True, False]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        clone = base / "clone"
+        shutil.copytree(root, clone)
+        home = base / "home"
+        home.mkdir()
+        (clone / "pi" / "settings.json").write_text('{"quietStartup":true}\n', encoding="utf-8")
+        target = home / "settings.json"
+        outside = base / "outside.json"
+        outside.write_text('{"fake":"sentinel"}\n', encoding="utf-8")
+        if initialSymlink:
+            target.symlink_to(outside)
+        else:
+            target.write_text('{"hostLocal":"keep"}\n', encoding="utf-8")
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+            plan = module.render_plan(clone, home)
+            plan.merges[0].symlink = not initialSymlink
+            before = snapshot(base)
+            refusal(f"action symlink flag {initialSymlink} mutation", lambda: module.apply_selected_plans([plan]), "merge base")
+            if snapshot(base) != before:
+                failures.append(f"action symlink flag {initialSymlink} mutation changed trees or targets")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    home = base / "home"
+    home.mkdir()
+    (clone / "pi" / "settings.json").write_text('{"quietStartup":true}\n', encoding="utf-8")
+    target = home / "settings.json"
+    target.write_text('{"hostLocal":"keep"}\n', encoding="utf-8")
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(clone, home)
+        plan.merges[0].current["injected"] = "fake-host-sentinel"
+        before = snapshot(base)
+        refusal("action current mutation", lambda: module.apply_selected_plans([plan]), "merge base")
+        if snapshot(base) != before:
+            failures.append("action current mutation changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    home = base / "home"
+    home.mkdir()
+    (clone / "pi" / "settings.json").write_text('{}\n', encoding="utf-8")
+    outside = base / "outside.json"
+    outside.write_text('{}\n', encoding="utf-8")
+    target = home / "settings.json"
+    target.symlink_to(outside)
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(clone, home)
+        target.unlink()
+        target.write_text('{}\n', encoding="utf-8")
+        before = snapshot(base)
+        refusal("reverse symlink merge-base swap", lambda: module.apply_selected_plans([plan]), "merge base")
+        if snapshot(base) != before:
+            failures.append("reverse symlink merge-base swap changed trees or former target")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    home = base / "home"
+    home.mkdir()
+    (clone / "pi" / "settings.json").write_text('{"quietStartup":1.0,"packages":[1.0]}\n', encoding="utf-8")
+    target = home / "settings.json"
+    target.write_text('{"quietStartup":1,"packages":[1]}\n', encoding="utf-8")
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(clone, home)
+        target.write_text(json.dumps({"quietStartup": 1.0, "packages": [1.0]}, indent=4) + "\n", encoding="utf-8")
+        try:
+            module.apply_selected_plans([plan])
+        except Exception as error:
+            failures.append(f"numeric/formatting merge control failed: {type(error).__name__}: {error}")
+    if not target.read_text(encoding="utf-8").startswith('{\n    "quietStartup"'):
+        failures.append("numeric/formatting merge control rewrote an equal base")
+
+if failures:
+    print("\n".join(failures))
+    raise SystemExit(1)
+print("freshness and merge-base probes OK")
+`;
+	const root = fixture();
+	try {
+		const result = probe(script, [root]);
+		assert.equal(result.code, 0, result.out + result.err);
+		assert.match(result.out, /freshness and merge-base probes OK/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("apply tokens bind dynamic prune candidates and preserve every host-only canary", () => {
+	const script = String.raw`
+import contextlib
+import copy
+import importlib.util
+import io
+import os
+import shutil
+import stat
+import sys
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("agent_state_apply_token", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+root = Path(sys.argv[2])
+failures = []
+refusalOutputs = []
+canaryValues = []
+
+def snapshot(root):
+    entries = []
+    def visit(path, relative):
+        info = path.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        if stat.S_ISLNK(info.st_mode):
+            entries.append((relative, "link", mode, os.readlink(path)))
+        elif stat.S_ISDIR(info.st_mode):
+            entries.append((relative + "/" if relative else "", "dir", mode))
+            for child in sorted(path.iterdir(), key=lambda item: item.name):
+                visit(child, f"{relative}/{child.name}" if relative else child.name)
+        elif stat.S_ISREG(info.st_mode):
+            entries.append((relative, "file", mode, path.read_bytes()))
+    visit(root, "")
+    return entries
+
+def env(base, pi, vibe, selector="pi"):
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "AGENT_STATE_TEST": "1",
+        "AGENT_STATE_HOSTS": selector,
+        "AGENT_PI_HOME": str(pi),
+        "AGENT_VIBE_HOME": str(vibe),
+        "HOME": str(base / "home-env"),
+        "VIBE_HOME": str(base / "runtime"),
+    }
+
+def refusal(label, function, diagnostic=None):
+    try:
+        function()
+    except module.StateError as error:
+        text = str(error)
+        refusalOutputs.append(text)
+        if diagnostic and diagnostic not in text:
+            failures.append(f"{label}: wrong diagnostic: {text}")
+        return text
+    except Exception as error:
+        text = f"{type(error).__name__}: {error}"
+        refusalOutputs.append(text)
+        failures.append(f"{label}: wrong error {text}")
+        return text
+    else:
+        refusalOutputs.append("")
+        failures.append(f"{label}: accepted an unvalidated or stale apply")
+        return ""
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(root, home)
+        before = snapshot(base)
+        refusal("direct apply without token", lambda: module._apply_plan(plan), "validated")
+        if snapshot(base) != before:
+            failures.append("direct apply without token changed trees")
+
+for mode in ["target", "dynamic", "environment", "symlink-add", "symlink-retarget", "wrong-batch"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        home = base / "home"
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+            plan = module.render_plan(root, home)
+            candidate = plan
+            link = None
+            if mode == "symlink-retarget":
+                outsideA = base / "outside-a"
+                outsideB = base / "outside-b"
+                outsideA.write_text("outside a", encoding="utf-8")
+                outsideB.write_text("outside b", encoding="utf-8")
+                link = home / "agents" / "late-link"
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(outsideA)
+            if mode in {"dynamic", "symlink-add", "symlink-retarget"}:
+                (home / "agents").mkdir(parents=True, exist_ok=True)
+            validated = module._validate_plan_batch([plan])
+            if mode == "target":
+                plan.files[0].target = home / "RETARGETED"
+            elif mode == "dynamic":
+                orphan = home / "agents" / "late-orphan"
+                orphan.parent.mkdir(parents=True, exist_ok=True)
+                orphan.write_text("late orphan", encoding="utf-8")
+            elif mode == "environment":
+                os.environ["HOME"] = str(base / "changed-home")
+            elif mode == "symlink-add":
+                outside = base / "outside"
+                outside.write_text("outside sentinel", encoding="utf-8")
+                link = home / "agents" / "late-link"
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(outside)
+            elif mode == "symlink-retarget":
+                link.unlink()
+                link.symlink_to(outsideB)
+            else:
+                candidate = copy.copy(plan)
+            before = snapshot(base)
+            refusal(f"stale token {mode}", lambda: module._apply_plan(candidate, validated), "validated")
+            if snapshot(base) != before:
+                failures.append(f"stale token {mode} changed trees or link targets")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    clone = base / "clone"
+    shutil.copytree(root, clone)
+    home = base / "home"
+    home.mkdir()
+    (clone / "pi" / "settings.json").write_text('{"quietStartup":true}\n', encoding="utf-8")
+    target = home / "settings.json"
+    target.write_text('{}\n', encoding="utf-8")
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(clone, home)
+        validated = module._validate_plan_batch([plan])
+        target.write_text('{"newHostKey":"fake-host-sentinel"}\n', encoding="utf-8")
+        canaryValues.append("fake-host-sentinel")
+        before = snapshot(base)
+        refusal("post-token merge-base mutation", lambda: module._apply_plan(plan, validated), "validated")
+        if snapshot(base) != before:
+            failures.append("post-token merge-base mutation changed trees")
+
+for mode in ["missing-to-empty", "empty-to-missing", "mode"]:
+    with tempfile.TemporaryDirectory() as temporary:
+        base = Path(temporary)
+        home = base / "home"
+        home.mkdir()
+        pruneRoot = home / "prompts"
+        if mode != "missing-to-empty":
+            pruneRoot.mkdir()
+        ambientPi = base / "ambient-pi"
+        ambientVibe = base / "ambient-vibe"
+        with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+            plan = module.render_plan(root, home)
+            validated = module._validate_plan_batch([plan])
+            if mode == "missing-to-empty":
+                pruneRoot.mkdir()
+            elif mode == "empty-to-missing":
+                pruneRoot.rmdir()
+            else:
+                pruneRoot.chmod(0o700)
+            before = snapshot(base)
+            refusal(f"root transition {mode}", lambda: module._apply_plan(plan, validated), "validated")
+            if snapshot(base) != before:
+                failures.append(f"root transition {mode} changed trees")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    orphan = home / "agents" / "auth.json"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("fake-key-canary", encoding="utf-8")
+    canaryValues.append("fake-key-canary")
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(root, home)
+        tree = next(tree for tree in plan.trees if tree.root.name == "agents")
+        key = sorted(tree.files)[0]
+        action = tree.files.pop(key)
+        tree.files["auth.json"] = action
+        before = snapshot(base)
+        refusal("tree-key mutation", lambda: module.apply_selected_plans([plan]))
+        if snapshot(base) != before:
+            failures.append("tree-key mutation changed trees or orphan canary")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    orphan = home / "agents" / "auth.json"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("fake-key-canary", encoding="utf-8")
+    outside = base / "outside" / "auth.json"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("fake-owned-tree-canary", encoding="utf-8")
+    canaryValues.extend(["fake-key-canary", "fake-owned-tree-canary"])
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(root, home)
+        tree = next(tree for tree in plan.trees if tree.root.name == "skills")
+        tree.dirs.remove("agent-state")
+        tree.dirs.add("./agent-state")
+        protected = {orphan, outside}
+        protectedReads = []
+        originalReadText = Path.read_text
+        originalReadBytes = Path.read_bytes
+        originalOpen = Path.open
+        originalIoOpen = io.open
+        def guard(path):
+            if Path(path) in protected:
+                protectedReads.append(str(path))
+                raise AssertionError(f"content read guard tripped for {path}")
+        def guardedText(path, *args, **kwargs):
+            guard(path)
+            return originalReadText(path, *args, **kwargs)
+        def guardedBytes(path, *args, **kwargs):
+            guard(path)
+            return originalReadBytes(path, *args, **kwargs)
+        def guardedOpen(path, *args, **kwargs):
+            guard(path)
+            return originalOpen(path, *args, **kwargs)
+        def guardedIoOpen(path, *args, **kwargs):
+            guard(path)
+            return originalIoOpen(path, *args, **kwargs)
+        def contentGuards():
+            stack = contextlib.ExitStack()
+            stack.enter_context(mock.patch.object(Path, "read_text", guardedText))
+            stack.enter_context(mock.patch.object(Path, "read_bytes", guardedBytes))
+            stack.enter_context(mock.patch.object(Path, "open", guardedOpen))
+            stack.enter_context(mock.patch.object(io, "open", guardedIoOpen))
+            return stack
+        before = snapshot(base)
+        with contentGuards():
+            refusal("aliased directory key", lambda: module.apply_selected_plans([plan]))
+        if protectedReads:
+            failures.append("aliased directory key read protected orphan/outside content")
+        if snapshot(base) != before:
+            failures.append("aliased directory key changed trees or orphan/outside canaries")
+        for method in ["read_text", "read_bytes", "open", "io.open"]:
+            for path in protected:
+                try:
+                    with contentGuards():
+                        if method == "open":
+                            path.open("rb")
+                        elif method == "io.open":
+                            io.open(path, "rb")
+                        else:
+                            getattr(path, method)()
+                except AssertionError:
+                    pass
+                else:
+                    failures.append(f"directory-key {method} guard did not trip for {path}")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    home = base / "home"
+    ambientPi = base / "ambient-pi"
+    ambientVibe = base / "ambient-vibe"
+    with mock.patch.dict(os.environ, env(base, ambientPi, ambientVibe), clear=True):
+        plan = module.render_plan(root, home)
+        try:
+            written = module.apply_selected_plans([plan])
+            if not isinstance(written, list) or not all(isinstance(item, str) for item in written):
+                failures.append("public apply did not preserve list[str]")
+        except Exception as error:
+            failures.append(f"public apply list control failed: {type(error).__name__}: {error}")
+
+def writeCanaries(home):
+    values = []
+    for index, entry in enumerate(module.HOST_ONLY):
+        relative = entry.rstrip("/")
+        path = home / relative
+        value = f"fake-canary-{index}-DO-NOT-EMIT"
+        if entry.endswith("/"):
+            path.mkdir(parents=True, exist_ok=True)
+            path = path / "canary.txt"
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value, encoding="utf-8")
+        values.append(value)
+    canaryValues.extend(values)
+    return values
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    selected = base / "selected-vibe"
+    unselected = base / "unselected-pi"
+    unselected.mkdir()
+    canaries = writeCanaries(unselected)
+    orphan = selected / "agents" / "auth.json"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("fake-owned-tree-canary", encoding="utf-8")
+    canaryValues.append("fake-owned-tree-canary")
+    orphanLink = selected / "agents" / "orphan-link"
+    orphanLink.symlink_to(unselected / "auth.json")
+    mapping = env(base, unselected, selected, "vibe")
+    beforeUnselected = snapshot(unselected)
+    protected = {orphan, orphanLink, unselected / "auth.json"}
+    originalReadText = Path.read_text
+    originalReadBytes = Path.read_bytes
+    originalOpen = Path.open
+    originalIoOpen = io.open
+    def guard(path):
+        if Path(path) in protected:
+            raise AssertionError(f"content read guard tripped for {path}")
+    def guardedText(path, *args, **kwargs):
+        guard(path)
+        return originalReadText(path, *args, **kwargs)
+    def guardedBytes(path, *args, **kwargs):
+        guard(path)
+        return originalReadBytes(path, *args, **kwargs)
+    def guardedOpen(path, *args, **kwargs):
+        guard(path)
+        return originalOpen(path, *args, **kwargs)
+    def guardedIoOpen(path, *args, **kwargs):
+        guard(path)
+        return originalIoOpen(path, *args, **kwargs)
+    def contentGuards():
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(Path, "read_text", guardedText))
+        stack.enter_context(mock.patch.object(Path, "read_bytes", guardedBytes))
+        stack.enter_context(mock.patch.object(Path, "open", guardedOpen))
+        stack.enter_context(mock.patch.object(io, "open", guardedIoOpen))
+        return stack
+    try:
+        with contentGuards():
+            plans = module.build_selected_plans(root, env=mapping)
+            written = module.apply_selected_plans(plans)
+        if orphan.exists() or orphanLink.exists() or orphanLink.is_symlink():
+            failures.append("owned-tree orphan or orphan symlink was not pruned")
+        if any(str(unselected) in item for item in written):
+            failures.append("selected Vibe apply wrote into the unselected pi home")
+        for method in ["read_text", "read_bytes", "open", "io.open"]:
+            for path in protected:
+                try:
+                    with contentGuards():
+                        if method == "open":
+                            path.open("rb")
+                        elif method == "io.open":
+                            io.open(path, "rb")
+                        else:
+                            getattr(path, method)()
+                except AssertionError:
+                    pass
+                else:
+                    failures.append(f"{method} guard did not trip for {path}")
+    except Exception as error:
+        failures.append(f"dynamic prune/canary control failed: {type(error).__name__}: {error}")
+    if snapshot(unselected) != beforeUnselected:
+        failures.append("dynamic prune changed an unselected host-only canary or symlink target")
+
+with tempfile.TemporaryDirectory() as temporary:
+    base = Path(temporary)
+    selected = base / "selected-file"
+    selected.write_text("selected sentinel", encoding="utf-8")
+    unselected = base / "unselected-pi"
+    unselected.mkdir()
+    canaries = writeCanaries(unselected)
+    mapping = env(base, unselected, selected, "vibe")
+    beforeUnselected = snapshot(unselected)
+    error = refusal("credential-safe selected-root refusal", lambda: module.apply_selected_plans(module.build_selected_plans(root, env=mapping)), "not a directory")
+    if any(value in error for value in canaries):
+        failures.append("refusal emitted a host-only canary value")
+    if snapshot(unselected) != beforeUnselected:
+        failures.append("selected-root refusal changed unselected canaries")
+    if selected.read_text(encoding="utf-8") != "selected sentinel":
+        failures.append("selected-root refusal changed the selected file")
+
+for value in canaryValues:
+    if any(value in output for output in refusalOutputs):
+        failures.append("refusal output leaked a fake canary")
+        break
+
+if failures:
+    print("\n".join(failures))
+    raise SystemExit(1)
+print("apply-token, dynamic-prune, and canary probes OK")
+`;
+	const root = fixture();
+	try {
+		const scanOutput = (candidate) => assert.doesNotMatch(
+			candidate.out + candidate.err,
+			/fake-canary-\d+-DO-NOT-EMIT|fake-owned-tree-canary|fake-key-canary|fake-host-sentinel|fake-auth-sentinel/,
+		);
+		const result = probe(script, [root]);
+		assert.equal(result.code, 0, result.out + result.err);
+		assert.match(result.out, /apply-token, dynamic-prune, and canary probes OK/);
+		scanOutput(result);
+		const leakScript = script.replace(
+			'for value in canaryValues:\n    if any(value in output for output in refusalOutputs):',
+			'refusalOutputs.append("fake-canary-0-DO-NOT-EMIT")\nprint("fake-canary-0-DO-NOT-EMIT")\nfor value in canaryValues:\n    if any(value in output for output in refusalOutputs):',
+		);
+		assert.notEqual(leakScript, script, "leak control did not alter the probe");
+		const leaked = probe(leakScript, [root]);
+		assert.notEqual(leaked.code, 0, "internal exception-text leak scan did not trip");
+		assert.match(leaked.out, /refusal output leaked a fake canary/);
+		assert.throws(() => scanOutput(leaked), "complete stdout/stderr leak scan did not trip");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("Vibe overlay targets refuse unknown roles and skill files before combined writes", () => {
 	const cases = [
 		["role", { role_overlays: { typo: [{ old: "not present", new: "x" }] } }],

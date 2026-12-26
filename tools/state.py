@@ -127,6 +127,19 @@ HOST_HOMES = {
 HOST_NAMES = tuple(HOST_HOMES)
 VIBE_MAX_INSTRUCTION_CHARS = 65536
 VIBE_SKILL = "agent-state"
+ENVIRONMENT_KEYS = (
+    "AGENT_STATE_DIR",
+    "AGENT_STATE_HOSTS",
+    "AGENT_STATE_TEST",
+    "AGENT_PI_HOME",
+    "AGENT_VIBE_HOME",
+    "HOME",
+)
+
+
+def _environment_fingerprint(env: Mapping[str, str] | None = None) -> tuple:
+    source = os.environ if env is None else env
+    return tuple((key, source.get(key)) for key in ENVIRONMENT_KEYS)
 
 
 def selected_hosts(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
@@ -181,6 +194,16 @@ def _hosts_argument(hosts, env: Mapping[str, str] | None = None) -> tuple[str, .
     return selected_hosts({"AGENT_STATE_HOSTS": ",".join(names)})
 
 
+def _resolve_home_value(value: str, source: Mapping[str, str]) -> Path:
+    """Expand a bare ~ against the supplied environment, not a different process home."""
+    if value == "~" or value.startswith("~/"):
+        home = source.get("HOME")
+        if isinstance(home, str) and home:
+            base = Path(home).expanduser().resolve()
+            return Path(str(base) + value[1:]).resolve()
+    return Path(value).expanduser().resolve()
+
+
 def home_for(host: str, env: Mapping[str, str] | None = None) -> Path:
     """Resolve one selected home without consulting any other host's variables."""
     if host not in HOST_HOMES:
@@ -194,7 +217,21 @@ def home_for(host: str, env: Mapping[str, str] | None = None) -> Path:
         value = default
     if not isinstance(value, str):
         raise StateError(f"{variable} must be a path string.")
-    return Path(value).expanduser().resolve()
+    return _resolve_home_value(value, source)
+
+
+def _unselected_home_for(host: str, env: Mapping[str, str] | None = None) -> Path:
+    """Resolve an unselected override or default without the selected-test guard."""
+    if host not in HOST_HOMES:
+        raise StateError(f"Unknown host {host!r}. Use: pi, vibe, or pi,vibe.")
+    source = os.environ if env is None else env
+    variable, default = HOST_HOMES[host]
+    value = source.get(variable)
+    if value is None or value == "":
+        value = default
+    if not isinstance(value, str):
+        raise StateError(f"{variable} must be a path string.")
+    return _resolve_home_value(value, source)
 
 
 def host_home(host: str) -> Path:
@@ -498,8 +535,62 @@ class OwnedTree:
         self.dirs = dirs
 
 
+class RenderContext:
+    __slots__ = (
+        "root",
+        "hosts",
+        "selected_homes",
+        "configured_homes",
+        "environment_source",
+        "environment",
+        "targets",
+        "merge_bases",
+        "_sealed",
+    )
+
+    def __init__(
+        self,
+        root: Path,
+        hosts: tuple[str, ...],
+        selected_homes: tuple[tuple[str, Path], ...],
+        configured_homes: tuple[tuple[str, Path], ...],
+        environment_source: Mapping[str, str],
+        environment: tuple,
+    ) -> None:
+        object.__setattr__(self, "_sealed", False)
+        self.root = root
+        self.hosts = hosts
+        self.selected_homes = selected_homes
+        self.configured_homes = configured_homes
+        self.environment_source = environment_source
+        self.environment = environment
+        self.targets: tuple | None = None
+        self.merge_bases: tuple | None = None
+
+    def shared(self) -> tuple:
+        return (
+            self.root,
+            self.hosts,
+            self.selected_homes,
+            self.configured_homes,
+            self.environment,
+        )
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if getattr(self, "_sealed", False):
+            raise StateError("RenderContext is sealed; build a fresh plan instead of rebinding it.")
+        object.__setattr__(self, name, value)
+
+    def _seal(self) -> None:
+        object.__setattr__(self, "_sealed", True)
+
+    @property
+    def sealed(self) -> bool:
+        return self._sealed
+
+
 class RenderPlan:
-    __slots__ = ("files", "removes", "merges", "trees", "host", "home")
+    __slots__ = ("files", "removes", "merges", "trees", "host", "home", "context")
 
     def __init__(
         self,
@@ -509,6 +600,7 @@ class RenderPlan:
         trees: list[OwnedTree],
         host: str = "pi",
         home: Path | None = None,
+        context: RenderContext | None = None,
     ) -> None:
         self.files = files
         self.removes = removes
@@ -516,6 +608,36 @@ class RenderPlan:
         self.trees = trees
         self.host = host
         self.home = home
+        self.context = context
+
+
+def _plan_target_manifest(plan: RenderPlan) -> tuple:
+    entries: list[tuple[str, str]] = []
+    for action in plan.files:
+        entries.append(("file", str(action.target)))
+    for action in plan.removes:
+        entries.append(("remove", str(action.target)))
+    for action in plan.merges:
+        entries.append(("merge", str(action.target)))
+    for tree in plan.trees:
+        entries.append(("tree", str(tree.root)))
+        for relative in sorted(tree.dirs):
+            target = tree.root / relative if relative else tree.root
+            entries.append(("directory", relative, str(target)))
+        for relative in sorted(tree.files):
+            entries.append(("tree-file", relative, str(tree.files[relative].target)))
+    return tuple(entries)
+
+
+def _seal_render_context(plan: RenderPlan) -> None:
+    if plan.context is None:
+        raise StateError("Rendered plans require a bound validation context.")
+    plan.context.targets = _plan_target_manifest(plan)
+    plan.context.merge_bases = tuple(
+        (str(action.target), action.symlink, _json_fingerprint(action.current))
+        for action in plan.merges
+    )
+    plan.context._seal()
 
 
 TEXT_SUFFIXES = (".md", ".sh", ".py", ".js")
@@ -552,6 +674,38 @@ def _read_json_object(path: Path, root: Path | None = None) -> dict | None:
     return data
 
 
+def _json_kind(value: object) -> object:
+    """Return the JSON category, keeping booleans distinct from numbers."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    return type(value)
+
+
+def _json_equal(left: object, right: object) -> bool:
+    """Compare JSON fingerprints; numeric 1 and 1.0 remain equal."""
+    return _json_fingerprint(left) == _json_fingerprint(right)
+
+
+def _json_fingerprint(value: object) -> tuple:
+    """Return an immutable comparison key with JSON-category semantics."""
+    kind = _json_kind(value)
+    if kind == "array":
+        return kind, tuple(_json_fingerprint(item) for item in value)
+    if kind == "object":
+        return kind, tuple(sorted((key, _json_fingerprint(item)) for key, item in value.items()))
+    return kind, value
+
+
 def _merge_additive(
     target: Path, tracked: Path, merged: dict, key: str, value: object
 ) -> list:
@@ -561,7 +715,7 @@ def _merge_additive(
         raise StateError(f"{tracked} `{key}` is not a JSON array. Fix the tracked subset.")
     entries = list(merged.get(key, []))
     for entry in value:
-        if entry not in entries:
+        if not any(_json_equal(entry, existing) for existing in entries):
             entries.append(entry)
     return entries
 
@@ -857,6 +1011,9 @@ def _owned_tree(name: str, home: Path, root: Path) -> OwnedTree:
 
 def _validate_parent(home: Path, target: Path) -> None:
     """A mapped target's parent chain inside the home must have no symlink or file."""
+    home = home.resolve()
+    if not target.is_absolute() or ".." in target.parts:
+        raise StateError(f"{target} is not a normalized absolute target beneath the bound home {home}.")
     parent = target.parent
     while parent != home:
         if parent.is_symlink():
@@ -866,6 +1023,12 @@ def _validate_parent(home: Path, target: Path) -> None:
         if home not in parent.parents:
             raise StateError(f"{target} is outside the pi home {home}.")
         parent = parent.parent
+    try:
+        target.parent.resolve().relative_to(home)
+    except ValueError as error:
+        raise StateError(f"{target} is outside the bound home {home}.") from error
+    except (OSError, RuntimeError) as error:
+        raise StateError(f"{target} cannot be confined beneath the bound home {home}: {error}.") from error
 
 
 def _validate_leaf(home: Path, target: Path) -> None:
@@ -1828,26 +1991,86 @@ def _validate_clone_home(root: Path, home: Path, host: str = "pi") -> None:
         )
 
 
-def _selected_home_paths(root: Path, hosts: tuple[str, ...], env: Mapping[str, str] | None = None) -> list[tuple[str, Path]]:
+def _validate_selected_home_shape(home: Path, host: str) -> None:
+    """Refuse a file-valued selected root or ancestor before any home write."""
+    resolved = home.resolve()
+    for ancestor in reversed((resolved, *resolved.parents)):
+        try:
+            mode = ancestor.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise StateError(f"The {host} home ancestor {ancestor} cannot be inspected: {error}.") from error
+        if not stat.S_ISDIR(mode):
+            raise StateError(
+                f"The {host} home at {resolved} requires directory roots and ancestors; "
+                f"{ancestor} is not a directory. Fix it before sync."
+            )
+
+
+def _configured_home_paths(
+    root: Path,
+    paths: tuple[tuple[str, Path], ...] | list[tuple[str, Path]],
+    env: Mapping[str, str] | None = None,
+) -> tuple[tuple[str, Path], ...]:
     root = root.resolve()
-    paths = [(host, home_for(host, env)) for host in hosts]
-    for host, home in paths:
+    selected = dict(paths)
+    configured = tuple(
+        (host, selected.get(host) or _unselected_home_for(host, env))
+        for host in HOST_NAMES
+    )
+    for host, home in configured:
         _validate_clone_home(root, home, host)
-    for index, (left_host, left) in enumerate(paths):
-        for right_host, right in paths[index + 1 :]:
+    for host, home in paths:
+        _validate_selected_home_shape(home, host)
+    for index, (left_host, left) in enumerate(configured):
+        for right_host, right in configured[index + 1 :]:
             if left == right or left in right.parents or right in left.parents:
                 raise StateError(
-                    "Selected homes must be distinct and non-nested; equal or ancestor-related "
-                    f"paths are refused: {left_host}={left}, {right_host}={right}."
+                    "Configured pi/Vibe homes must be distinct and non-nested; equal or "
+                    f"ancestor-related paths are refused: {left_host}={left}, {right_host}={right}."
                 )
+    return configured
+
+
+def _selected_home_paths(root: Path, hosts: tuple[str, ...], env: Mapping[str, str] | None = None) -> list[tuple[str, Path]]:
+    paths = [(host, home_for(host, env)) for host in hosts]
+    _configured_home_paths(root, paths, env)
     return paths
 
 
-def render_plan(root: Path, home: Path) -> RenderPlan:
+def _new_render_context(
+    root: Path,
+    hosts: tuple[str, ...],
+    selected_homes: tuple[tuple[str, Path], ...] | list[tuple[str, Path]],
+    env: Mapping[str, str] | None = None,
+) -> RenderContext:
+    selected = tuple((host, home.resolve()) for host, home in selected_homes)
+    configured = _configured_home_paths(root, selected, env)
+    source = os.environ if env is None else env
+    return RenderContext(
+        root.resolve(),
+        tuple(hosts),
+        selected,
+        configured,
+        source,
+        _environment_fingerprint(source),
+    )
+
+
+def render_plan(
+    root: Path,
+    home: Path,
+    *,
+    _hosts: tuple[str, ...] = ("pi",),
+    _selected_homes: tuple[tuple[str, Path], ...] | list[tuple[str, Path]] | None = None,
+    _env: Mapping[str, str] | None = None,
+) -> RenderPlan:
     """Read every tracked source and validate the home before any write."""
     root = root.resolve()
     home = home.resolve()
-    _validate_clone_home(root, home)
+    selected = _selected_homes or (("pi", home),)
+    context = _new_render_context(root, _hosts, selected, _env)
     if (root / "pi").is_symlink():
         raise StateError(f"{root / 'pi'} is a symlink. Fix the tracked source.")
     if not (root / "pi").is_dir():
@@ -1873,15 +2096,9 @@ def render_plan(root: Path, home: Path) -> RenderPlan:
     permissions = _optional_text_action(home / PERMISSIONS, PI / PERMISSIONS, root)
     if permissions is not None:
         files.append(permissions)
-    plan = RenderPlan(files, removes, merges, trees, host="pi", home=home)
-    for action in files:
-        _validate_leaf(home, action.target)
-    for action in removes:
-        _validate_leaf(home, action.target)
-    for action in merges:
-        _validate_parent(home, action.target)
-    for tree in trees:
-        _validate_tree(home, tree)
+    plan = RenderPlan(files, removes, merges, trees, host="pi", home=home, context=context)
+    _validate_plan_actions(plan)
+    _seal_render_context(plan)
     return plan
 
 
@@ -2022,11 +2239,19 @@ def _vibe_skill_tree(root: Path, home: Path, overlay: Overlay) -> OwnedTree:
     return OwnedTree(target_root, files, dirs)
 
 
-def render_vibe_plan(root: Path, home: Path) -> RenderPlan:
+def render_vibe_plan(
+    root: Path,
+    home: Path,
+    *,
+    _hosts: tuple[str, ...] = ("vibe",),
+    _selected_homes: tuple[tuple[str, Path], ...] | list[tuple[str, Path]] | None = None,
+    _env: Mapping[str, str] | None = None,
+) -> RenderPlan:
     """Build and validate one derived Vibe plan without writing it."""
     root = root.resolve()
     home = home.resolve()
-    _validate_clone_home(root, home, "vibe")
+    selected = _selected_homes or (("vibe", home),)
+    context = _new_render_context(root, _hosts, selected, _env)
     _bind(root)
     _TRACKED_FILES.clear()
     overlay = load_vibe_overlay(root)
@@ -2041,13 +2266,9 @@ def render_vibe_plan(root: Path, home: Path) -> RenderPlan:
         _vibe_agents_tree(root, home, overlay),
         _vibe_skill_tree(root, home, overlay),
     ]
-    plan = RenderPlan(files, removes, [], trees, host="vibe", home=home)
-    for action in files:
-        _validate_leaf(home, action.target)
-    for action in removes:
-        _validate_leaf(home, action.target)
-    for tree in trees:
-        _validate_tree(home, tree)
+    plan = RenderPlan(files, removes, [], trees, host="vibe", home=home, context=context)
+    _validate_plan_actions(plan)
+    _seal_render_context(plan)
     return plan
 
 
@@ -2061,9 +2282,9 @@ def build_selected_plans(root: Path, hosts=None, env: Mapping[str, str] | None =
     plans: list[RenderPlan] = []
     for host, home in paths:
         if host == "pi":
-            plans.append(render_plan(root, home))
+            plans.append(render_plan(root, home, _hosts=selected, _selected_homes=paths, _env=env))
         else:
-            plans.append(render_vibe_plan(root, home))
+            plans.append(render_vibe_plan(root, home, _hosts=selected, _selected_homes=paths, _env=env))
     return plans
 
 
@@ -2089,7 +2310,7 @@ def _file_stale(action: FileAction) -> bool:
 
 
 def _merge_stale(action: MergeAction) -> bool:
-    return action.symlink or action.merged != action.current
+    return action.symlink or not _json_equal(action.merged, action.current)
 
 
 def _scan_orphans(
@@ -2259,8 +2480,173 @@ def pi_contract(root: Path) -> str:
 
 
 
-def _apply_plan(plan: RenderPlan) -> list[str]:
-    """Apply one already validated plan through the shared write engine."""
+def _validate_plan_actions(plan: RenderPlan) -> None:
+    home = plan.home.resolve()
+    for action in plan.files:
+        _validate_leaf(home, action.target)
+    for action in plan.removes:
+        _validate_leaf(home, action.target)
+    for action in plan.merges:
+        _validate_parent(home, action.target)
+    for tree in plan.trees:
+        _validate_tree(home, tree)
+
+
+def _validate_plan_binding(plan: RenderPlan) -> None:
+    context = plan.context
+    if context is None or context.targets is None or context.merge_bases is None or not context.sealed:
+        raise StateError("apply_selected_plans refuses an unbound or unsealed RenderPlan; build it with the renderer.")
+    if plan.host not in HOST_NAMES or plan.host not in context.hosts:
+        raise StateError(f"Plan host {plan.host!r} does not match its bound selected hosts.")
+    selected = dict(context.selected_homes)
+    if selected.get(plan.host) != plan.home.resolve():
+        raise StateError(f"Plan home for {plan.host} does not match its bound target; no files were written.")
+    if _plan_target_manifest(plan) != context.targets:
+        raise StateError(f"Plan action targets for {plan.host} changed after construction; no files were written.")
+    _validate_plan_actions(plan)
+
+
+def _validate_merge_bases(plan: RenderPlan) -> None:
+    context = plan.context
+    for action, (target, symlink, fingerprint) in zip(plan.merges, context.merge_bases):
+        current_symlink = action.target.is_symlink()
+        if (
+            action.symlink != symlink
+            or current_symlink != symlink
+            or _json_fingerprint(action.current) != fingerprint
+        ):
+            raise StateError(f"JSON merge base changed after plan construction: {target}; no files were written.")
+        if current_symlink:
+            current = {}
+        else:
+            loaded = _read_json_object(action.target)
+            current = {} if loaded is None else loaded
+        if _json_fingerprint(current) != fingerprint:
+            raise StateError(f"JSON merge base changed after plan construction: {target}; no files were written.")
+
+
+class _ValidatedPlan:
+    __slots__ = ("plan", "context", "dynamic")
+
+    def __init__(self, plan: RenderPlan, dynamic: tuple) -> None:
+        self.plan = plan
+        self.context = plan.context
+        self.dynamic = dynamic
+
+
+class _ValidatedBatch:
+    __slots__ = ("entries",)
+
+    def __init__(self, entries: list[_ValidatedPlan]) -> None:
+        self.entries = tuple(entries)
+
+    @property
+    def plans(self) -> tuple[RenderPlan, ...]:
+        return tuple(entry.plan for entry in self.entries)
+
+    def entry_for(self, plan: RenderPlan) -> _ValidatedPlan:
+        for entry in self.entries:
+            if entry.plan is plan and entry.context is plan.context:
+                return entry
+        raise StateError("Plan is outside the validated batch; no files were written.")
+
+
+def _tree_root_state(root: Path) -> tuple:
+    try:
+        info = root.lstat()
+    except FileNotFoundError:
+        return ("missing",)
+    mode = stat.S_IMODE(info.st_mode)
+    if stat.S_ISLNK(info.st_mode):
+        return "link", mode, os.readlink(root)
+    if stat.S_ISDIR(info.st_mode):
+        return "dir", mode
+    if stat.S_ISREG(info.st_mode):
+        return "file", mode
+    return "other", mode
+
+
+def _dynamic_tree_manifest(plan: RenderPlan) -> tuple:
+    home = plan.home.resolve()
+    entries: list[tuple] = []
+    for tree in plan.trees:
+        entries.append(("tree", str(tree.root), _tree_root_state(tree.root)))
+        if tree.root.is_symlink() or not tree.root.exists():
+            continue
+        def visit(directory: Path, prefix: str) -> None:
+            try:
+                children = sorted(directory.iterdir(), key=lambda item: item.name)
+            except OSError as error:
+                raise StateError(f"Owned-tree entries at {directory} cannot be inspected: {error}.") from error
+            for child in children:
+                relative = f"{prefix}/{child.name}" if prefix else child.name
+                _validate_parent(home, child)
+                info = child.lstat()
+                mode = stat.S_IMODE(info.st_mode)
+                if stat.S_ISLNK(info.st_mode):
+                    entries.append((relative, "link", mode, os.readlink(child)))
+                elif stat.S_ISDIR(info.st_mode):
+                    entries.append((relative + "/", "dir", mode))
+                    visit(child, relative)
+                elif stat.S_ISREG(info.st_mode):
+                    entries.append((relative, "file", mode))
+                else:
+                    raise StateError(f"Owned-tree entry {child} is not a regular file, directory, or symlink.")
+        visit(tree.root, "")
+    return tuple(entries)
+
+
+def _validate_context_freshness(context: RenderContext) -> None:
+    try:
+        current_root = context.root.resolve()
+    except (OSError, RuntimeError) as error:
+        raise StateError(f"Plan clone root cannot be resolved: {context.root}: {error}.") from error
+    if current_root != context.root or not context.root.is_dir() or not (context.root / "pi").is_dir():
+        raise StateError("Plan clone root changed after construction; no files were written.")
+    if _environment_fingerprint(context.environment_source) != context.environment:
+        raise StateError("Plan environment changed after construction; no files were written.")
+    configured = _configured_home_paths(context.root, context.selected_homes, context.environment_source)
+    if configured != context.configured_homes:
+        raise StateError("Configured home paths changed after construction; no files were written.")
+
+
+def _validate_plan_batch(plans) -> _ValidatedBatch:
+    selected = list(plans)
+    contexts: list[RenderContext] = []
+    for plan in selected:
+        if not isinstance(plan, RenderPlan) or plan.home is None:
+            raise StateError("apply_selected_plans expects built RenderPlan objects.")
+        _validate_plan_binding(plan)
+        contexts.append(plan.context)
+    entries: list[_ValidatedPlan] = []
+    if selected:
+        first = contexts[0]
+        for context in contexts[1:]:
+            if context.shared() != first.shared() or context.environment_source is not first.environment_source:
+                raise StateError("Selected plans have mixed validation contexts; no files were written.")
+        hosts = tuple(plan.host for plan in selected)
+        if hosts != first.hosts:
+            raise StateError("Selected plan hosts do not match the bound operation; no files were written.")
+        _validate_context_freshness(first)
+        for plan in selected:
+            _validate_merge_bases(plan)
+            entries.append(_ValidatedPlan(plan, _dynamic_tree_manifest(plan)))
+    return _ValidatedBatch(entries)
+
+
+def _apply_plan(plan: RenderPlan, batch: _ValidatedBatch | None = None) -> list[str]:
+    """Apply one plan only with its exact validated batch token."""
+    if not isinstance(batch, _ValidatedBatch):
+        raise StateError("Apply requires a validated batch token; no files were written.")
+    entry = batch.entry_for(plan)
+    try:
+        _validate_plan_binding(plan)
+        _validate_context_freshness(plan.context)
+        _validate_merge_bases(plan)
+    except StateError as error:
+        raise StateError(f"Plan does not match the validated batch: {error}") from error
+    if entry.dynamic != _dynamic_tree_manifest(plan):
+        raise StateError("Dynamic prune candidates changed after validated batch; no files were written.")
     written: list[str] = []
     for action in plan.files:
         path = _apply_file(action)
@@ -2280,29 +2666,21 @@ def _apply_plan(plan: RenderPlan) -> list[str]:
 
 def render_pi(root: Path, home: Path) -> list[str]:
     """Render pi directly, independently of the additive host selector."""
-    return _apply_plan(render_plan(root, home))
+    return apply_selected_plans([render_plan(root, home)])
 
 
 def apply_selected_plans(plans) -> list[str]:
-    """Apply all selected plans only after the complete iterable exists."""
-    selected = list(plans)
-    for index, left in enumerate(selected):
-        if not isinstance(left, RenderPlan) or left.home is None:
-            raise StateError("apply_selected_plans expects built RenderPlan objects.")
-        for right in selected[index + 1 :]:
-            if not isinstance(right, RenderPlan) or right.home is None:
-                raise StateError("apply_selected_plans expects built RenderPlan objects.")
-            if left.home == right.home or left.home in right.home.parents or right.home in left.home.parents:
-                raise StateError("Selected plans have equal or ancestor-related homes; no files were written.")
+    """Apply all selected plans only after the complete batch validates."""
+    batch = _validate_plan_batch(plans)
     written: list[str] = []
-    for plan in selected:
-        written.extend(_apply_plan(plan))
+    for plan in batch.plans:
+        written.extend(_apply_plan(plan, batch))
     return written
 
 
 def render_vibe(root: Path, home: Path) -> list[str]:
     """Render one explicitly requested Vibe home through the shared engine."""
-    return _apply_plan(render_vibe_plan(root, home))
+    return apply_selected_plans([render_vibe_plan(root, home)])
 
 
 def _drift_plan(plan: RenderPlan) -> list[Path | str]:
