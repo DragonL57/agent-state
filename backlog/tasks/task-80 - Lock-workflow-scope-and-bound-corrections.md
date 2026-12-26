@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@thelong'
 created_date: '2026-12-26T03:32:00Z'
-updated_date: '2026-12-26T03:59:00Z'
+updated_date: '2026-12-26T04:01:00Z'
 labels: []
 dependencies: []
 references:
@@ -97,6 +97,8 @@ Residual risks: live turnaround improvement is UNVERIFIED. The hash intentionall
 Scope close: no real-home sync, push, new follow-up task, new observation, or TASK-78 change was made. The existing observation queue was not drained or rewritten.
 
 Owner landing decision: rejected a strict 400-line cap for this task and explicitly authorized commit, real Vibe home sync, and push in the current turn. Real-home preflight shows only /home/thelong/.vibe/HARNESS.md drifted; no unrelated rendered drift is present.
+
+Landing receipt: commit dfbc89c16614704381bc0d7d13755dca55d27d85 contains exactly the eight reviewed paths; /tmp/task80-commit-verification.log passes parent, message, suffix, bytes, modes, and clean-tree checks. Real Vibe sync rendered only HARNESS.md and check reports clean in /tmp/task80-real-vibe-sync.log and /tmp/task80-real-vibe-check.log. Push updated origin vibe/rig-port from 3e1719d to dfbc89c; /tmp/task80-remote-readback.log matches local HEAD.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -104,5 +106,5 @@ Owner landing decision: rejected a strict 400-line cap for this task and explici
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 Implemented the schema-2 scope lock and bounded graph in `tools/riglog.py`: canonical plan/AC hashing, one global two-fail budget, build-only correction returns, disabled post-lock skips, explicit generic-stop resume, and terminal cap/defect/commit states. Schema-1-only behavior remains intact. Canonical workflow, README, design docs, and changelog describe the migration.
 
-Verified 9/9 focused tests, 569/569 full tests, typecheck, observations, 18/18 Vibe agents, and isolated combined/explicit-pi/omitted-selector sync/check with the pi baseline identical. Spec-review found no must-fix findings; its two minor findings were fixed and rechecked. Ready for the owner's commit-split or cap-exception decision. Real-home sync and push were not run.
+Verified 9/9 focused tests, 569/569 full tests, typecheck, observations, 18/18 Vibe agents, and isolated combined/explicit-pi/omitted-selector sync/check with the pi baseline identical. Spec-review found no must-fix findings; its two minor findings were fixed and rechecked. The main implementation landed as dfbc89c16614704381bc0d7d13755dca55d27d85. Real Vibe sync rendered HARNESS.md and reports clean. Origin vibe/rig-port was pushed and read back; the final receipt head is recorded in /tmp/task80-receipt-remote-readback.log.
 <!-- SECTION:FINAL_SUMMARY:END -->
