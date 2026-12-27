@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-90 Guard and correct Bash calls before execution
+
+- Enabled `refuse_call` and added `guard.ts`: fail-closed `bash -n` syntax check on stdin, destructive and root-traversal blocking, and a one-turn correction reason for cheap models; safety denials always block while style refusals are bounded at 5/session and 1 per unresolved state.
+- Added `use-edit-tools` reminder on shell source writes, shared `redact.ts`, 21 check groups, and aligned docs.
+
 ### TASK-89 Upgrade agent-rig to follow the holistic architecture concepts
 
 - Added `extensions/agent-rig/cone.ts` and `/rig-review-brief`: deterministic whole-diff plus 1-hop interface-cone brief with abstention and checkable-finding wording (zero model calls).

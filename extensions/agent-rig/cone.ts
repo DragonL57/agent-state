@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { redactText } from "./hooks.ts";
+import { redactText } from "./redact.ts";
 
 const MAX_LINES = 55;
 const MAX_FILES = 400;

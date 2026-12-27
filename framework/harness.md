@@ -62,7 +62,7 @@ This is the harness form of the framework's own rule: a check that cannot run mu
 
 ## Bound the gate, not the task
 
-The framework's workflow carries no numeric workload caps: do the fewest passes that clear the exit check. A runtime harness needs the opposite kind of limit. A finish gate must not hold forever, so a rule carries its own `limit` (`per_session`, `cooldown_turns` in `schema/rule-pack.schema.json`), and adapter budgets bound refusals per session (`budgets.retries` in `schema/adapter-capabilities.schema.json`, defaults in `src/contracts/constants.mjs`: 5 tool refusals, 3 finish refusals, 1 refusal per unresolved state, 1 review pass, review depth 1).
+The framework's workflow carries no numeric workload caps: do the fewest passes that clear the exit check. A runtime harness needs the opposite kind of limit. A finish gate must not hold forever, so a rule carries its own `limit` (`per_session`, `cooldown_turns` in `schema/rule-pack.schema.json`), and adapter budgets bound refusals per session (`budgets.retries` in `schema/adapter-capabilities.schema.json`, defaults in `src/contracts/constants.mjs`: 5 style tool refusals, 3 finish refusals, 1 refusal per unresolved state, 1 review pass, review depth 1).
 
 Keep the two kinds apart:
 
@@ -112,8 +112,9 @@ These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 - `recover-truncated-write`: flag a written file that is cut off.
 - `offload-large-output` / `shell-output-compact`: store a large log outside the checkout, keep errors and the exit code.
 - `limit-command-time` (covers `limit-root-search-time` and `limit-test-time`): stop a hanging command that set no timeout.
+- `bash-guard` / `bash-style` / `block-root-traversal` (`tool_call`, `refuse_call`): parse Bash with `bash -n` and refuse malformed, destructive, or root-traversing commands before side effects, with a one-turn correction reason. Style refusals use the 5/session and 1-per-unresolved-state caps; owner-gate safety denials always block.
 
-These are the highest benefit per token in the pack because they add no model call. Port them before any billed review.
+`use-edit-tools` (`tool_result`, `tell`): remind when a shell command rewrote a source file instead of using native edit tools. These are the highest benefit per token in the pack because they add no model call. Port them before any billed review.
 
 ### Route by model, not by wish
 

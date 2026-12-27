@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { ROOT_SEARCH_RE, validateBash } from "./guard.ts";
+import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -12,7 +14,7 @@ const CAPABILITIES: Record<Capability, boolean> = {
   tell: true,
   change_input: true,
   change_output: true,
-  refuse_call: false,
+  refuse_call: true,
   refuse_finish: true,
   isolated_review: false,
   cancel_observation: false,
@@ -30,11 +32,15 @@ const RULES: Record<string, Capability[]> = {
   "shell-output-compact": ["change_output"],
   "limit-command-time": ["change_input"],
   "fresh-self-review": ["isolated_review"],
-  "block-dangerous-call": ["refuse_call"],
+  "bash-guard": ["refuse_call"],
+  "bash-style": ["refuse_call"],
+  "block-root-traversal": ["refuse_call"],
+  "use-edit-tools": ["tell"],
 };
 
 const MAX_FINISH_REFUSALS = 3;
 const MAX_REFUSALS_PER_STATE = 1;
+const MAX_TOOL_REFUSALS = 5;
 const MAX_OFFLOAD_BYTES = 1024 * 1024;
 const OFFLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_HEAD_TAIL_CHARS = 3000;
@@ -92,7 +98,6 @@ for (const id of requested) {
 const enabledRules = new Set(requested.length ? requested : Object.keys(RULES).filter((id) => !unsupportedRules.includes(id)));
 
 const EDIT_TOOLS = new Set(["write", "edit", "replace", "replace_match", "insert", "copy", "move"]);
-const SECRET_RE = /api[_-]?key|secret|password|passwd|token|private key|authorization|credential/i;
 const CHECK_RE = /\b(test|tests|pytest|jest|vitest|mocha|go test|cargo test|mix test|rake|gradle|mvn|tsc|mypy|ruff|eslint|lint|typecheck|check|build|compile)\b/i;
 const SETUP_ERROR_RE = /not available|unchecked dependencies|command not found|enoent|eacces|permission denied|could not find|module not found|no such file|cannot find|missing dependency|failed to fetch|timed out|connection refused/i;
 const ERROR_LINE_RE = /error|fail|exception|denied|cannot|not found|timeout/i;
@@ -111,6 +116,9 @@ interface State {
   warnedRegressions: Set<string>;
   finishRefusals: number;
   refusalsByState: Set<string>;
+  toolRefusals: number;
+  refusalsByToolState: Set<string>;
+  guardBudgetWarned: boolean;
   startInjected: boolean;
 }
 
@@ -118,7 +126,7 @@ function freshState(): State {
   return {
     seq: 0, lastEditSeq: 0, lastCheckSeq: 0, blockedCheck: undefined,
     passingChecks: new Set(), failingChecks: new Map(), warnedRegressions: new Set(),
-    finishRefusals: 0, refusalsByState: new Set(), startInjected: false,
+    finishRefusals: 0, refusalsByState: new Set(), toolRefusals: 0, refusalsByToolState: new Set(), guardBudgetWarned: false, startInjected: false,
   };
 }
 
@@ -138,16 +146,6 @@ function safePath(input: unknown): string | undefined {
   const full = realOrResolved(resolve(process.cwd(), input));
   if (!isInside(full, process.cwd())) return undefined;
   return full;
-}
-
-const VALUE_SECRET_RE = /(?:\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bsk-[A-Za-z0-9_-]{16,}\b|\bgh[pousr]_[A-Za-z0-9]{16,}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b|(?:api[_-]?key|secret|password|passwd|token|private[_-]?key|authorization|credential)\s*[:=]\s*[^\s,;]{4,})/gi;
-
-function redactLine(line: string): string {
-  return SECRET_RE.test(line) ? "[redacted]" : line.replace(VALUE_SECRET_RE, "[redacted]");
-}
-
-export function redactText(text: string): string {
-  return text.split("\n").map(redactLine).join("\n");
 }
 
 function textOf(event: ToolResultEvent): string {
@@ -322,6 +320,11 @@ function compact(text: string): string {
 }
 
 /** Single firing table shared by active reflexes and observe-mode logging. */
+function isShellSourceWrite(command: string): boolean {
+  return /\b(?:sed\s+-i|tee\s|cat\s*>\s*|echo\s*[^\n]*>\s*|python3?\s+-c\s+[^\n]*open\s*\()/.test(command)
+    && /\.(?:ts|tsx|js|mjs|cjs|py|go|rs|json|md)\b/.test(command);
+}
+
 function firingRules(state: State, event: ToolResultEvent, text: string, bytes: number, lines: number): string[] {
   const tool = event.toolName;
   const fired: string[] = [];
@@ -384,16 +387,39 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", () => { states.set(pi, freshState()); });
 
-  if (!silent && enabledRules.has("limit-command-time")) {
+  function shouldRefuse(state: State, cmd: string): string | undefined {
+    if (!enabledRules.has("bash-guard") && !enabledRules.has("bash-style") && !enabledRules.has("block-root-traversal")) return undefined;
+    const verdict = validateBash(cmd);
+    if (verdict.ok) return undefined;
+    const applies = verdict.rule === "block-root-traversal" ? enabledRules.has("block-root-traversal")
+      : verdict.safety ? enabledRules.has("bash-guard") : enabledRules.has("bash-style");
+    if (!applies) return undefined;
+    const key = `${verdict.rule}@${cmd.trim().slice(0, 200)}`;
+    if (!verdict.safety) {
+      if (state.toolRefusals >= MAX_TOOL_REFUSALS || state.refusalsByToolState.has(key)) {
+        if (state.toolRefusals >= MAX_TOOL_REFUSALS) state.guardBudgetWarned = true;
+        return undefined;
+      }
+      state.toolRefusals++;
+      state.refusalsByToolState.add(key);
+    }
+    return `[lean-harness] ${verdict.rule}: ${verdict.reason}`;
+  }
+
+  if (!silent) {
     pi.on("tool_call", (event) => {
-    const state = getState();
-      if (event.toolName !== "bash" || event.parentToolCallId) return;
+      const state = getState();
+      if (event.toolName !== "bash") return;
       const input = event.input as { command?: unknown; timeout?: unknown };
-      if (typeof input.timeout === "number" || typeof input.command !== "string") return;
+      if (typeof input.command !== "string") return;
       const cmd = input.command;
-      input.timeout = /^\s*(find\s+\/|locate\s+|rg\s+\/)/.test(cmd)
-        ? ROOT_SEARCH_SECONDS
-        : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
+      const reason = shouldRefuse(state, cmd);
+      if (reason) return { block: true, reason };
+      if (!event.parentToolCallId && typeof input.timeout !== "number" && enabledRules.has("limit-command-time")) {
+        input.timeout = ROOT_SEARCH_RE.test(cmd) ? ROOT_SEARCH_SECONDS
+          : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
+      }
+      return undefined;
     });
   }
 
@@ -439,6 +465,12 @@ export default function (pi: ExtensionAPI) {
 
     if (observe) {
       for (const rule of fired) recordOpportunity(state, event, rule);
+      if (cmd) {
+        const verdict = validateBash(cmd);
+        if (!verdict.ok) recordOpportunity(state, event, verdict.rule);
+        if (typeof event.input?.timeout !== "number") recordOpportunity(state, event, "limit-command-time");
+        if (enabledRules.has("use-edit-tools") && isShellSourceWrite(cmd)) recordOpportunity(state, event, "use-edit-tools");
+      }
       return undefined;
     }
     if (silent) return undefined;
@@ -468,6 +500,13 @@ export default function (pi: ExtensionAPI) {
     }
     if (fired.includes("shell-output-compact")) {
       return replaceText(event, compact(text));
+    }
+    if (state.guardBudgetWarned) {
+      state.guardBudgetWarned = false;
+      return appendNote(event, `bash-style: style-refusal budget reached (${MAX_TOOL_REFUSALS}/session); style corrections paused. Safety denials and the owner gate still block.`);
+    }
+    if (cmd && !event.isError && enabledRules.has("use-edit-tools") && isShellSourceWrite(cmd)) {
+      return appendNote(event, "use-edit-tools: shell rewrote a source file. Use native edit/write tools so edit detection and checks stay accurate.");
     }
     return undefined;
   });
@@ -525,7 +564,7 @@ export default function (pi: ExtensionAPI) {
     handler: async (_args, ctx) => {
       const caps = Object.entries(CAPABILITIES).map(([k, v]) => `${k}=${v}`).join(" ");
       ctx.ui.notify(
-        `mode=${mode} silent=${silent} rules=${enabledRules.size} omitted=${unsupportedRules.join(",") || "none"} finishRefusals=${getState().finishRefusals}/${MAX_FINISH_REFUSALS}\n${caps}`,
+        `mode=${mode} silent=${silent} rules=${enabledRules.size} omitted=${unsupportedRules.join(",") || "none"} finishRefusals=${getState().finishRefusals}/${MAX_FINISH_REFUSALS} toolRefusals=${getState().toolRefusals}/${MAX_TOOL_REFUSALS}\n${caps}`,
         "info",
       );
     },

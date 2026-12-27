@@ -51,7 +51,7 @@ The order is the logic. Contract sets intent. Reflexes remove friction. Context 
 
 ## Portability and evidence boundary
 
-Modulator's stack packs, opinion packs, `refuse_call`, `isolated_review`, `cancel_observation`, isolated interface-cone review sessions, executable-witness probes, and full event record and replay are **not ported**. The local `/rig-review-brief` builds a cone and `observe` logs opportunities, but neither starts a review session or replays events. See `extensions/agent-rig/README.md` and `extensions/agent-rig/hooks.ts` for the exact ported rules and live install. Modulator's own static-instruction screen found no consistent workhorse gain from more wording, and its timing hypothesis is still open. This architecture is a coherent design, not a measured speedup. Live turn savings, quality parity, and latency remain `UNVERIFIED`.
+Modulator's stack packs, opinion packs, `isolated_review`, `cancel_observation`, isolated interface-cone review sessions, executable-witness probes, and full event record and replay are **not ported**. The local `/rig-review-brief` builds a cone and `observe` logs opportunities, but neither starts a review session or replays events. See `extensions/agent-rig/README.md` and `extensions/agent-rig/hooks.ts` for the exact ported rules and live install. Modulator's own static-instruction screen found no consistent workhorse gain from more wording, and its timing hypothesis is still open. This architecture is a coherent design, not a measured speedup. Live turn savings, quality parity, and latency remain `UNVERIFIED`.
 
 ## Sources
 
