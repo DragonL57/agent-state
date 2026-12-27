@@ -16,7 +16,7 @@ The owner's current message overrides this file.
 
 - `framework/README.md` owns the concept and topic map.
 - `backlog/` and `observations/` are optional project history. They are not canonical rule sources.
-- This is a documentation-only repository. It needs no renderer, package install, build step, or required test suite.
+- The framework book is plain Markdown and needs no renderer, package install, or build step. `extensions/agent-rig/` is the tracked single Pi extension; its `check.mjs` is the only runnable check.
 
 ## Maintain this book
 

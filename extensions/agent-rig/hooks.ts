@@ -1,0 +1,500 @@
+import { randomUUID } from "node:crypto";
+import { closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
+
+type Capability =
+  | "tell" | "change_input" | "change_output" | "refuse_call"
+  | "refuse_finish" | "isolated_review" | "cancel_observation";
+
+const CAPABILITIES: Record<Capability, boolean> = {
+  tell: true,
+  change_input: true,
+  change_output: true,
+  refuse_call: false,
+  refuse_finish: true,
+  isolated_review: false,
+  cancel_observation: false,
+};
+
+const RULES: Record<string, Capability[]> = {
+  "verify-after-edit": ["refuse_finish"],
+  "blocked-check-finish": ["refuse_finish"],
+  "diff-hygiene": ["refuse_finish"],
+  "green-checkpoint": ["tell"],
+  "edit-mismatch": ["tell"],
+  "missing-path": ["tell"],
+  "recover-truncated-write": ["tell"],
+  "offload-large-output": ["change_output"],
+  "shell-output-compact": ["change_output"],
+  "limit-command-time": ["change_input"],
+  "fresh-self-review": ["isolated_review"],
+  "block-dangerous-call": ["refuse_call"],
+};
+
+const MAX_FINISH_REFUSALS = 3;
+const MAX_REFUSALS_PER_STATE = 1;
+const MAX_OFFLOAD_BYTES = 1024 * 1024;
+const OFFLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_HEAD_TAIL_CHARS = 3000;
+const READ_CAP_BYTES = 256 * 1024;
+const EXCERPT_BYTES = 8 * 1024;
+const GIT_TIMEOUT_MS = 3000;
+const GIT_MAX_BUFFER = 1024 * 1024;
+const ROOT_SEARCH_SECONDS = 120;
+const CHECK_SECONDS = 600;
+const COMMAND_SECONDS = 1800;
+const LARGE_BYTES = 16 * 1024;
+const LARGE_LINES = 300;
+const COMPACT_BYTES = 8 * 1024;
+const COMPACT_LINES = 120;
+
+const requestedMode = (process.env.LEAN_HARNESS_MODE ?? "active").toLowerCase();
+if (!["active", "silent", "off"].includes(requestedMode)) {
+  throw new Error(`lean-harness: unknown mode "${requestedMode}"; expected active, silent, or off`);
+}
+const mode = requestedMode;
+const silent = mode === "silent";
+const stateDir = resolve(
+  process.env.LEAN_HARNESS_STATE_DIR
+    ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "lean-harness"),
+);
+try {
+  if (lstatSync(stateDir).isSymbolicLink()) {
+    throw new Error("lean-harness: state directory must not be a symlink");
+  }
+} catch (error) {
+  if (error instanceof Error && error.message.includes("must not be a symlink")) throw error;
+}
+if (isInside(stateDir, process.cwd())) {
+  throw new Error("lean-harness: state directory must be outside the working checkout");
+}
+
+const requested = (process.env.LEAN_HARNESS_RULES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const unsupportedRules = Object.keys(RULES).filter((id) =>
+  RULES[id].some((cap) => !CAPABILITIES[cap]),
+);
+if (mode !== "off" && unsupportedRules.length) {
+  console.error(`lean-harness: rules omitted (missing capability): ${unsupportedRules.join(", ")}`);
+}
+for (const id of requested) {
+  const needs = RULES[id];
+  if (!needs) throw new Error(`lean-harness: unknown rule "${id}"`);
+  for (const cap of needs) {
+    if (!CAPABILITIES[cap]) {
+      throw new Error(`lean-harness: rule "${id}" needs capability "${cap}", which this host does not provide`);
+    }
+  }
+}
+const enabledRules = new Set(requested.length ? requested : Object.keys(RULES).filter((id) => !unsupportedRules.includes(id)));
+
+const EDIT_TOOLS = new Set(["write", "edit", "replace", "replace_match", "insert", "copy", "move"]);
+const SECRET_RE = /api[_-]?key|secret|password|passwd|token|private key|authorization|credential/i;
+const CHECK_RE = /\b(test|tests|pytest|jest|vitest|mocha|go test|cargo test|mix test|rake|gradle|mvn|tsc|mypy|ruff|eslint|lint|typecheck|check|build|compile)\b/i;
+const SETUP_ERROR_RE = /not available|unchecked dependencies|command not found|enoent|eacces|permission denied|could not find|module not found|no such file|cannot find|missing dependency|failed to fetch|timed out|connection refused/i;
+const ERROR_LINE_RE = /error|fail|exception|denied|cannot|not found|timeout/i;
+const MISMATCH_RE = /mismatch|not found|does not match|anchor|target text/i;
+const MISSING_RE = /enoent|no such file|does not exist|not found/i;
+const CONFLICT_RE = /<<<<<<<|>>>>>>>/;
+const FOCUSED_RE = /\b(it\.only|describe\.only|test\.only|fdescribe|fit)\s*\(/;
+
+interface State {
+  seq: number;
+  lastEditSeq: number;
+  lastCheckSeq: number;
+  blockedCheck: { command: string; error: string } | undefined;
+  passingChecks: Set<string>;
+  failingChecks: Map<string, number>;
+  warnedRegressions: Set<string>;
+  finishRefusals: number;
+  refusalsByState: Set<string>;
+  startInjected: boolean;
+}
+
+function freshState(): State {
+  return {
+    seq: 0, lastEditSeq: 0, lastCheckSeq: 0, blockedCheck: undefined,
+    passingChecks: new Set(), failingChecks: new Map(), warnedRegressions: new Set(),
+    finishRefusals: 0, refusalsByState: new Set(), startInjected: false,
+  };
+}
+
+const states = new WeakMap<ExtensionAPI, State>();
+
+function realOrResolved(path: string): string {
+  try { return realpathSync(path); } catch { return resolve(path); }
+}
+
+function isInside(child: string, parent: string): boolean {
+  const rel = relative(realOrResolved(parent), realOrResolved(child));
+  return rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel));
+}
+
+function safePath(input: unknown): string | undefined {
+  if (typeof input !== "string" || !input) return undefined;
+  const full = realOrResolved(resolve(process.cwd(), input));
+  if (!isInside(full, process.cwd())) return undefined;
+  return full;
+}
+
+const VALUE_SECRET_RE = /(?:\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bsk-[A-Za-z0-9_-]{16,}\b|\bgh[pousr]_[A-Za-z0-9]{16,}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b|(?:api[_-]?key|secret|password|passwd|token|private[_-]?key|authorization|credential)\s*[:=]\s*[^\s,;]{4,})/gi;
+
+function redactLine(line: string): string {
+  return SECRET_RE.test(line) ? "[redacted]" : line.replace(VALUE_SECRET_RE, "[redacted]");
+}
+
+function redactText(text: string): string {
+  return text.split("\n").map(redactLine).join("\n");
+}
+
+function textOf(event: ToolResultEvent): string {
+  return event.content.filter((c): c is { type: "text"; text: string } => c.type === "text").map((c) => c.text).join("\n");
+}
+
+function measure(event: ToolResultEvent): { bytes: number; lines: number } {
+  let bytes = 0, lines = 1;
+  for (const block of event.content) {
+    if (block.type !== "text") continue;
+    bytes += Buffer.byteLength(block.text, "utf8");
+    for (let i = 0; i < block.text.length; i++) {
+      if (block.text.charCodeAt(i) === 10) lines++;
+    }
+  }
+  return { bytes, lines };
+}
+
+function replaceText(event: ToolResultEvent, text: string): ToolResultEventResult {
+  return { content: [{ type: "text", text }], structuredContent: event.structuredContent };
+}
+
+function appendNote(event: ToolResultEvent, note: string): ToolResultEventResult {
+  return {
+    content: [...event.content, { type: "text", text: `\n\n[lean-harness] ${note}` }],
+    structuredContent: event.structuredContent,
+  };
+}
+
+function errorLines(text: string): string[] {
+  return text.split("\n").filter((line) => ERROR_LINE_RE.test(line)).slice(0, 6).map(redactLine);
+}
+
+function firstLine(text: string): string {
+  return redactLine(text.split("\n").find((line) => line.trim())?.trim().slice(0, 160) ?? "");
+}
+
+function nearEntries(path: unknown): string[] {
+  const full = safePath(path);
+  if (!full) return [];
+  const parent = dirname(full);
+  if (!isInside(parent, process.cwd())) return [];
+  const out: string[] = [];
+  try {
+    const dir = opendirSync(parent);
+    try {
+      for (let i = 0; i < 20; i++) {
+        const entry = dir.readSync();
+        if (!entry) break;
+        out.push(entry.name);
+      }
+    } finally { dir.closeSync(); }
+  } catch { return []; }
+  return out;
+}
+
+function excerpt(path: unknown, maxLines = 12): string {
+  const full = safePath(path);
+  if (!full) return "";
+  try {
+    const st = statSync(full);
+    if (!st.isFile() || st.size > READ_CAP_BYTES) return "";
+    const fd = openSync(full, "r");
+    try {
+      const buf = Buffer.alloc(Math.min(st.size, EXCERPT_BYTES));
+      const read = readSync(fd, buf, 0, buf.length, 0);
+      return buf.subarray(0, read).toString("utf8").split("\n").slice(0, maxLines)
+        .map(redactLine).join("\n");
+    } finally { closeSync(fd); }
+  } catch { return ""; }
+}
+
+function truncatedReason(path: unknown): string | undefined {
+  const full = safePath(path);
+  if (!full || !/\.(json|js|mjs|cjs|ts|tsx|mts)$/.test(full)) return undefined;
+  try {
+    const st = statSync(full);
+    if (!st.isFile() || st.size > READ_CAP_BYTES) return undefined;
+    const fd = openSync(full, "r");
+    let body: string;
+    try {
+      const buf = Buffer.alloc(st.size);
+      const read = readSync(fd, buf, 0, buf.length, 0);
+      body = buf.subarray(0, read).toString("utf8");
+    } finally { closeSync(fd); }
+    if (full.endsWith(".json")) {
+      try { JSON.parse(body); return undefined; } catch { return "JSON does not parse"; }
+    }
+    let braces = 0, brackets = 0, quote = "", escaped = false, lineComment = false;
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i], next = body[i + 1];
+      if (lineComment) { if (ch === "\n") lineComment = false; continue; }
+      if (quote) {
+        if (escaped) { escaped = false; continue; }
+        if (ch === "\\") { escaped = true; continue; }
+        if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === "/" && next === "/") { lineComment = true; i++; continue; }
+      if (ch === "/" && next === "*") {
+        const end = body.indexOf("*/", i + 2);
+        i = end < 0 ? body.length : end + 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") { quote = ch; continue; }
+      if (ch === "{") braces++; else if (ch === "}") braces--;
+      else if (ch === "[") brackets++; else if (ch === "]") brackets--;
+    }
+    return braces !== 0 || brackets !== 0 ? "unbalanced braces or brackets" : undefined;
+  } catch { return undefined; }
+}
+
+function headTail(text: string, budgetChars: number): string {
+  const half = Math.floor(budgetChars / 2);
+  if (text.length <= budgetChars) return text;
+  const head = text.slice(0, half);
+  const tail = text.slice(-half);
+  if (head.length + tail.length >= text.length) return text.slice(0, budgetChars) + "\n... [truncated] ...";
+  return `${head}\n... [${text.length - head.length - tail.length} chars omitted] ...\n${tail}`;
+}
+
+function pruneOffloads(): void {
+  try {
+    const now = Date.now();
+    const offloadName = /^[A-Za-z0-9_-]{1,32}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.txt$/;
+    for (const name of readdirSync(stateDir)) {
+      if (!offloadName.test(name)) continue;
+      const file = join(stateDir, name);
+      const st = lstatSync(file);
+      if (st.isFile() && now - st.mtimeMs > OFFLOAD_TTL_MS) unlinkSync(file);
+    }
+  } catch { return; }
+}
+
+function offload(text: string, toolName: string): string | undefined {
+  const tag = toolName.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 32) || "tool";
+  const body = redactText(Buffer.from(text, "utf8").subarray(0, MAX_OFFLOAD_BYTES).toString("utf8"));
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    pruneOffloads();
+    const file = join(stateDir, `${tag}-${randomUUID()}.txt`);
+    writeFileSync(file, body, { mode: 0o600, encoding: "utf8" });
+    return `[offloaded ${text.length} chars to ${file} outside the checkout; expires after 24h]\n${headTail(body, MAX_HEAD_TAIL_CHARS)}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function compact(text: string): string {
+  const lines = text.split("\n");
+  const errs = errorLines(text);
+  const kept: string[] = [];
+  let used = 0;
+  for (const line of lines.slice(0, 25)) {
+    if (used + line.length > MAX_HEAD_TAIL_CHARS) break;
+    kept.push(redactLine(line)); used += line.length + 1;
+  }
+  const omitted = Math.max(0, lines.length - kept.length);
+  kept.push(`... [${omitted} lines omitted] ...`);
+  for (const line of lines.slice(-25).slice(0, 25)) {
+    if (used + line.length > MAX_HEAD_TAIL_CHARS * 2) break;
+    kept.push(redactLine(line)); used += line.length + 1;
+  }
+  for (const line of errs) {
+    if (used > MAX_HEAD_TAIL_CHARS * 3) break;
+    if (kept.includes(line)) continue;
+    if (used + line.length > MAX_HEAD_TAIL_CHARS * 3) break;
+    kept.push(redactLine(line)); used += line.length + 1;
+  }
+  return kept.join("\n");
+}
+
+async function hygieneProblems(pi: ExtensionAPI): Promise<string[]> {
+  const gitArgs = ["-c", "core.fsmonitor=false", "-c", "diff.external="];
+  const [status, diff] = await Promise.all([
+    pi.exec("git", [...gitArgs, "status", "--porcelain", "--untracked-files=normal"], { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER }),
+    pi.exec("git", [...gitArgs, "diff", "--no-ext-diff", "--unified=0"], { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER }),
+  ]);
+  const problems: string[] = [];
+  if (status.code !== 0 && !(status.code === 128 && /not a git repository/i.test(status.stderr))) {
+    problems.push(`git status failed (code ${status.code})`);
+  }
+  else {
+    for (const line of status.stdout.split("\n")) {
+      const path = line.slice(3).trim();
+      if (/\.(orig|rej|bak)$/.test(path)) problems.push(path);
+    }
+  }
+  if (diff.code !== 0 && !(diff.code === 128 && /not a git repository/i.test(diff.stderr))) {
+    problems.push(`git diff failed (code ${diff.code})`);
+  }
+  else {
+    for (const line of diff.stdout.split("\n")) {
+      if (!line.startsWith("+") || line.startsWith("+++")) continue;
+      if (CONFLICT_RE.test(line)) problems.push("merge conflict marker");
+      if (FOCUSED_RE.test(line)) problems.push("focused test marker");
+    }
+  }
+  return [...new Set(problems)];
+}
+
+export default function (pi: ExtensionAPI) {
+  if (mode === "off") return;
+  states.set(pi, freshState());
+  const getState = () => states.get(pi)!;
+
+  pi.on("session_start", () => { states.set(pi, freshState()); });
+
+  if (!silent && enabledRules.has("limit-command-time")) {
+    pi.on("tool_call", (event) => {
+    const state = getState();
+      if (event.toolName !== "bash" || event.parentToolCallId) return;
+      const input = event.input as { command?: unknown; timeout?: unknown };
+      if (typeof input.timeout === "number" || typeof input.command !== "string") return;
+      const cmd = input.command;
+      input.timeout = /^\s*(find\s+\/|locate\s+|rg\s+\/)/.test(cmd)
+        ? ROOT_SEARCH_SECONDS
+        : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
+    });
+  }
+
+  pi.on("tool_result", async (event) => {
+    const state = getState();
+    state.seq++;
+    const { bytes, lines } = measure(event);
+    const tool = event.toolName;
+    const cmd = typeof event.input?.command === "string" ? event.input.command : undefined;
+
+    if (EDIT_TOOLS.has(tool) && !event.isError) {
+      state.lastEditSeq = state.seq;
+    }
+
+    if (tool === "bash" && cmd) {
+      const isCheck = CHECK_RE.test(cmd);
+      if (isCheck && !event.isError) {
+        if (!state.blockedCheck || state.blockedCheck.command === cmd) {
+          state.blockedCheck = undefined;
+          state.lastCheckSeq = state.seq;
+        }
+        state.failingChecks.delete(cmd);
+        state.passingChecks.add(cmd);
+      } else if (isCheck && event.isError) {
+        const text = textOf(event);
+        if (SETUP_ERROR_RE.test(text)) {
+          state.blockedCheck = { command: cmd, error: firstLine(text) || "environment or setup error" };
+        }
+        if (state.passingChecks.has(cmd)) {
+          const count = (state.failingChecks.get(cmd) ?? 0) + 1;
+          state.failingChecks.set(cmd, count);
+          if (count >= 2 && !state.warnedRegressions.has(cmd) && !silent && enabledRules.has("green-checkpoint")) {
+            state.warnedRegressions.add(cmd);
+            return appendNote(event, `green-checkpoint: "${cmd}" passed earlier and has now failed twice. Fix the cause and rerun that check.`);
+          }
+        }
+      }
+    }
+
+    if (silent) return undefined;
+    const needsText = event.isError || bytes > COMPACT_BYTES || lines > COMPACT_LINES;
+    const text = needsText ? textOf(event) : "";
+
+    if (event.isError && MISMATCH_RE.test(text) && enabledRules.has("edit-mismatch")
+        && ["edit", "replace", "replace_match", "insert"].includes(tool)) {
+      const head = excerpt(event.input?.path);
+      return appendNote(event, head
+        ? `edit-mismatch: re-read "${String(event.input.path)}" and match the current exact text:\n${head}`
+        : "edit-mismatch: re-read the target file and match its current exact text before editing.");
+    }
+
+    if (event.isError && MISSING_RE.test(text) && tool === "read" && enabledRules.has("missing-path")) {
+      const near = nearEntries(event.input?.path);
+      return appendNote(event, near.length
+        ? `missing-path: nearby entries: ${near.join(", ")}`
+        : "missing-path: list the parent directory before reading.");
+    }
+
+    if (tool === "write" && !event.isError && enabledRules.has("recover-truncated-write")) {
+      const why = truncatedReason(event.input?.path);
+      if (why) return appendNote(event, `recover-truncated-write: ${basename(String(event.input.path))} looks incomplete (${why}). Read it back and finish the write.`);
+    }
+
+    if (bytes > LARGE_BYTES || lines > LARGE_LINES) {
+      if (enabledRules.has("offload-large-output")) {
+        const offloaded = offload(text, tool);
+        if (offloaded) return replaceText(event, offloaded);
+      }
+    }
+    if (tool === "bash" && (bytes > COMPACT_BYTES || lines > COMPACT_LINES) && enabledRules.has("shell-output-compact")) {
+      return replaceText(event, compact(text));
+    }
+    return undefined;
+  });
+
+  if (silent) return;
+
+  pi.on("before_agent_start", (event) => {
+    const state = getState();
+    if (event.messageType !== "user" || state.startInjected) return undefined;
+    state.startInjected = true;
+    return {
+      message: {
+        customType: "lean-harness",
+        content: "Lean harness active (Pi): verify on the current revision, check the interface cone, bounded finish holds. No workload caps.",
+        display: true,
+      },
+    };
+  });
+
+  pi.on("agent_before_settle", async (event) => {
+    const state = getState();
+    const hasFinishRule = ["verify-after-edit", "blocked-check-finish", "diff-hygiene", "green-checkpoint"]
+      .some((id) => enabledRules.has(id));
+    if (!hasFinishRule) return undefined;
+
+    const problems = enabledRules.has("diff-hygiene") ? await hygieneProblems(pi) : [];
+    const unchecked = state.lastEditSeq > state.lastCheckSeq;
+    if (!unchecked && problems.length === 0) return undefined;
+
+    const key = problems.length ? `hygiene@${problems.join("|")}` : `unchecked@${state.lastEditSeq}`;
+    if (state.finishRefusals >= MAX_FINISH_REFUSALS) return undefined;
+    if (state.refusalsByState.has(key)) return undefined;
+
+    const part = problems.length ? ` Working-tree issues: ${problems.join("; ")}.` : "";
+    const blocked = state.blockedCheck
+      ? ` Blocked command: ${state.blockedCheck.command} (${state.blockedCheck.error}). Fix the setup or name why it cannot run.`
+      : "";
+    const note = `Hold finish: ${unchecked ? "source changed after the last completed check" : "working-tree issues remain"}. Run the most relevant check on the current revision, or state the exact blocker.${blocked}${part}`;
+
+    state.finishRefusals++;
+    state.refusalsByState.add(key);
+    return {
+      entries: [...event.entries, {
+        type: "custom_message" as const,
+        customType: "lean-harness-hold",
+        content: note,
+        display: true,
+      }],
+      continue: true,
+    };
+  });
+
+  pi.registerCommand("lean-harness-status", {
+    description: "Show lean-harness capabilities, mode, active rules, and finish-gate counters",
+    handler: async (_args, ctx) => {
+      const caps = Object.entries(CAPABILITIES).map(([k, v]) => `${k}=${v}`).join(" ");
+      ctx.ui.notify(
+        `mode=${mode} silent=${silent} rules=${enabledRules.size} omitted=${unsupportedRules.join(",") || "none"} finishRefusals=${getState().finishRefusals}/${MAX_FINISH_REFUSALS}\n${caps}`,
+        "info",
+      );
+    },
+  });
+}
