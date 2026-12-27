@@ -1,6 +1,6 @@
 # Owner-experience starting points
 
-Use these values as owner-experience starting points. Every value is a starting point, not a universal constant. No value is a machine-enforced cap. When a starting point stops serving the task, adjust it and record the result.
+Use these values as owner-experience starting points. Every value is a starting point, not a universal constant. No value is a machine-enforced task cap; runtime gate refusals are host bounds, not task caps. When a starting point stops serving the task, adjust it and record the result.
 
 These values come from personal sessions and uncontrolled records.
 

@@ -9,7 +9,7 @@ A contract file such as `AGENTS.md` is static: it arrives once, at turn 0. A goo
 PathGuided's Modulator README states the premise plainly: over long sessions a low-cost model drifts back to trained habits, and upfront instructions cannot react to live tool errors (`README.md`, "Modulator should help a less capable model..."). The correction is not another paragraph of advice. It is an event-driven runtime layer.
 The research backs the limit of wording rather than only its author's product. In `research/behavior/verification/findings.md` (25 December 2026, 29 stack packs, 86 rules, 4,012 scored responses), workhorse models showed no consistent benefit from another static instruction: HY4.1 Flash scored 519/523 off and 520/523 on (4 gains, 3 losses); Muse Ember 1.1 scored 519/523 off and 518/523 on (1 gain, 2 losses). Both models were already close to perfect on the decisions tested.
 
-The same project marks its own open question: whether pure trigger timing with fixed text beats the same reminder in `AGENTS.md` at turn 0 is still unverified (`README.md`, "timing and frontier protocol"). Treat this layer as the place runtime evidence becomes available, not as a proven win over a good contract.
+The same project marks its own open question: whether pure trigger timing with fixed text beats the same reminder in `AGENTS.md` at turn 0 is still unverified (`docs/evaluation/timing-and-frontier-protocol.md`, "Claim 1: Timing Hypothesis"). Treat this layer as the place runtime evidence becomes available, not as a proven win over a good contract.
 
 ## The four event points
 
@@ -17,7 +17,7 @@ Modulator's adapter contract names four events the host emits to the rule engine
 
 | Event | Moment | What the runtime can know |
 | --- | --- | --- |
-| `start` | Before the agent begins work | Workspace facts, detected checks, the review brief |
+| `start` | Before the agent begins work | Mode, task id, review depth, prompt-prefix hash; adapter facts such as the review brief in the review role |
 | `tool_call` | Before a tool runs | The proposed tool, its input, the path, the command |
 | `tool_result` | After a tool returns | Success or error, the output, changed files, test outcomes |
 | `finish` | When the agent tries to stop | The current diff, the last check that ran, whether the diff was reviewed |
@@ -62,14 +62,14 @@ This is the harness form of the framework's own rule: a check that cannot run mu
 
 ## Bound the gate, not the task
 
-The framework's workflow carries no numeric workload caps: do the fewest passes that clear the exit check. A runtime harness needs the opposite kind of limit. A finish gate must not hold forever, so a rule carries its own `limit` — `per_session`, `cooldown_turns` — and the adapter schema bounds refusals per session (`retry_ceilings` in `schema/adapter-capabilities.schema.json`: 5 tool refusals, 3 finish refusals, 1 refusal per unresolved state, 1 review pass, review depth 1).
+The framework's workflow carries no numeric workload caps: do the fewest passes that clear the exit check. A runtime harness needs the opposite kind of limit. A finish gate must not hold forever, so a rule carries its own `limit` (`per_session`, `cooldown_turns` in `schema/rule-pack.schema.json`), and adapter budgets bound refusals per session (`budgets.retries` in `schema/adapter-capabilities.schema.json`, defaults in `src/contracts/constants.mjs`: 5 tool refusals, 3 finish refusals, 1 refusal per unresolved state, 1 review pass, review depth 1).
 
 Keep the two kinds apart:
 
 - **Task effort** is governed by scope and the exit check, not by a number. See [heuristics.md](heuristics.md).
 - **Gate refusals** are bounded so a refusal cannot loop: one hold per session or per unresolved state, with a named cap.
 
-`docs/adapters/README.md` describes the precedence and the refusal accounting. A gate that fires twice on the same unresolved state without new evidence is a stop condition, not a retry.
+`packs/README.md` "Unresolved Checks and Self-Review" and `src/core/conflicts.mjs` describe the refusal accounting. A gate that fires twice on the same unresolved state without new evidence is a stop condition, not a retry.
 
 ## Hook-backed behaviors
 
@@ -77,16 +77,16 @@ Each row is a behavior a static contract cannot enforce. Cite the Modulator pack
 
 ### Verify on the current revision
 
-- `verify-after-edit` (`finish`): refuse the first build finish when source files changed after the last command that could check them (`packs/universal/pack.json`).
-- `green-checkpoint` (`tool_result`): hold a finish when a check that passed earlier now fails.
+- `verify-after-edit` (`finish`, off by default): refuse the first build finish when source files changed after the last command that could check them (`packs/universal/pack.json`).
+- `green-checkpoint` (`tool_result`): remind on the second failure of a check that passed earlier, then hold the finish while it stays failing; one hold per session.
 - `diff-hygiene` (`tool_result`): refuse a finish with merge-conflict markers, focused test markers, or `.orig`/`.rej`/`.bak` files.
-- `blocked-check-finish` (`research/interventions/blocked-check-finish/README.md`): in saved builds, 24 of 31 failures were compile errors the model never saw because a blocked test command let it fall back to a weaker check.
+- `blocked-check-finish` (`research/interventions/blocked-check-finish/README.md`): a proposed rule, not shipped in `packs/universal/pack.json`; its one offline replay gave a hold verdict. In saved Mistral 5 Nano builds of one private Elixir task, 24 of 31 failures were compile errors the model never saw because a blocked test command let it fall back to a weaker check.
 
 Generalize it as a rule: **a check counts only when it ran on the current revision; a blocked, skipped, or substituted check is not a pass.** A host can detect this only at `tool_result` and `finish`.
 
 ### Review the interface, not only the diff
 
-- `second-look-interface-cone` (`research/interventions/second-look-interface-cone/README.md`): across 90 paired 11-file episodes, a stock diff-only second look scored 21/30 and the one-hop interface cone with explicit abstention scored 24/30, with zero clean-build false alarms against 6 of 6. On DeepSeek V4.1 Flash the cone scored 6/10 against 4/10; on Mistral 5 Nano both scored 10/10 and 9/10, so the gain is not uniform.
+- `second-look-interface-cone` (`research/interventions/second-look-interface-cone/README.md`): across 90 paired 11-file episodes, a stock diff-only second look scored 21/30, and both the abstention-only control and the one-hop interface cone scored 24/30. Abstention alone accounts for the pass gain; the cone removed every clean-build false alarm (6/6 to 0/6) and cut cost per pass 45.4%. Verdicts were 3 advance and 1 retire, with Mistral 5 Nano falling 10/10 to 9/10, so the gain is not uniform.
 - `stamp-review-interface-brief` (`research/interventions/stamp-review-interface-brief/README.md`): the interface-boundary brief cut reviewer `grep` calls 42.9% and turns 22.4% on DeepSeek and scored 28/30 against 27/30 for the numstat brief and 30/30 for a prose reminder; the grader was later corrected, so the accuracy ceiling is unproven.
 
 A reviewer that sees only `git diff` cannot verify an untouched sibling caller. Add the affected call sites and signature headers to the review brief, and let the reviewer abstain explicitly when it finds nothing rather than manufacturing a third finding.
@@ -117,7 +117,7 @@ These are the highest benefit per token in the pack because they add no model ca
 
 ### Route by model, not by wish
 
-Modulator excludes "frontier" model families from workhorse-only rules and self-review, and keeps a profile per model (`docs/roles-and-reviews.md`, "Frontier model exclusions"). The 86-rule screen above shows the same wording can gain on one model and lose on another.
+Modulator excludes "frontier" model families from workhorse-only rules and self-review (`docs/roles-and-reviews.md`, "Frontier model exclusions"), and keeps per-model reminder profiles (`research/trials/model-profiles.md`). The 86-rule screen above shows the same wording can gain on one model and lose on another.
 
 Port: record which model a rule was validated on, and re-validate before defaulting it. A rule that helped one route is `UNVERIFIED` on another. See [heuristics.md](heuristics.md).
 
@@ -148,9 +148,10 @@ Map the host with [replication.md](replication.md) and the mapping worksheet the
 ## Sources
 
 - PathGuided, `modulator` (Apache-2.0), `https://github.com/PathGuided/modulator`, read 2026-12-27 at commit `434cb8b`.
-- `README.md`; `docs/adapters/README.md`; `docs/roles-and-reviews.md`; `docs/team-rules.md`; `docs/cli-and-configuration.md`; `docs/project-checks.md`.
+- `README.md`; `docs/adapters/README.md`; `docs/roles-and-reviews.md`; `docs/team-rules.md`; `docs/cli-and-configuration.md`; `docs/project-checks.md`; `docs/evaluation/timing-and-frontier-protocol.md`; `packs/README.md`.
 - `schema/adapter-capabilities.schema.json`; `schema/event.schema.json`; `schema/rule-pack.schema.json`.
 - `packs/universal/pack.json` and `packs/universal/README.md`.
-- `research/behavior/verification/findings.md`; `research/interventions/second-look-interface-cone/README.md`; `research/interventions/stamp-review-interface-brief/README.md`; `research/interventions/executable-witness/README.md`; `research/interventions/charnov-context-reset/README.md`; `research/interventions/blocked-check-finish/README.md`.
-- `research/STATUS.md`: 225 interventions, 364 logged trials, $50.45 recorded spend at read time.
+- `src/contracts/constants.mjs`; `src/core/conflicts.mjs`.
+- `research/behavior/verification/findings.md`; `research/trials/model-profiles.md`; `research/interventions/second-look-interface-cone/README.md`; `research/interventions/stamp-review-interface-brief/README.md`; `research/interventions/executable-witness/README.md`; `research/interventions/charnov-context-reset/README.md`; `research/interventions/blocked-check-finish/README.md`.
+- `research/STATUS.md`: 224 interventions, 364 logged trials, $50.45 recorded spend at read time.
 - The 18.5 percentage-point pass-rate average from the 28-scenario Workhorses study is PathGuided's own report (`https://pathguided.com/reports/workhorses`), not independently replicated here.

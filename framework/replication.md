@@ -40,6 +40,7 @@ Copy this table into the task notes and complete one row per framework concept.
 | Numerical heuristics | [heuristics.md](heuristics.md) | <native surface> | <status> | <mapping and guard> | <evidence> |
 | Verification | [verification.md](verification.md) | <native surface> | <status> | <mapping and guard> | <evidence> |
 | Security and recovery | [security.md](security.md) | <native surface> | <status> | <mapping and guard> | <evidence> |
+| Runtime hooks | [harness.md](harness.md) | <native surface> | <status> | <mapping and guard> | <evidence> |
 
 Use three status values:
 

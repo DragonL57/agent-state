@@ -85,6 +85,5 @@ check: <the command that proves the change is done>
 ```
 
 - Put the brief on a durable path, or paste it in full.
-- When you resume the same agent for a correction, pass only the delta.
 - When you resume the same agent for a correction, pass only the delta, the diffs tried, and the exact failure output. Drop the agent's prior diagnosis. See [harness.md](harness.md).
 - When resume cannot run, brief a fresh agent with the full brief. Report the fallback.

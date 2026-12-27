@@ -15,7 +15,7 @@ ordinal: 81000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The framework describes a workflow but not the runtime surface that makes a coding harness enforce it: events in the agent loop, host capabilities, finish holds, tool-call refusals, tool-output transforms, and isolated review. The Modulator repository (PathGuided/modulator, accessed 2026-12-27) publishes an evidence-backed hook layer and 225 interventions. Add a conceptual harness guide with citations, doc each hook-backed rule where the workflow uses it, and keep the no-cap rule from TASK-85.
+The framework describes a workflow but not the runtime surface that makes a coding harness enforce it: events in the agent loop, host capabilities, finish holds, tool-call refusals, tool-output transforms, and isolated review. The Modulator repository (PathGuided/modulator, accessed 2026-12-27) publishes an evidence-backed hook layer and 224 interventions. Add a conceptual harness guide with citations, doc each hook-backed rule where the workflow uses it, and keep the no-cap rule from TASK-85.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

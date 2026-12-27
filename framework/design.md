@@ -85,6 +85,6 @@ Run this checklist before you build, and again when the design changes.
 - [ ] No approval gate sits on a reversible step.
 - [ ] No silent fallback turns a failure into a default.
 - [ ] Every irreversible action stops for the owner. See [workflow.md](workflow.md).
-- [ ] Every model call has a bound and a failure path.
+- [ ] Every model call names a stop condition and a failure path.
 - [ ] Every stored fact has one owner and a deletion path.
 - [ ] Every stop names a next action.

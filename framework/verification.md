@@ -29,7 +29,7 @@ Before handing off a documentation change:
 - Run `git diff --check` when Git is available and report the actual result.
 - Ask an independent reviewer to check material changes. Use the routing in [roles.md](roles.md).
 
-## Review a large diff
+## Review the whole diff
 
 - One review round covers the whole diff at any line count. Do not split the diff by line count.
 - Split the diff only when separate ownership or a distinct concern needs its own verdict.

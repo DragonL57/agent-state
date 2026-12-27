@@ -7,7 +7,7 @@ status: accepted
 ## Context
 
 <!-- SECTION:CONTEXT:BEGIN -->
-TASK-85 made the workflow lean but left the framework describing static instructions only. The owner asked how to build a good coding harness, including what needs hooks or installations to work. PathGuided/modulator (Apache-2.0, commit 434cb8b, read 2026-12-27) publishes a runtime layer of four events, seven host capabilities, four responses, 23 universal rules, 30 stack packs, and 225 research interventions with 364 logged trials. Its own research shows static instruction wording has no consistent effect across 86 rules on 4,012 scored responses.
+TASK-85 made the workflow lean but left the framework describing static instructions only. The owner asked how to build a good coding harness, including what needs hooks or installations to work. PathGuided/modulator (Apache-2.0, commit 434cb8b, read 2026-12-27) publishes a runtime layer of four events, seven host capabilities, four responses, 23 universal rules, 29 stack packs, and 224 research interventions with 364 logged trials. Its own research shows static instruction wording has no consistent effect across 86 rules on 4,012 scored responses.
 <!-- SECTION:CONTEXT:END -->
 
 ## Decision
