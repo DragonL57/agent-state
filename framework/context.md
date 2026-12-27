@@ -47,6 +47,8 @@ In the handoff, include these items:
 
 When resuming an existing agent, send only the delta. Point to the owning document for each rule instead of copying the rule.
 
+- After a failed fix attempt, hand the next attempt the diffs tried and the exact failure output. Drop the model's prior diagnosis so it re-reads the requirement instead of anchoring on its first framing. See [harness.md](harness.md).
+
 ## Compact and tune
 
 - When older tool output no longer affects the next action, compact with a focus.

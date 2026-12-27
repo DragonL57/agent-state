@@ -48,6 +48,7 @@ flowchart LR
 - Keep safety constraints separate from numerical starting points.
 - Use the fewest agents and model calls that clear the exit check. Write in the main session; review the whole diff in one round at any size; never cap work by diff lines, turns, minutes, or assignments.
 - Verify with read-back, host-native loading where available, a real task, and independent review.
+- A static contract cannot react to a live tool error. Add runtime hooks at start, tool call, tool result, and finish; activation fails closed when a host lacks a capability. See [harness.md](framework/harness.md).
 
 ## Document map
 
@@ -63,6 +64,7 @@ flowchart LR
 | [replication.md](framework/replication.md) | Reader-led install, verification, upgrade, and rollback |
 | [verification.md](framework/verification.md) | Observable evidence and judgment rubrics |
 | [security.md](framework/security.md) | Secrets, sensitive actions, guards, and recovery |
+| [harness.md](framework/harness.md) | Runtime events, host capabilities, finish gates, and hook-backed rules |
 
 ## Evidence boundary
 

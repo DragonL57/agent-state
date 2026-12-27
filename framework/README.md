@@ -25,6 +25,7 @@ Use [replication.md](replication.md) to record host support and portability.
 | Edit an instruction | [writing.md](writing.md) | The document that owns the rule |
 | Tune a number | [heuristics.md](heuristics.md) | The guide that uses the number |
 | Change a trust boundary | [security.md](security.md) | Root [AGENTS.md](../AGENTS.md) |
+| Build the runtime hook layer | [harness.md](harness.md) | [replication.md](replication.md), [workflow.md](workflow.md) |
 
 ## Topic ownership
 
@@ -40,10 +41,11 @@ Use [replication.md](replication.md) to record host support and portability.
 | Host mapping, install, upgrade, and rollback | [replication.md](replication.md) |
 | Evidence and clean-room exercises | [verification.md](verification.md) |
 | Secrets, sensitive actions, and guards | [security.md](security.md) |
+| Runtime hooks, host capabilities, and finish gates | [harness.md](harness.md) |
 | Repository maintenance | Root [AGENTS.md](../AGENTS.md) |
 | Orientation | Root [README.md](../README.md) |
 
-Root [AGENTS.md](../AGENTS.md) owns this repository's maintenance and owner gates. [security.md](security.md) owns guard policy. [workflow.md](workflow.md) owns run-flow stops. [verification.md](verification.md) owns evidence checks. [replication.md](replication.md) owns the host-lifecycle steps that apply those policies. Use [writing.md](writing.md) to edit or move a rule.
+Root [AGENTS.md](../AGENTS.md) owns this repository's maintenance and owner gates. [security.md](security.md) owns guard policy. [harness.md](harness.md) owns the runtime hook layer. [workflow.md](workflow.md) owns run-flow stops. [verification.md](verification.md) owns evidence checks. [replication.md](replication.md) owns the host-lifecycle steps that apply those policies. Use [writing.md](writing.md) to edit or move a rule.
 
 ## Optional records
 

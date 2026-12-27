@@ -17,6 +17,8 @@ Do not set a fixed cap on turns, minutes, changed lines, delegated assignments, 
 | Workflow | Diff split for review | Never by line count | Split only when separate ownership or a distinct concern needs its own verdict. |
 | Workflow | Delegation reason | 1 line | State why a step uses more than one agent. |
 | Workflow | Plateau signal | Same exit check keeps failing after approved fixes | Name the plateau and stop. |
+| Runtime | Finish-gate refusal | 1 hold per unresolved state | A runtime gate bounds its own refusals; task effort is not capped. See [harness.md](harness.md). |
+| Runtime | Recovery reminder | Apply before any billed review | Edit-mismatch, missing-path, and large-output trims cost no model call. |
 
 ## Observations and compaction
 

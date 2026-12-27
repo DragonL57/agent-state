@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### TASK-86 Document the runtime hook layer a good harness needs
+
+- Added `framework/harness.md`: four event points, seven host capabilities, four responses, activation fail-closed, trust, gate retry bounds, and hook-backed rules.
+- Cited PathGuided/modulator (`434cb8b`) for the event contract, capability manifest, rule pack schema, and the cited trials behind each behavior.
+- Documented the host-specific install fields a new hook needs and mapped hook-only behaviors as `not portable` on hosts without the capability.
+- Added hook-backed rules to workflow, context, roles, heuristics, and README without reintroducing numeric workload caps. Live harness gains remain UNVERIFIED.
+
+
 ### TASK-85 Revise the rig model for fewer turns without workload caps
 
 - Replaced the workflow, plan-swarm, planner, critic, coordinator, and unit model with one main-session writer, one short plan, one review round on the whole diff, and one fix pass.

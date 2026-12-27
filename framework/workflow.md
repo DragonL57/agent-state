@@ -61,6 +61,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 - Input: the whole diff and the plan.
 - Output: reviewer findings and the orchestrator's decision on each.
 - Launch every reviewer for the diff in one message. Pick a reviewer only when the change touches what that role protects. See [roles.md](roles.md).
+- Give the reviewer the whole diff plus the affected callers, wrappers, and signature headers outside the diff. A reviewer that sees only the diff cannot verify an untouched sibling caller. See [harness.md](harness.md).
 - One review round covers the whole diff at any size. Do not split the diff by line count.
 - Give every must-fix (a finding that blocks acceptance) an outcome: fixed, or rejected with a checkable reason.
 - Check: every finding has a recorded decision.
@@ -71,6 +72,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 - Input: the reviewed diff.
 - Output: the check evidence and a met-or-unmet line per criterion.
 - Run the checks the plan names. Report the real output, including failures.
+- A check counts only when it ran on the current revision. A blocked, skipped, or substituted check is not a pass; name the blocked command and its remedy. See [harness.md](harness.md).
 - Check: the plan's exit check passes.
 - Failure branch: a plan defect returns to Plan. A build defect returns to Build.
 
