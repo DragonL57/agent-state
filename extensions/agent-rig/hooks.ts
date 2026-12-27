@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { ROOT_SEARCH_RE, validateBash } from "./guard.ts";
+import { execFileSync } from "node:child_process";
+import { ROOT_SEARCH_RE, shellSourceWrite, validateBash } from "./guard.ts";
 import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
+
+const SYNTAX_TIMEOUT_MS = 2000;
+const SYNTAX_MAX_BYTES = 256 * 1024;
 
 type Capability =
   | "tell" | "change_input" | "change_output" | "refuse_call"
@@ -320,11 +324,6 @@ function compact(text: string): string {
 }
 
 /** Single firing table shared by active reflexes and observe-mode logging. */
-function isShellSourceWrite(command: string): boolean {
-  return /\b(?:sed\s+-i|tee\s|cat\s*>\s*|echo\s*[^\n]*>\s*|python3?\s+-c\s+[^\n]*open\s*\()/.test(command)
-    && /\.(?:ts|tsx|js|mjs|cjs|py|go|rs|json|md)\b/.test(command);
-}
-
 function firingRules(state: State, event: ToolResultEvent, text: string, bytes: number, lines: number): string[] {
   const tool = event.toolName;
   const fired: string[] = [];
@@ -387,6 +386,23 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", () => { states.set(pi, freshState()); });
 
+  function firstReason(text: string): string {
+    return redactText(text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2).join(" | ")).slice(0, 320);
+  }
+
+  function shellcheckError(command: string): string | undefined {
+    try {
+      execFileSync("shellcheck", ["--severity=error", "--shell=bash", "-"], {
+        input: command, timeout: SYNTAX_TIMEOUT_MS, maxBuffer: SYNTAX_MAX_BYTES, stdio: ["pipe", "ignore", "pipe"],
+      });
+      return undefined;
+    } catch (error) {
+      const err = error as { code?: string; stderr?: Buffer | string; killed?: boolean };
+      if (err.code === "ENOENT") return "shellcheck is not installed. Install shellcheck or unset LEAN_HARNESS_SHELLCHECK.";
+      return firstReason(String(err.stderr ?? "")) || (err.killed ? "syntax check timed out" : "shellcheck rejected the command");
+    }
+  }
+
   function shouldRefuse(state: State, cmd: string): string | undefined {
     if (!enabledRules.has("bash-guard") && !enabledRules.has("bash-style") && !enabledRules.has("block-root-traversal")) return undefined;
     const verdict = validateBash(cmd);
@@ -418,6 +434,10 @@ export default function (pi: ExtensionAPI) {
       if (!event.parentToolCallId && typeof input.timeout !== "number" && enabledRules.has("limit-command-time")) {
         input.timeout = ROOT_SEARCH_RE.test(cmd) ? ROOT_SEARCH_SECONDS
           : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
+      }
+      if (process.env.LEAN_HARNESS_SHELLCHECK === "1" && enabledRules.has("bash-guard")) {
+        const semantic = shellcheckError(cmd);
+        if (semantic) return { block: true, reason: `[lean-harness] shellcheck: ${semantic}` };
       }
       return undefined;
     });
@@ -469,7 +489,7 @@ export default function (pi: ExtensionAPI) {
         const verdict = validateBash(cmd);
         if (!verdict.ok) recordOpportunity(state, event, verdict.rule);
         if (typeof event.input?.timeout !== "number") recordOpportunity(state, event, "limit-command-time");
-        if (enabledRules.has("use-edit-tools") && isShellSourceWrite(cmd)) recordOpportunity(state, event, "use-edit-tools");
+        if (enabledRules.has("use-edit-tools") && shellSourceWrite(cmd)) recordOpportunity(state, event, "use-edit-tools");
       }
       return undefined;
     }
@@ -505,7 +525,7 @@ export default function (pi: ExtensionAPI) {
       state.guardBudgetWarned = false;
       return appendNote(event, `bash-style: style-refusal budget reached (${MAX_TOOL_REFUSALS}/session); style corrections paused. Safety denials and the owner gate still block.`);
     }
-    if (cmd && !event.isError && enabledRules.has("use-edit-tools") && isShellSourceWrite(cmd)) {
+    if (cmd && !event.isError && enabledRules.has("use-edit-tools") && shellSourceWrite(cmd)) {
       return appendNote(event, "use-edit-tools: shell rewrote a source file. Use native edit/write tools so edit detection and checks stay accurate.");
     }
     return undefined;

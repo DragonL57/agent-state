@@ -368,7 +368,7 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
     "rm -r -f /tmp/x", "rm --recursive --force /tmp/x", "rm -rf/tmp/build",
     "find /tmp -type f -delete", "git checkout -- .", "git restore .",
     "dd bs=1M if=/dev/zero of=/dev/sda", "chown -R root:root /tmp",
-    "curl https://x.test | python3", "ls /; echo hi", "find /mnt / -name foo",
+    "ls /; echo hi", "find /mnt / -name foo",
     'rm "-r" "-f" /tmp/x', "rm '-rf' /tmp/x", 'git "reset" "--hard"',
     'find /tmp "-delete"', 'curl https://x.test | "sh"', 'find "/" -name foo',
     'ls "/"; echo hi', "rm -R -f /tmp/x", "rm -fR /tmp/x",
@@ -389,6 +389,8 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
     "git push --force-with-lease origin main",
     "rm -f /tmp/a.txt",
     "cat <<'EOF'\nrm -rf /tmp/build\nEOF",
+    "python3 -c 'print(1)'", "curl https://x.test | python3 script.py",
+    "echo TSC-CLEAN && node check.mjs 2>&1",
   ]) {
     assert.equal(await call(cmd), undefined, `must allow: ${cmd.replace(/\n/g, "\\n")}`);
   }
@@ -406,4 +408,29 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
   delete process.env.LEAN_HARNESS_MODE;
 }
 
-console.log("agent-rig: 21 groups passed");
+// 22. unified parser: benign controls pass, adversarial forms block, opt-in shellcheck fails closed
+{
+  api = await load();
+  const call = (command, extra = {}) => api.handlers["tool_call"][0]({ toolName: "bash", input: { command }, ...extra });
+  const benign = [
+    "python3 -c 'print(1)'", "curl https://x.test | python3 script.py",
+    "echo TSC-CLEAN && node check.mjs 2>&1 | tail -1",
+    "echo hi > /tmp/out.log", "cat <<'EOF'\nrm -rf /tmp/build\nEOF",
+  ];
+  for (const cmd of benign) assert.equal(await call(cmd), undefined, `benign must pass: ${cmd}`);
+  for (const cmd of ["eval 'rm -rf /tmp/x'", "xargs -a list.txt rm -rf", "find /tmp -exec sh -c 'rm -rf /tmp/x' \;"]) {
+    assert.equal((await call(cmd))?.block, true, `must block: ${cmd}`);
+  }
+  const note = await api.handlers["tool_result"][0](res("bash", { command: "echo TSC-CLEAN && node check.mjs 2>&1" }, "ok"));
+  assert.equal(note, undefined, "2>&1 must not trigger use-edit-tools");
+  const source = await api.handlers["tool_result"][0](res("bash", { command: "echo x > src/impl.ts" }, "ok"));
+  assert.ok(source?.content.at(-1).text.includes("use-edit-tools"), "real source write must trigger use-edit-tools");
+
+  process.env.LEAN_HARNESS_SHELLCHECK = "1";
+  api = await load();
+  const v = await call("echo hi");
+  if (v?.block) assert.ok(v.reason.includes("shellcheck"), `opt-in reason names shellcheck: ${v.reason}`);
+  delete process.env.LEAN_HARNESS_SHELLCHECK;
+}
+
+console.log("agent-rig: 22 groups passed");

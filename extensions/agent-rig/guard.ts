@@ -4,109 +4,212 @@ import { redactText } from "./redact.ts";
 
 const SYNTAX_TIMEOUT_MS = 2000;
 const SYNTAX_MAX_BYTES = 256 * 1024;
+const SHELL_INTERPRETERS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
+const SOURCE_EXT = /\.(?:ts|tsx|js|mjs|cjs|py|go|rs|json|md)$/;
 
 export const ROOT_SEARCH_RE = /^\s*(?:find|locate|rg)\s+\/(?!\s|;|&&|\|\||\||$)/;
 
 type GuardResult = { ok: true } | { ok: false; rule: string; reason: string; safety: boolean };
 
-/** Split shell text into command segments, preserving quoted token contents. */
-function segments(command: string): string[][] {
-  const out: string[][] = [];
-  let current: string[] = [];
+interface Word { text: string; quoted: boolean }
+interface Redirect { writesFile: boolean; target: Word | undefined }
+interface Segment { words: Word[]; redirects: Redirect[]; operatorBefore: string | undefined; heredocBody: string | undefined; position: number }
+
+/**
+ * note: one hand-written shell parser covers quotes, heredocs, redirects, pipes,
+ * and separators. It does not resolve aliases, eval, or dynamic command names;
+ * swap in tree-sitter-bash if paired measurement shows residual false refusals.
+ */
+function parseShell(command: string): Segment[] {
+  const lines = command.split("\n");
+  const heredoc = command.match(/<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/);
+  let head = command;
+  let body = "";
+  let bodyOwner = -1;
+  if (heredoc) {
+    const start = lines.findIndex((l) => /<<-?\s*['"]?/.test(l) && l.includes(heredoc[1]));
+    if (start >= 0) {
+      const end = lines.findIndex((l, i) => i > start && l.trim() === heredoc[1]);
+      head = lines.slice(0, start + 1).concat(end >= 0 ? lines.slice(end + 1) : []).join("\n");
+      body = end > start ? lines.slice(start + 1, end).join("\n") : "";
+      bodyOwner = start;
+    }
+  }
+
+  const segments: Segment[] = [];
+  let words: Word[] = [];
+  let redirects: Redirect[] = [];
   let word = "";
+  let quoted = false;
   let quote = "";
   let escaped = false;
-  const flush = () => { if (word) { current.push(word); word = ""; } };
-  const endSegment = () => { flush(); if (current.length) out.push(current); current = []; };
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
+  let operator: string | undefined;
+  let heredocLine = -1;
+  let line = 0;
+
+  const flushWord = () => {
+    if (!word) return;
+    words.push({ text: word, quoted });
+    word = "";
+    quoted = false;
+  };
+  const endSegment = () => {
+    flushWord();
+    if (words.length || redirects.length || heredocLine >= 0) {
+      segments.push({
+        words,
+        redirects,
+        operatorBefore: operator,
+        heredocBody: heredocLine >= 0 ? body : undefined,
+        position: heredocLine >= 0 ? heredocLine : line,
+      });
+    }
+    words = [];
+    redirects = [];
+    operator = undefined;
+    heredocLine = -1;
+  };
+  const setOperator = (op: string) => {
+    flushWord();
+    endSegment();
+    operator = op;
+  };
+
+  for (let i = 0; i < head.length; i++) {
+    const ch = head[i];
+    if (ch === "\n") line++;
     if (escaped) { word += ch; escaped = false; continue; }
     if (ch === "\\" && quote !== "'") { escaped = true; continue; }
     if (quote) {
       if (ch === quote) quote = ""; else word += ch;
       continue;
     }
-    if (ch === "'" || ch === '"') { quote = ch; continue; }
-    if (/[\s;|&()]/.test(ch)) {
-      flush();
-      if (/[;|&\n]/.test(ch)) endSegment();
+    if (ch === "'" || ch === '"') { quote = ch; quoted = true; continue; }
+    if (ch === ">" || ch === "<") {
+      flushWord();
+      const pair = ch === head[i + 1] ? head.slice(i, i + 2) : ch;
+      const fd = i > 0 && /\d/.test(head[i - 1]) ? head[i - 1] : "";
+      const dup = head[i + pair.length] === "&" || head[i + pair.length] === "-";
+      const writesFile = ch === ">" && !fd && !dup;
+      if (pair === "<<" || pair === "<<-") heredocLine = line;
+      let target: Word | undefined;
+      if (writesFile) {
+        let j = i + pair.length;
+        while (j < head.length && /[ \t]/.test(head[j])) j++;
+        let tword = "";
+        let tquote = "";
+        let tq = false;
+        while (j < head.length && !/[\s;|&()<>]/.test(head[j])) {
+          const c = head[j];
+          if (!tquote && (c === "'" || c === '"')) { tquote = c; tq = true; }
+          else if (tquote) { if (c === tquote) tquote = ""; else tword += c; }
+          else if (c === "\\") { tword += head[j + 1] ?? ""; j++; }
+          else tword += c;
+          j++;
+        }
+        if (tword) target = { text: tword, quoted: tq };
+      }
+      redirects.push({ writesFile, target });
+      i += pair.length - 1;
+      continue;
+    }
+    if (/[\s()]/.test(ch)) { flushWord(); continue; }
+    if (/[;|&]/.test(ch)) {
+      const two = head.slice(i, i + 2);
+      const op = two === "&&" || two === "||" ? two : ch;
+      i += op.length - 1;
+      setOperator(op);
       continue;
     }
     word += ch;
   }
-  flush();
   endSegment();
-  return out;
+  if (body && bodyOwner >= 0) {
+    const owner = segments.find((s) => s.position === bodyOwner);
+    if (owner) owner.heredocBody = body;
+  }
+  return segments;
 }
 
-const INTERPRETER = /^(?:sh|bash|python|python3|node|perl|ruby|php)$/;
-const INTERPRETER_WORDS = new Set(["sh", "bash", "python", "python3", "node", "perl", "ruby", "php"]);
-
-function destructiveReason(all: string[][]): string | undefined {
-  for (let s = 0; s < all.length; s++) {
-    const seg = all[s];
-    const names = seg.map((w) => basename(w));
+function destructiveReason(segments: Segment[]): string | undefined {
+  for (let s = 0; s < segments.length; s++) {
+    const seg = segments[s];
+    const names = seg.words.map((w) => basename(w.text));
     if ((names.includes("curl") || names.includes("wget"))
-        && all.slice(s + 1, s + 3).some((next) => next.some((w) => INTERPRETER_WORDS.has(basename(w))))) {
-      return "pipe remote content into an interpreter";
+        && segments[s + 1]?.operatorBefore === "|"
+        && segments[s + 1].words.length
+        && SHELL_INTERPRETERS.has(basename(segments[s + 1].words[0].text))) {
+      return "pipe remote content into a shell";
     }
     for (let i = 0; i < names.length; i++) {
       const w = names[i];
       if (w === "rm") {
         const flags: string[] = [];
-        for (let j = i + 1; j < seg.length && seg[j].startsWith("-"); j++) flags.push(seg[j]);
+        for (let j = i + 1; j < seg.words.length && seg.words[j].text.startsWith("-"); j++) flags.push(seg.words[j].text);
         if (flags.some((f) => (f.startsWith("--") ? f === "--recursive" : f.slice(1).includes("r") || f.slice(1).includes("R")))) {
           return "destructive recursive delete";
         }
       }
-      if (w === "find" && seg.slice(i + 1).some((t) => t === "-delete" || t === "rm")) return "destructive find delete";
+      if (w === "find" && seg.words.slice(i + 1).some((t) => t.text === "-delete" || t.text === "rm")) return "destructive find delete";
       if (w === "git") {
         let k = i + 1;
-        while (k < seg.length && seg[k].startsWith("-")) {
-          if ((seg[k] === "-C" || seg[k] === "-c" || seg[k] === "--git-dir" || seg[k] === "--work-tree") && seg[k + 1]) k += 2;
+        while (k < seg.words.length && seg.words[k].text.startsWith("-")) {
+          const flag = seg.words[k].text;
+          if ((flag === "-C" || flag === "-c" || flag === "--git-dir" || flag === "--work-tree") && seg.words[k + 1]) k += 2;
           else k++;
         }
-        const sub = seg[k];
-        const rest = seg.slice(k + 1);
+        const sub = seg.words[k]?.text;
+        const rest = seg.words.slice(k + 1).map((t) => t.text);
         if (sub === "reset" && rest.includes("--hard")) return "destructive git reset --hard";
         if (sub === "clean" && rest.some((t) => /^-[A-Za-z]*f/.test(t) || t === "--force")) return "destructive git clean";
         if (sub === "push" && rest.some((t) => t === "--force" || /^-[A-Za-z]*f/.test(t))) return "force push";
         if ((sub === "checkout" && rest[0] === "--") || sub === "restore") return "destructive git discard";
       }
-      if (w === "dd" && seg.some((t) => t.startsWith("if="))) return "raw disk write (dd)";
-      if (INTERPRETER.test(w) && seg[i + 1] === "-c") return "inline interpreter script";
+      if (w === "dd" && seg.words.some((t) => t.text.startsWith("if="))) return "raw disk write (dd)";
       if (w === "chmod" || w === "chown") {
-        if (seg.slice(i + 1).some((t) => t.startsWith("-") && (t.includes("R") || t === "--recursive"))) return `recursive ${w}`;
+        if (seg.words.slice(i + 1).some((t) => t.text.startsWith("-") && (t.text.includes("R") || t.text === "--recursive"))) return `recursive ${w}`;
       }
+    }
+    const owner = seg.words[0] ? basename(seg.words[0].text) : "";
+    if (seg.heredocBody && (SHELL_INTERPRETERS.has(owner) || /^(?:python|python3|node|perl|ruby|php)$/.test(owner))) {
+      const found = destructiveReason(parseShell(seg.heredocBody));
+      if (found) return found;
     }
   }
   return undefined;
 }
 
-// note: token-based policy cannot resolve aliases, eval, or subshell expansions; bash -n checks syntax only.
-function policyReason(command: string): string | undefined {
-  const heredoc = command.match(/<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/);
-  let head = command;
-  let body = "";
-  if (heredoc) {
-    const lines = command.split("\n");
-    const start = lines.findIndex((l) => /<<-?\s*['"]?/.test(l) && l.includes(heredoc[1]));
-    if (start >= 0) {
-      const end = lines.findIndex((l, i) => i > start && l.trim() === heredoc[1]);
-      head = lines.slice(0, start + 1).concat(end >= 0 ? lines.slice(end + 1) : []).join("\n");
-      body = end > start ? lines.slice(start + 1, end).join("\n") : "";
+function policyReason(segments: Segment[]): string | undefined {
+  for (const seg of segments) {
+    const first = seg.words[0]?.text;
+    let inline = first === "eval" ? seg.words[1]?.text : undefined;
+    if (!inline && seg.words.some((w) => w.text === "-exec")) {
+      const idx = seg.words.findIndex((w, i) => w.text === "-c" && i > 0 && /^(?:sh|bash)$/.test(basename(seg.words[i - 1].text)));
+      if (idx >= 0) inline = seg.words[idx + 1]?.text;
+    }
+    if (inline) {
+      const nested = policyReason(parseShell(inline));
+      if (nested) return nested;
     }
   }
-  const all = segments(head);
-  if (body && all.some((seg) => seg.some((w) => INTERPRETER.test(basename(w))))) {
-    all.push(...segments(body));
-  }
-  const destructive = destructiveReason(all);
+  const destructive = destructiveReason(segments);
   if (destructive) return `Blocked (${destructive}). Owner gate: ask the owner to run this command, or use a reversible alternative.`;
-  if (all.some((seg) => seg.some((w) => /^(?:find|locate|ls|rg|grep)$/.test(basename(w))) && seg.includes("/"))) {
+  if (segments.some((seg) => seg.words.some((w) => /^(?:find|locate|ls|rg|grep)$/.test(basename(w.text))) && seg.words.some((w) => w.text === "/"))) {
     return "Owner gate: broad filesystem-root traversal is blocked. Scope the path to the working checkout or a named directory.";
   }
   return undefined;
+}
+
+export function shellSourceWrite(command: string): boolean {
+  return parseShell(command).some((seg) => {
+    if (seg.redirects.some((r) => r.writesFile && r.target && SOURCE_EXT.test(r.target.text))) return true;
+    const words = seg.words.map((w) => w.text);
+    if (words[0] === "sed" && words.slice(1).some((f) => f === "-i" || f.startsWith("-i"))) {
+      return words.some((w) => SOURCE_EXT.test(w));
+    }
+    if (words[0] === "tee") return words.slice(1).some((w) => SOURCE_EXT.test(w));
+    return false;
+  });
 }
 
 function firstReason(text: string): string {
@@ -139,7 +242,7 @@ export function validateBash(command: string): GuardResult {
   if (/^\s*cd\s+\S+\s*;/.test(command)) {
     return { ok: false, safety: false, rule: "bash-cd-semicolon", reason: "Use 'cd <dir> && <cmd>' or an absolute path; a leading 'cd dir;' does not persist between calls." };
   }
-  const reason = policyReason(command);
+  const reason = policyReason(parseShell(command));
   if (reason) {
     const isRoot = reason.includes("filesystem-root");
     return { ok: false, safety: true, rule: isRoot ? "block-root-traversal" : "bash-destructive", reason };

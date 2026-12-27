@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-91 Clean up Bash guard parser and false positives
+
+- Replaced split tokenizers with one zero-dependency shell parser in `guard.ts`; fixed `2>&1`, `python3 -c`, and `curl | python3` false positives while adding `eval` and `find -exec` literal checks.
+- Added opt-in `LEAN_HARNESS_SHELLCHECK=1` error gate (fails closed), 22 check groups, and aligned docs.
+
 ### TASK-90 Guard and correct Bash calls before execution
 
 - Enabled `refuse_call` and added `guard.ts`: fail-closed `bash -n` syntax check on stdin, destructive and root-traversal blocking, and a one-turn correction reason for cheap models; safety denials always block while style refusals are bounded at 5/session and 1 per unresolved state.

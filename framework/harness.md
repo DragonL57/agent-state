@@ -112,7 +112,7 @@ These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 - `recover-truncated-write`: flag a written file that is cut off.
 - `offload-large-output` / `shell-output-compact`: store a large log outside the checkout, keep errors and the exit code.
 - `limit-command-time` (covers `limit-root-search-time` and `limit-test-time`): stop a hanging command that set no timeout.
-- `bash-guard` / `bash-style` / `block-root-traversal` (`tool_call`, `refuse_call`): parse Bash with `bash -n` and refuse malformed, destructive, or root-traversing commands before side effects, with a one-turn correction reason. Style refusals use the 5/session and 1-per-unresolved-state caps; owner-gate safety denials always block.
+- `bash-guard` / `bash-style` / `block-root-traversal` (`tool_call`, `refuse_call`): parse Bash with `bash -n` and refuse malformed, destructive, or root-traversing commands before side effects, with a one-turn correction reason. Style refusals use the 5/session and 1-per-unresolved-state caps; owner-gate safety denials always block. One parser drives syntax, destructive, root-traversal, and source-write decisions; `LEAN_HARNESS_SHELLCHECK=1` opts into a semantic `--severity=error` gate where ShellCheck is installed.
 
 `use-edit-tools` (`tool_result`, `tell`): remind when a shell command rewrote a source file instead of using native edit tools. These are the highest benefit per token in the pack because they add no model call. Port them before any billed review.
 
