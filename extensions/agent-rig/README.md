@@ -28,7 +28,7 @@ Pi executes `extensions/agent-rig/index.ts` directly from this checkout with the
 ## Verification
 
 ```bash
-tsc -p /tmp/agent-rig-tsconfig.json   # strict typecheck against Pi 1.12.0 types
+tsc -p tsconfig.json   # strict typecheck against Pi 1.12.0 types
 node --experimental-strip-types check.mjs
 pi --verbose --list-models deepseek-v4.1-flash
 ```

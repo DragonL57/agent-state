@@ -78,7 +78,7 @@ Each row is a behavior a static contract cannot enforce. Cite the Modulator pack
 ### Verify on the current revision
 
 - `verify-after-edit` (`finish`, off by default): refuse the first build finish when source files changed after the last command that could check them (`packs/universal/pack.json`).
-- `green-checkpoint` (`tool_result`): remind on the second failure of a check that passed earlier, then hold the finish while it stays failing; one hold per session.
+- `green-checkpoint` (`tool_result`): remind on the second failure of a check that passed earlier, once per session. The referenced pack also holds the finish while that check stays failing; only the reminder is ported here, while finish holds come from `verify-after-edit` and blocked-check handling.
 - `diff-hygiene` (`tool_result`): refuse a finish with merge-conflict markers, focused test markers, or `.orig`/`.rej`/`.bak` files.
 - `blocked-check-finish` (`research/interventions/blocked-check-finish/README.md`): a proposed rule, not shipped in `packs/universal/pack.json`; its one offline replay gave a hold verdict. In saved Mistral 5 Nano builds of one private Elixir task, 24 of 31 failures were compile errors the model never saw because a blocked test command let it fall back to a weaker check.
 

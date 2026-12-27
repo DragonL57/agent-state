@@ -5,7 +5,7 @@
 ### TASK-87 Consolidate custom Pi extensions into one tracked agent-rig extension
 
 - Added `extensions/agent-rig/` as the single tracked Pi extension: `hooks.ts` (runtime hooks), `compact/` (restored early compaction), `config/pi-better-compaction.json`, `/rig-status`, `check.mjs`, and `README.md`.
-- Installed it as the sole `extensions` entry in `~/.pi/agent/settings.json`, replacing the separate home-local copies. Third-party npm packages remain in `settings.json` `packages`.
+- Installed it as the sole custom extension path in `~/.pi/agent/settings.json`, replacing the separate home-local copies. Third-party npm packages remain in `settings.json` `packages`.
 - Verified with strict `tsc`, 14-group stubbed-loader check, and real Pi 1.12.0 load.
 
 ### TASK-86 Document the runtime hook layer a good harness needs

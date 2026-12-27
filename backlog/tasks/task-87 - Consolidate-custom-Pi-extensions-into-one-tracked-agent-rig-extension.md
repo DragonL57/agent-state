@@ -18,7 +18,7 @@ Package lean-harness runtime hooks and pi-compact-at early compaction into a sin
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 One settings.json extensions entry for all custom code
+- [x] #1 One custom extension path in settings.json extensions
 - [x] #2 tsc and check.mjs pass against Pi 1.12.0
 - [x] #3 pi loads cleanly and /compact-at, /rig-status available
 - [x] #4 canonical repo commit records the change
@@ -27,7 +27,7 @@ Package lean-harness runtime hooks and pi-compact-at early compaction into a sin
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Consolidated into extensions/agent-rig/ (hooks.ts, compact/, config/pi-better-compaction.json, index.ts, check.mjs, README.md). Installed as sole settings.json extensions entry. Security review must-fixes applied: realpath path confinement, symlinked state dir rejection, offload-only pruning, value-level redaction, byte-bounded offload, wx/0600 config seeding, shortError on compaction errors. Verified: tsc clean, 14 check groups pass, real Pi 1.12.0 load clean, commit 0d68e5e.
+Consolidated into extensions/agent-rig/ (hooks.ts, compact/, config/pi-better-compaction.json, index.ts, check.mjs, README.md). Installed as the sole custom extension path in settings.json extensions. Security review must-fixes applied: realpath path confinement, symlinked state dir rejection, offload-only pruning, value-level redaction, byte-bounded offload, wx/0600 config seeding, shortError on compaction errors. Verified: tsc clean, 14 check groups pass, real Pi 1.12.0 load clean, commit 0d68e5e.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
