@@ -1,0 +1,120 @@
+{
+  "name": "agent-state Pi extension index",
+  "schemaVersion": 1,
+  "description": "Self-maintained inventory of every Pi extension needed to replicate this agent-state setup. Custom code lives in this checkout; upstream packages install by source.",
+  "customExtensions": [
+    {
+      "id": "agent-rig",
+      "trackedPath": "extensions/agent-rig/index.ts",
+      "role": "Runtime hooks, early compaction, Bash guard, review brief, /rig-* commands, native web_search"
+    }
+  ],
+  "disabledBuiltins": ["-builtin:mcp", "-builtin:codemode", "-builtin:tool-search"],
+  "packages": [
+    {
+      "source": "npm:pi-mcp-adapter",
+      "version": "7.0.1",
+      "license": "MIT",
+      "role": "MCP server adapter and mcp__* tool surface",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:@juicesharp/rpiv-todo",
+      "version": "2.16.0",
+      "license": "MIT",
+      "role": "Todo tool with live overlay",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:pi-hashline-edit-pro",
+      "version": "7.2.1",
+      "license": "MIT",
+      "role": "Hash-anchored read, replace, insert, copy, move, grep, outline tools",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:pi-commandcode-provider",
+      "version": "0.8.13",
+      "license": "MIT",
+      "role": "Command Code model provider",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:pi-background-tasks",
+      "version": "2.8.1",
+      "license": "ISC",
+      "role": "Background shell tasks, read-only delegates, attested Pi runs, Fusion workflows",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:pi-permission-system@0.8.0",
+      "version": "0.8.0",
+      "license": "MIT",
+      "role": "Tool permission enforcement",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:@moejay/pi-state-sync",
+      "version": "0.3.1",
+      "license": "MIT",
+      "role": "Git-backed Pi configuration sync",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "https://github.com/5omeOtherGuy/pi-mistral-subscription",
+      "version": "0.3.1",
+      "license": "MIT",
+      "role": "Mistral subscription sign-in",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:@scriptdude/pi-promptimize",
+      "version": "1.2.0",
+      "license": "MIT",
+      "role": "/promptimize command",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "npm:@tintinweb/pi-subagents",
+      "version": "0.27.0",
+      "license": "MIT",
+      "role": "Agent, SubagentWorkflow, Explore and Plan subagent types",
+      "replication": "install-by-source"
+    },
+    {
+      "source": "/home/thelong/.local/share/pi-web/locked/releases/release.6CHgTnYP/package/dist/pi-packages/mcp-manager",
+      "version": "0.1.0",
+      "license": "MIT",
+      "role": "PI WEB MCP server management",
+      "replication": "host-runtime"
+    },
+    {
+      "source": "/home/thelong/.local/share/pi-web/locked/releases/release.6CHgTnYP/package/dist/pi-packages/session-naming",
+      "version": "0.1.0",
+      "license": "MIT",
+      "role": "PI WEB conversation naming",
+      "replication": "host-runtime"
+    },
+    {
+      "source": "/home/thelong/.local/share/pi-web/locked/releases/release.6CHgTnYP/package/dist/pi-packages/relays",
+      "version": "0.1.0",
+      "license": "unspecified",
+      "role": "PI WEB Relay method and baton handoff",
+      "replication": "host-runtime"
+    },
+    {
+      "source": "/home/thelong/.local/share/pi-web/locked/releases/release.6CHgTnYP/package/dist/pi-packages/private-input",
+      "version": "0.1.0",
+      "license": "unspecified",
+      "role": "PI WEB private secret capture",
+      "replication": "host-runtime"
+    },
+    {
+      "source": "/home/thelong/.local/share/pi-web/locked/releases/release.6CHgTnYP/package/dist/pi-packages/workflows",
+      "version": "0.1.0",
+      "license": "unspecified",
+      "role": "PI WEB workflow prompts and shortcuts",
+      "replication": "host-runtime"
+    }
+  ]
+}

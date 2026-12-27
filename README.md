@@ -81,7 +81,7 @@ README.md       orientation
 CONTRIBUTING.md contribution and review flow
 CHANGELOG.md    current rewrite record
 framework/      canonical framework documents
-extensions/     tracked single Pi extension (agent-rig: hooks, early compaction, web_search)
+extensions/     tracked agent-rig extension and index.json of needed Pi packages
 backlog/        optional task and decision history
 observations/   optional correction and lesson history
 LICENSE         MIT license

@@ -24,6 +24,8 @@ Record what the host actually supports:
 
 Read existing configuration only when the owner has approved that read. Do not open credential files to complete the inventory.
 
+When replicating this owner's Pi home, [extensions/index.json](../extensions/index.json) inventories the custom extension plus every needed package with its source, pinned version, license, and role. `install-by-source` entries install from npm or Git; `host-runtime` entries ride with the PI WEB locked release and are not vendored into this repository.
+
 ## 3. Fill the mapping worksheet
 
 Copy this table into the task notes and complete one row per framework concept.
