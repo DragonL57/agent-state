@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import registerHooks from "./hooks.ts";
 import registerCompactAt from "./compact/index.ts";
+import { buildReviewBrief } from "./cone.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const AGENT_DIR = getAgentDir();
@@ -40,9 +41,15 @@ export default function (pi: ExtensionAPI) {
         `compaction config: ${seeded ? "seeded" : "existing"} at ${join(AGENT_DIR, "extensions", "pi-better-compaction", "config.json")}`,
         `compact-at config: ${existsSync(compactConfig) ? compactConfig : "default (30%)"}`,
         `native threshold state: ${existsSync(nativeState) ? nativeState : "none"}`,
-        "commands: /lean-harness-status, /compact-at status, /rig-status",
+        "commands: /lean-harness-status, /compact-at status, /rig-status, /rig-review-brief",
       ];
       ctx.ui.notify(lines.join("\n"), "info");
+    },
+  });
+  pi.registerCommand("rig-review-brief", {
+    description: "Build a bounded interface-cone brief for the current diff",
+    handler: async (_args, ctx) => {
+      ctx.ui.notify(buildReviewBrief(process.cwd()), "info");
     },
   });
 }

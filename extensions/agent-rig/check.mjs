@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -61,7 +61,7 @@ function hold(api) {
 
 let api = await load();
 assert.ok(api.handlers["tool_call"] && api.handlers["tool_result"] && api.handlers["agent_before_settle"] && api.handlers["before_agent_start"]);
-assert.deepEqual(Object.keys(api.commands).sort(), ["compact-at", "lean-harness-status", "rig-status"]);
+assert.deepEqual(Object.keys(api.commands).sort(), ["compact-at", "lean-harness-status", "rig-review-brief", "rig-status"]);
 assert.ok(existsSync(join(agentDir, "extensions", "pi-better-compaction", "config.json")), "tracked compaction config seeded");
 assert.equal(readFileSync(join(agentDir, "extensions", "pi-better-compaction", "config.json"), "utf8"),
   readFileSync(join(rigSrc, "config", "pi-better-compaction.json"), "utf8"));
@@ -251,4 +251,51 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
   assert.ok(existsSync(unrelated), "unrelated state-dir file must survive prune");
 }
 
-console.log("agent-rig: 14 groups passed");
+// 15. interface cone review brief: whole diff + 1-hop untouched callers, abstention, bounded
+{
+  const git = (args) => execFileSync("git", args, { encoding: "utf8" });
+  git(["init", "-q"]);
+  git(["config", "user.email", "rig@example.test"]);
+  git(["config", "user.name", "Rig Test"]);
+  mkdirSync(join(project, "src", "sub"), { recursive: true });
+  writeFileSync(join(project, "src", "api.ts"), "export function call(x: string): void {}\n");
+  writeFileSync(join(project, "src", "sub", "impl.ts"), "import { call } from '../api.ts';\nexport function run() { call('hi'); }\n");
+  writeFileSync(join(project, "src", "caller.ts"), "import { run } from './sub/impl.ts';\nexport function wrapper() { run(); }\n");
+  git(["add", "."]);
+  git(["commit", "-qm", "base"]);
+  const longLines = Array.from({ length: 80 }, (_, i) => `line ${i} normal content`);
+  longLines[5] = "password = 'SUPERSECRET_VALUE_123'";
+  writeFileSync(join(project, "src", "sub", "impl.ts"),
+    "import { call } from '../api.ts';\nexport function run() { call('changed'); }\n" + longLines.join("\n"));
+  writeFileSync(join(project, "new-untracked.ts"), "export const sk = 'sk-liveKEY1234567890abcdef';\n");
+  api = await load();
+  const noticesBefore = api.notices.length;
+  await api.commands["rig-review-brief"].handler("", ctx);
+  assert.ok(api.notices.length > noticesBefore, "cone command must notify");
+  const brief = api.notices.at(-1);
+  assert.ok(brief.includes("Choose 0 to 3") || brief.includes("abstain"), "abstention wording");
+  assert.ok(brief.includes("src/api.ts:") || brief.includes("export function call"), "nested relative import must resolve");
+  assert.ok(brief.includes("wrapper()"), "reverse caller/wrapper signature must appear");
+  assert.ok(brief.includes("line 70"), "whole diff over 55 lines must not be cut at 55");
+  assert.ok(brief.includes("new-untracked.ts"), "untracked file must appear");
+  assert.ok(!brief.includes("SUPERSECRET_VALUE_123") && !brief.includes("sk-liveKEY1234567890abcdef"), "secrets must be redacted");
+  assert.ok(brief.length < 100000, "brief must be bounded");
+}
+
+// 16. observe mode: zero injections, zero holds, JSONL opportunity records
+{
+  process.env.LEAN_HARNESS_MODE = "observe";
+  process.env.LEAN_HARNESS_STATE_DIR = join(tmpdir(), "lean-harness-observe-fresh-" + process.pid);
+  api = await load();
+  assert.equal(api.handlers["tool_call"], undefined, "observe injects no input rewrites");
+  assert.equal(api.handlers["agent_before_settle"], undefined, "observe holds no finish");
+  await api.handlers["tool_result"][0](res("replace", { path: join(project, "sub", "sibling.md") }, "Anchor mismatch", true));
+  const dir = process.env.LEAN_HARNESS_STATE_DIR;
+  const files = readdirSync(dir).filter((f) => f.startsWith("observe-") && f.endsWith(".jsonl"));
+  assert.ok(files.length >= 1, "observe mode must write JSONL opportunities");
+  const lines = readFileSync(join(dir, files[0]), "utf8").trim().split("\n");
+  assert.ok(lines.some((l) => JSON.parse(l).rule === "edit-mismatch"));
+  delete process.env.LEAN_HARNESS_MODE;
+}
+
+console.log("agent-rig: 16 groups passed");

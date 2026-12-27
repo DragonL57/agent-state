@@ -89,7 +89,7 @@ LICENSE         MIT license
 
 ## Tracked Pi extension
 
-`extensions/agent-rig/index.ts` is the owner's single Pi extension entry point. It composes the runtime hooks described in [harness.md](framework/harness.md) and the early-compaction extension described in [compaction.md](framework/compaction.md), plus a `/rig-status` command. See [extensions/agent-rig/README.md](extensions/agent-rig/README.md) for installation and verification.
+`extensions/agent-rig/index.ts` is the owner's single Pi extension entry point. It composes the runtime hooks described in [harness.md](framework/harness.md) and the early-compaction extension described in [compaction.md](framework/compaction.md), plus `/rig-status` and `/rig-review-brief` commands. See [extensions/agent-rig/README.md](extensions/agent-rig/README.md) for installation and verification.
 
 ## License
 

@@ -125,7 +125,7 @@ Port: record which model a rule was validated on, and re-validate before default
 
 Modulator's own loop for a new rule is the portable part (`docs/team-rules.md`, "Distilling and measuring candidate rules"):
 
-1. Observe in silent mode with zero injected bytes and log opportunities and natural recovery.
+1. Observe in silent mode with zero injected bytes and log opportunities and natural recovery (`LEAN_HARNESS_MODE=observe` in the tracked Pi extension).
 2. Distill recurring failures from transcripts.
 3. Run a zero-interference silent trial and screen the outcomes.
 4. Run paired comparisons with the contract, task, model, and other rules fixed.

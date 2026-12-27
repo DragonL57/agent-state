@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
@@ -51,11 +51,13 @@ const COMPACT_BYTES = 8 * 1024;
 const COMPACT_LINES = 120;
 
 const requestedMode = (process.env.LEAN_HARNESS_MODE ?? "active").toLowerCase();
-if (!["active", "silent", "off"].includes(requestedMode)) {
-  throw new Error(`lean-harness: unknown mode "${requestedMode}"; expected active, silent, or off`);
+if (!["active", "silent", "off", "observe"].includes(requestedMode)) {
+  throw new Error(`lean-harness: unknown mode "${requestedMode}"; expected active, silent, off, or observe`);
 }
 const mode = requestedMode;
-const silent = mode === "silent";
+const observe = mode === "observe";
+const silent = mode === "silent" || observe;
+const observeId = randomUUID();
 const stateDir = resolve(
   process.env.LEAN_HARNESS_STATE_DIR
     ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "lean-harness"),
@@ -144,7 +146,7 @@ function redactLine(line: string): string {
   return SECRET_RE.test(line) ? "[redacted]" : line.replace(VALUE_SECRET_RE, "[redacted]");
 }
 
-function redactText(text: string): string {
+export function redactText(text: string): string {
   return text.split("\n").map(redactLine).join("\n");
 }
 
@@ -271,8 +273,9 @@ function pruneOffloads(): void {
   try {
     const now = Date.now();
     const offloadName = /^[A-Za-z0-9_-]{1,32}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.txt$/;
+    const observeName = /^observe-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/;
     for (const name of readdirSync(stateDir)) {
-      if (!offloadName.test(name)) continue;
+      if (!offloadName.test(name) && !observeName.test(name)) continue;
       const file = join(stateDir, name);
       const st = lstatSync(file);
       if (st.isFile() && now - st.mtimeMs > OFFLOAD_TTL_MS) unlinkSync(file);
@@ -316,6 +319,33 @@ function compact(text: string): string {
     kept.push(redactLine(line)); used += line.length + 1;
   }
   return kept.join("\n");
+}
+
+/** Single firing table shared by active reflexes and observe-mode logging. */
+function firingRules(state: State, event: ToolResultEvent, text: string, bytes: number, lines: number): string[] {
+  const tool = event.toolName;
+  const fired: string[] = [];
+  if (event.isError && MISMATCH_RE.test(text) && ["edit", "replace", "replace_match", "insert"].includes(tool)
+      && enabledRules.has("edit-mismatch")) fired.push("edit-mismatch");
+  if (event.isError && MISSING_RE.test(text) && tool === "read" && enabledRules.has("missing-path")) fired.push("missing-path");
+  if (tool === "write" && !event.isError && truncatedReason(event.input?.path)
+      && enabledRules.has("recover-truncated-write")) fired.push("recover-truncated-write");
+  if ((bytes > LARGE_BYTES || lines > LARGE_LINES) && enabledRules.has("offload-large-output")) fired.push("offload-large-output");
+  if (tool === "bash" && (bytes > COMPACT_BYTES || lines > COMPACT_LINES) && enabledRules.has("shell-output-compact")) fired.push("shell-output-compact");
+  if (state.lastEditSeq > state.lastCheckSeq && enabledRules.has("verify-after-edit")) fired.push("verify-after-edit");
+  return fired;
+}
+
+/** Silent measurement loop: log rule opportunities without changing the session. */
+function recordOpportunity(state: State, event: ToolResultEvent, rule: string): void {
+  const file = join(stateDir, `observe-${observeId}.jsonl`);
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    const line = JSON.stringify({ seq: state.seq, tool: event.toolName, rule, isError: Boolean(event.isError) }) + "\n";
+    appendFileSync(file, line, { mode: 0o600 });
+  } catch (error) {
+    console.error(`lean-harness: observe log write failed for ${file}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 async function hygieneProblems(pi: ExtensionAPI): Promise<string[]> {
@@ -403,37 +433,40 @@ export default function (pi: ExtensionAPI) {
       }
     }
 
-    if (silent) return undefined;
     const needsText = event.isError || bytes > COMPACT_BYTES || lines > COMPACT_LINES;
     const text = needsText ? textOf(event) : "";
+    const fired = firingRules(state, event, text, bytes, lines);
 
-    if (event.isError && MISMATCH_RE.test(text) && enabledRules.has("edit-mismatch")
-        && ["edit", "replace", "replace_match", "insert"].includes(tool)) {
+    if (observe) {
+      for (const rule of fired) recordOpportunity(state, event, rule);
+      return undefined;
+    }
+    if (silent) return undefined;
+
+    if (fired.includes("edit-mismatch")) {
       const head = excerpt(event.input?.path);
       return appendNote(event, head
         ? `edit-mismatch: re-read "${String(event.input.path)}" and match the current exact text:\n${head}`
         : "edit-mismatch: re-read the target file and match its current exact text before editing.");
     }
 
-    if (event.isError && MISSING_RE.test(text) && tool === "read" && enabledRules.has("missing-path")) {
+    if (fired.includes("missing-path")) {
       const near = nearEntries(event.input?.path);
       return appendNote(event, near.length
         ? `missing-path: nearby entries: ${near.join(", ")}`
         : "missing-path: list the parent directory before reading.");
     }
 
-    if (tool === "write" && !event.isError && enabledRules.has("recover-truncated-write")) {
+    if (fired.includes("recover-truncated-write")) {
       const why = truncatedReason(event.input?.path);
       if (why) return appendNote(event, `recover-truncated-write: ${basename(String(event.input.path))} looks incomplete (${why}). Read it back and finish the write.`);
     }
 
-    if (bytes > LARGE_BYTES || lines > LARGE_LINES) {
-      if (enabledRules.has("offload-large-output")) {
-        const offloaded = offload(text, tool);
-        if (offloaded) return replaceText(event, offloaded);
-      }
+    if (fired.includes("offload-large-output")) {
+      const offloaded = offload(text, tool);
+      if (offloaded) return replaceText(event, offloaded);
     }
-    if (tool === "bash" && (bytes > COMPACT_BYTES || lines > COMPACT_LINES) && enabledRules.has("shell-output-compact")) {
+    if (fired.includes("shell-output-compact")) {
       return replaceText(event, compact(text));
     }
     return undefined;

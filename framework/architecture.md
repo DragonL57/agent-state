@@ -31,8 +31,8 @@ Modulator's four event points are `start`, `tool_call`, `tool_result`, and `fini
 - **Reflexes remove local friction without a model call.** A missed edit, unknown path, truncated write, oversized output, or unbounded command gets an immediate note, rewrite, or timeout ([harness.md](harness.md)).
 - **Context economy keeps evidence fresh.** Store large logs outside the checkout, trim to error lines, compact early, and hand off diffs and failures rather than prior reasoning ([context.md](context.md), [compaction.md](compaction.md)).
 - **Gates bound retries, not work.** A finish hold opens while a check is unverified on the current revision. Gate refusals carry explicit ceilings; a blocked or substituted check is not a pass ([workflow.md](workflow.md), [harness.md](harness.md)).
-- **Review widens the cone.** A reviewer sees the whole diff plus affected callers, wrappers, and signature headers ([roles.md](roles.md)). Abstention and checkable findings come from [harness.md](harness.md).
-- **Trust and measurement stay separate.** Owner gates protect irreversible actions ([security.md](security.md)). A paired comparison decides whether a rule becomes a default; unmeasured gains remain `UNVERIFIED` ([heuristics.md](heuristics.md), [verification.md](verification.md)).
+- **Review widens the cone.** A reviewer sees the whole diff plus affected callers, wrappers, and signature headers ([roles.md](roles.md)); `/rig-review-brief` builds that bounded cone with zero model calls. Abstention and checkable findings come from [harness.md](harness.md).
+- **Trust and measurement stay separate.** Owner gates protect irreversible actions ([security.md](security.md)). `LEAN_HARNESS_MODE=observe` logs rule opportunities with zero injected bytes, and a paired comparison decides whether a rule becomes a default; unmeasured gains remain `UNVERIFIED` ([heuristics.md](heuristics.md), [verification.md](verification.md)).
 
 ## Concept map
 
@@ -51,7 +51,7 @@ The order is the logic. Contract sets intent. Reflexes remove friction. Context 
 
 ## Portability and evidence boundary
 
-Modulator's stack packs, opinion packs, `refuse_call`, `isolated_review`, `cancel_observation`, automated interface-cone sessions, executable-witness probes, and silent-observation record and replay are **not ported**. See `extensions/agent-rig/README.md` and `extensions/agent-rig/hooks.ts` for the exact ported rules and live install. Modulator's own static-instruction screen found no consistent workhorse gain from more wording, and its timing hypothesis is still open. This architecture is a coherent design, not a measured speedup. Live turn savings, quality parity, and latency remain `UNVERIFIED`.
+Modulator's stack packs, opinion packs, `refuse_call`, `isolated_review`, `cancel_observation`, isolated interface-cone review sessions, executable-witness probes, and full event record and replay are **not ported**. The local `/rig-review-brief` builds a cone and `observe` logs opportunities, but neither starts a review session or replays events. See `extensions/agent-rig/README.md` and `extensions/agent-rig/hooks.ts` for the exact ported rules and live install. Modulator's own static-instruction screen found no consistent workhorse gain from more wording, and its timing hypothesis is still open. This architecture is a coherent design, not a measured speedup. Live turn savings, quality parity, and latency remain `UNVERIFIED`.
 
 ## Sources
 

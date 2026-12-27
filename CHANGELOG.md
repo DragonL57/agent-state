@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-89 Upgrade agent-rig to follow the holistic architecture concepts
+
+- Added `extensions/agent-rig/cone.ts` and `/rig-review-brief`: deterministic whole-diff plus 1-hop interface-cone brief with abstention and checkable-finding wording (zero model calls).
+- Added `LEAN_HARNESS_MODE=observe` to `hooks.ts`: zero injected bytes, zero finish holds, JSONL opportunity logging for the measurement loop.
+- Expanded `check.mjs` to 16 groups and aligned `extensions/agent-rig/README.md`, root `README.md`, `framework/architecture.md`, `framework/harness.md`, and `~/.pi/agent/HARNESS.md`.
+
 ### TASK-88 Map Modulator concepts into a holistic rig architecture
 
 - Added `framework/architecture.md`: seven layers (contract, flow, context economy, runtime reflexes, independent judgment, trust, measurement), a concept-to-component coupling table, and an explicit portability and evidence boundary.
