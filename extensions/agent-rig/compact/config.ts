@@ -17,7 +17,7 @@ export type ReadDefaultResult =
 export type WriteDefaultResult = { ok: true } | { ok: false; error: string };
 
 export function configPath(agentDir: string = getAgentDir()): string {
-	return join(agentDir, "pi-compact-at.json");
+	return join(agentDir, "rig-compact.json");
 }
 
 export function isEnoent(error: unknown): boolean {

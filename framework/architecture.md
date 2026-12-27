@@ -32,7 +32,7 @@ Modulator's four event points are `start`, `tool_call`, `tool_result`, and `fini
 - **Context economy keeps evidence fresh.** Store large logs outside the checkout, trim to error lines, compact early, and hand off diffs and failures rather than prior reasoning ([context.md](context.md), [compaction.md](compaction.md)).
 - **Gates bound retries, not work.** A finish hold opens while a check is unverified on the current revision. Gate refusals carry explicit ceilings; a blocked or substituted check is not a pass ([workflow.md](workflow.md), [harness.md](harness.md)).
 - **Review widens the cone.** A reviewer sees the whole diff plus affected callers, wrappers, and signature headers ([roles.md](roles.md)); `/rig-review-brief` builds that bounded cone with zero model calls. Abstention and checkable findings come from [harness.md](harness.md).
-- **Trust and measurement stay separate.** Owner gates protect irreversible actions ([security.md](security.md)). `LEAN_HARNESS_MODE=observe` logs rule opportunities with zero injected bytes, and a paired comparison decides whether a rule becomes a default; unmeasured gains remain `UNVERIFIED` ([heuristics.md](heuristics.md), [verification.md](verification.md)).
+- **Trust and measurement stay separate.** Owner gates protect irreversible actions ([security.md](security.md)). `RIG_MODE=observe` logs rule opportunities with zero injected bytes, and a paired comparison decides whether a rule becomes a default; unmeasured gains remain `UNVERIFIED` ([heuristics.md](heuristics.md), [verification.md](verification.md)).
 
 ## Concept map
 

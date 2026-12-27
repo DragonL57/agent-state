@@ -38,7 +38,7 @@ export function nativeSettingsPath(agentDir: string = getAgentDir()): string {
 }
 
 export function nativeStatePath(agentDir: string = getAgentDir()): string {
-	return join(agentDir, "pi-compact-at-native.json");
+	return join(agentDir, "rig-compact-native.json");
 }
 
 function modelKey(model: NativeModel): string | null {
@@ -169,7 +169,7 @@ function restoreKey(settings: Record<string, unknown>, state: NativeState, key: 
 		return {
 			settingsChanged: false,
 			stateChanged: false,
-			warnings: [`left ${key} unchanged because pi-compact-at has no recorded previous value for it`],
+			warnings: [`left ${key} unchanged because rig-compact has no recorded previous value for it`],
 		};
 	}
 	const overrides = getOverrides(settings);
@@ -366,7 +366,7 @@ function applyLocked(
 			for (const [other, override] of Object.entries(remaining)) {
 				if (owned.has(other) || !isJsonObject(override) || !Object.hasOwn(override, "reserveTokens")) continue;
 				warnings.push(
-					`left ${other} reserveTokens unchanged because pi-compact-at has no recorded previous value for it; remove it from settings.json if it is not yours`,
+					`left ${other} reserveTokens unchanged because rig-compact has no recorded previous value for it; remove it from settings.json if it is not yours`,
 				);
 			}
 		}

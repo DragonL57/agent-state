@@ -88,13 +88,13 @@ function nativeModel(ctx: ExtensionContext): NativeContextModel | null {
 function reportNativeResult(ctx: ExtensionContext, result: NativeApplyResult): NativeApplyResult {
 	if (!result.ok) {
 		ctx.ui.notify(
-			`pi-compact-at: could not update native compaction threshold: ${result.error}. Fix or delete the broken file, then re-run /compact-at.`,
+			`rig-compact: could not update native compaction threshold: ${result.error}. Fix or delete the broken file, then re-run /rig-compact.`,
 			"warning",
 		);
 		return result;
 	}
 	for (const warning of result.warnings) {
-		ctx.ui.notify(`pi-compact-at: ${warning}`, "warning");
+		ctx.ui.notify(`rig-compact: ${warning}`, "warning");
 	}
 	return result;
 }
@@ -121,7 +121,7 @@ function notifyPendingReload(ctx: ExtensionContext, threshold: Threshold | null)
 	const result = syncNative(ctx, model, threshold);
 	if (result.ok && result.changed) {
 		nativePendingReload = true;
-		ctx.ui.notify(`pi-compact-at: ${pendingNativeMessage(model, threshold, result.reserveTokens)}`, "info");
+		ctx.ui.notify(`rig-compact: ${pendingNativeMessage(model, threshold, result.reserveTokens)}`, "info");
 	}
 }
 
@@ -146,7 +146,7 @@ function nativeStatusLine(ctx: ExtensionContext, threshold: Threshold | null): s
 	}
 	const remedy = needed === null
 		? "remove it from settings.json, then run /reload"
-		: `run /compact-at ${formatThreshold(threshold)} to resync`;
+		: `run /rig-compact ${formatThreshold(threshold)} to resync`;
 	return `native: pending /reload (file has ${current.reserveTokens ?? "none"}, needs ${needed ?? "none"} for ${key}; ${remedy})`;
 }
 
@@ -176,7 +176,7 @@ async function nativeChangeSuffix(
 		if (threshold !== null) return { suffix: " Applies at the next settled run.", reload: false };
 		const result = reportNativeResult(ctx, restoreNativeThreshold());
 		if (!result.ok) {
-			return { suffix: " Native threshold not restored; fix the settings or state file, then run /compact-at status.", reload: false };
+			return { suffix: " Native threshold not restored; fix the settings or state file, then run /rig-compact status.", reload: false };
 		}
 		if (result.changed) {
 			nativePendingReload = true;
@@ -187,13 +187,13 @@ async function nativeChangeSuffix(
 	const result = syncNative(ctx, model, threshold);
 	if (!result.ok) {
 		if (threshold === null) {
-			return { suffix: " Native threshold not restored; fix the settings or state file, then run /compact-at status.", reload: false };
+			return { suffix: " Native threshold not restored; fix the settings or state file, then run /rig-compact status.", reload: false };
 		}
 		const fallback = thresholdTokens(threshold, model.contextWindow) !== null;
 		return {
 			suffix: fallback
 				? " Native threshold not updated; applies at the next settled run."
-				: " Native threshold not updated; fix the context window or settings file, then run /compact-at status.",
+				: " Native threshold not updated; fix the context window or settings file, then run /rig-compact status.",
 			reload: false,
 		};
 	}
@@ -215,7 +215,7 @@ async function notifyAndReload(ctx: ExtensionCommandContext, message: string, re
 		await ctx.reload();
 	} catch (error) {
 		ctx.ui.notify(
-			`pi-compact-at: reload failed: ${errorMessage(error)}. Run /reload after the current run or compaction finishes.`,
+			`rig-compact: reload failed: ${errorMessage(error)}. Run /reload after the current run or compaction finishes.`,
 			"warning",
 		);
 	}
@@ -375,7 +375,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 		const result = readDefault(configPath());
 		if (!result.ok) {
 			if (forceWarn || warnedProblem !== result.problem) {
-				ctx.ui.notify(`pi-compact-at: ignoring config: ${result.problem}`, "warning");
+				ctx.ui.notify(`rig-compact: ignoring config: ${result.problem}`, "warning");
 			}
 			warnedProblem = result.problem;
 			return { ...lastGoodConfig, problem: result.problem };
@@ -403,7 +403,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 	}
 
 	function stateText(): string {
-		if (gaveUp) return `stopped after ${FUTILE_LIMIT} futile compactions (run /compact or change /compact-at)`;
+		if (gaveUp) return `stopped after ${FUTILE_LIMIT} futile compactions (run /compact or change /rig-compact)`;
 		if (awaitingResult) return "awaiting result";
 		return "ready";
 	}
@@ -420,7 +420,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 			keepRecentTokens: settings.keepRecentTokens,
 		});
 		const lines = [
-			"pi-compact-at",
+			"rig-compact",
 			`threshold: ${formatThreshold(effective.threshold)} (source: ${sourceText(effective, configState)})`,
 		];
 		const problemLine = configProblemLine(configState);
@@ -529,7 +529,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 		if (gaveUp) return;
 		gaveUp = true;
 		ctx.ui.notify(
-			`pi-compact-at: context stayed at or above ${formatTokens(limit)} tokens after ${FUTILE_LIMIT} futile compactions; stopping until it drops below or the threshold changes. Run /compact manually or change /compact-at.`,
+			`rig-compact: context stayed at or above ${formatTokens(limit)} tokens after ${FUTILE_LIMIT} futile compactions; stopping until it drops below or the threshold changes. Run /compact manually or change /rig-compact.`,
 			"warning",
 		);
 	}
@@ -541,16 +541,16 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 	): void {
 		awaitingResult = true;
 		ctx.ui.notify(
-			`pi-compact-at: compacting at ${formatTokens(decision.thresholdTokens)} tokens (${formatThreshold(effective.threshold)}).`,
+			`rig-compact: compacting at ${formatTokens(decision.thresholdTokens)} tokens (${formatThreshold(effective.threshold)}).`,
 			"info",
 		);
 		ctx.compact({
 			onComplete: () => {
-				ctx.ui.notify("pi-compact-at: compaction completed.", "info");
+				ctx.ui.notify("rig-compact: compaction completed.", "info");
 			},
 			onError: (error) => {
 				awaitingResult = false;
-				ctx.ui.notify(`pi-compact-at: compaction failed: ${shortError(error)}. Run /compact to retry or /compact-at status to check the state.`, "warning");
+				ctx.ui.notify(`rig-compact: compaction failed: ${shortError(error)}. Run /compact to retry or /rig-compact status to check the state.`, "warning");
 			},
 		});
 	}
@@ -629,7 +629,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 		if (event.reason !== "threshold") return;
 		awaitingResult = false;
 		if (event.aborted) return;
-		ctx.ui.notify(`pi-compact-at: compaction failed: ${shortError(event.errorMessage ?? "unknown error")}. Run /compact to retry or /compact-at status to check the state.`, "warning");
+		ctx.ui.notify(`rig-compact: compaction failed: ${shortError(event.errorMessage ?? "unknown error")}. Run /compact to retry or /rig-compact status to check the state.`, "warning");
 	});
 
 	pi.on("turn_end", async (event, ctx) => {
@@ -653,7 +653,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 		const branch = ctx.sessionManager.getBranch();
 		const draft = await precomputer.take({ branch, limit: snapshot.limit });
 		if (draft === undefined) return;
-		ctx.ui.notify(`pi-compact-at: compacted at ${formatTokens(snapshot.usedTokens)} tokens with the background summary.`, "info");
+		ctx.ui.notify(`rig-compact: compacted at ${formatTokens(snapshot.usedTokens)} tokens with the background summary.`, "info");
 		return { entries: [...(event.entries ?? []), draft] };
 	});
 
@@ -691,7 +691,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 		precomputer.dispose();
 	});
 
-	pi.registerCommand("compact-at", {
+	pi.registerCommand("rig-compact", {
 		description: `Early compaction threshold: status, ${DEFAULT_LABEL}, 250k, off, default, or global <value|off|default>`,
 		getArgumentCompletions: argumentCompletions,
 		handler: async (args, ctx) => {
@@ -719,7 +719,7 @@ export default function piCompactAt(pi: ExtensionAPI, summarizerOverride?: Preco
 			const parsed = parseThreshold(trimmed);
 			if (!parsed.ok) {
 				ctx.ui.notify(
-					`Invalid /compact-at argument "${trimmed}": ${parsed.error}. Use status, ${DEFAULT_LABEL}, 250k, 250000, off, default, or global <value|off|default>; global default writes ${DEFAULT_LABEL}.`,
+					`Invalid /rig-compact argument "${trimmed}": ${parsed.error}. Use status, ${DEFAULT_LABEL}, 250k, 250000, off, default, or global <value|off|default>; global default writes ${DEFAULT_LABEL}.`,
 					"warning",
 				);
 				return;

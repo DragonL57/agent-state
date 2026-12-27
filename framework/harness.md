@@ -114,7 +114,7 @@ These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 - `limit-command-time` (covers `limit-root-search-time` and `limit-test-time`): stop a hanging command that set no timeout.
 - `bash-guard` / `bash-style` / `block-root-traversal` (`tool_call`, `refuse_call`): `bash -n` decides syntax and refuses malformed commands before side effects with a one-turn correction reason. One zero-dependency parser drives destructive, root-traversal, and source-write policy; its ceiling (aliases and dynamic command names) is recorded in `extensions/agent-rig/README.md`. Style refusals use the 5/session and 1-per-unresolved-state caps; owner-gate safety denials always block.
 
-Local addition outside the pack: `LEAN_HARNESS_SHELLCHECK=1` opts into a semantic ShellCheck `--severity=error` gate; it fails closed if ShellCheck is missing.
+Local addition outside the pack: `RIG_SHELLCHECK=1` opts into a semantic ShellCheck `--severity=error` gate; it fails closed if ShellCheck is missing.
 
 `use-edit-tools` (`tool_result`, `tell`): remind when a shell command rewrote a source file instead of using native edit tools. These are the highest benefit per token in the pack because they add no model call. Port them before any billed review.
 
@@ -128,7 +128,7 @@ Port: record which model a rule was validated on, and re-validate before default
 
 Modulator's own loop for a new rule is the portable part (`docs/team-rules.md`, "Distilling and measuring candidate rules"):
 
-1. Observe in silent mode with zero injected bytes and log opportunities and natural recovery (`LEAN_HARNESS_MODE=observe` in the tracked Pi extension).
+1. Observe in silent mode with zero injected bytes and log opportunities and natural recovery (`RIG_MODE=observe` in the tracked Pi extension).
 2. Distill recurring failures from transcripts.
 3. Run a zero-interference silent trial and screen the outcomes.
 4. Run paired comparisons with the contract, task, model, and other rules fixed.

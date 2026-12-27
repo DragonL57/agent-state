@@ -29,7 +29,7 @@ export function shellcheckError(command: string): string | undefined {
     return undefined;
   } catch (error) {
     const err = error as { code?: string; signal?: string; stderr?: Buffer | string };
-    if (err.code === "ENOENT") return "shellcheck is not installed. Install shellcheck or unset LEAN_HARNESS_SHELLCHECK.";
+    if (err.code === "ENOENT") return "shellcheck is not installed. Install shellcheck or unset RIG_SHELLCHECK.";
     if (err.code === "ETIMEDOUT" || err.signal === "SIGTERM") return "shellcheck timed out. Shorten the command or raise the check timeout.";
     return firstReason(String(err.stderr ?? "")) || "shellcheck rejected the command. Fix the reported error and retry.";
   }

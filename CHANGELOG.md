@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-92 Consolidate rig naming and harness guidance
+
+- Renamed the custom Pi surfaces to one rig scheme: `/rig-compact`, `/rig-workflow`, `/rig-status`, `/rig-review-brief`; `RIG_MODE`, `RIG_RULES`, `RIG_SHELLCHECK`, `RIG_STATE_DIR`; `rig:` / `[rig]` notices; state dir `~/.local/state/rig`; config files `rig-compact.json` and `rig-compact-native.json`.
+- Revised the one-time start nudge so its code-work guidance is conditional and Q&A or research sessions are told to answer directly without looking for a project.
+- Removed the state-directory checkout-confinement guard so the extension loads from any working directory, and aligned `check.mjs` and live docs.
+
 ### TASK-91 Clean up Bash guard parser and false positives
 
 - Replaced split tokenizers with one zero-dependency shell parser in `guard.ts`; fixed `2>&1`, `python3 -c`, and `curl | python3` false positives while adding `eval` and `find -exec` literal checks.

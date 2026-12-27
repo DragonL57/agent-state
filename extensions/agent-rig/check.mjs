@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const rigSrc = dirname(new URL(import.meta.url).pathname);
 const project = mkdtempSync(join(tmpdir(), "agent-rig-project-"));
 const agentDir = mkdtempSync(join(tmpdir(), "agent-rig-home-"));
 process.chdir(project);
 process.env.PI_AGENT_DIR = agentDir;
-process.env.LEAN_HARNESS_STATE_DIR = join(tmpdir(), "lean-harness-state-" + process.pid);
-process.env.LEAN_HARNESS_MODE = "active";
-delete process.env.LEAN_HARNESS_RULES;
+process.env.RIG_STATE_DIR = join(tmpdir(), "rig-state-" + process.pid);
+process.env.RIG_MODE = "active";
+delete process.env.RIG_RULES;
 
 // Stub the Pi core package so the TypeScript rig can run under node --experimental-strip-types.
 const pkgRoot = join(agentDir, "stub-rig", "node_modules", "@earendil-works", "pi-coding-agent");
@@ -61,7 +61,7 @@ function hold(api) {
 
 let api = await load();
 assert.ok(api.handlers["tool_call"] && api.handlers["tool_result"] && api.handlers["agent_before_settle"] && api.handlers["before_agent_start"]);
-assert.deepEqual(Object.keys(api.commands).sort(), ["compact-at", "lean-harness-status", "rig-review-brief", "rig-status"]);
+assert.deepEqual(Object.keys(api.commands).sort(), ["rig-compact", "rig-review-brief", "rig-status", "rig-workflow"]);
 assert.ok(existsSync(join(agentDir, "extensions", "pi-better-compaction", "config.json")), "tracked compaction config seeded");
 assert.equal(readFileSync(join(agentDir, "extensions", "pi-better-compaction", "config.json"), "utf8"),
   readFileSync(join(rigSrc, "config", "pi-better-compaction.json"), "utf8"));
@@ -182,33 +182,55 @@ execResult = { code: 0, stdout: "", stderr: "" };
 // 9. before_agent_start injected once per session
 api = await load();
 const start = api.handlers["before_agent_start"][0];
-assert.ok((await start({ messageType: "user" })).message.content.includes("Lean harness active"));
+const started = await start({ messageType: "user" });
+assert.equal(started.message.customType, "rig");
+const banner = started.message.content;
+assert.ok(banner.includes("Rig active") && banner.includes("For code changes:")
+  && banner.includes("For Q&A or research") && banner.includes("answer directly without looking for a project"));
 assert.equal(await start({ messageType: "user" }), undefined, "must not inject on every user turn");
 
 // 10. fail-closed activation
-process.env.LEAN_HARNESS_RULES = "fresh-self-review";
+process.env.RIG_RULES = "fresh-self-review";
 await assert.rejects(load(), /needs capability "isolated_review"/);
-process.env.LEAN_HARNESS_RULES = "no-such-rule";
+process.env.RIG_RULES = "no-such-rule";
 await assert.rejects(load(), /unknown rule "no-such-rule"/);
-delete process.env.LEAN_HARNESS_RULES;
-process.env.LEAN_HARNESS_MODE = "silnet";
+delete process.env.RIG_RULES;
+process.env.RIG_MODE = "silnet";
 await assert.rejects(load(), /unknown mode "silnet"/);
-delete process.env.LEAN_HARNESS_MODE;
-process.env.LEAN_HARNESS_STATE_DIR = project;
-await assert.rejects(load(), /state directory must be outside/);
-delete process.env.LEAN_HARNESS_STATE_DIR;
+delete process.env.RIG_MODE;
+process.env.RIG_STATE_DIR = project;
+api = await load();
+delete process.env.RIG_STATE_DIR;
+{
+  const fakeHome = mkdtempSync(join(tmpdir(), "rig-home-"));
+  const prevHome = process.env.HOME;
+  const prevXdg = process.env.XDG_STATE_HOME;
+  process.env.HOME = fakeHome;
+  delete process.env.XDG_STATE_HOME;
+  process.env.RIG_MODE = "observe";
+  process.chdir(fakeHome);
+  api = await load();
+  await api.handlers["tool_result"][0](res("replace", { path: join(fakeHome, "sibling.md") }, "Anchor mismatch", true));
+  const defaultDir = join(fakeHome, ".local", "state", "rig");
+  assert.ok(readdirSync(defaultDir).some((f) => f.startsWith("observe-") && f.endsWith(".jsonl")),
+    "default state dir under home must load when cwd is home");
+  process.chdir(project);
+  if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+  if (prevXdg === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = prevXdg;
+  delete process.env.RIG_MODE;
+}
 
 // 11. silent and off modes
-process.env.LEAN_HARNESS_MODE = "silent";
+process.env.RIG_MODE = "silent";
 api = await load();
 assert.equal(api.handlers["tool_call"], undefined);
 assert.equal(api.handlers["agent_before_settle"], undefined);
-process.env.LEAN_HARNESS_MODE = "off";
+process.env.RIG_MODE = "off";
 api = await load();
-assert.deepEqual(Object.keys(api.handlers).filter((k) => k === "session_start").length, 1, "compact-at still active in off mode");
+assert.deepEqual(Object.keys(api.handlers).filter((k) => k === "session_start").length, 1, "rig-compact still active in off mode");
 
 // 12. consolidated commands work together
-process.env.LEAN_HARNESS_MODE = "active";
+process.env.RIG_MODE = "active";
 api = await load();
 const ctx = {
   ui: { notify: (msg) => api.notices.push(msg) },
@@ -221,14 +243,25 @@ const ctx = {
 };
 await api.commands["rig-status"].handler("", ctx);
 assert.ok(api.notices.some((m) => m.includes("agent-rig:")));
-await api.commands["lean-harness-status"].handler("", ctx);
-assert.ok(api.notices.some((m) => m.includes("lean-harness")));
-await api.commands["compact-at"].handler("status", ctx);
+await api.commands["rig-workflow"].handler("", ctx);
+assert.ok(api.notices.some((m) => m.includes("mode=")));
+await api.commands["rig-compact"].handler("status", ctx);
 assert.ok(api.notices.some((m) => m.includes("30%")));
+const { configPath } = await import(join(rigCopy, "compact", "config.ts"));
+const { nativeStatePath } = await import(join(rigCopy, "compact", "native.ts"));
+const { CHOICE_CUSTOM_TYPE } = await import(join(rigCopy, "compact", "core.ts"));
+assert.equal(basename(configPath(agentDir)), "rig-compact.json");
+assert.equal(basename(nativeStatePath(agentDir)), "rig-compact-native.json");
+assert.equal(CHOICE_CUSTOM_TYPE, "rig-compact:choice");
+const namedConfig = configPath(agentDir);
+writeFileSync(namedConfig, JSON.stringify({ default: "250k" }));
+api = await load();
+await api.commands["rig-compact"].handler("status", ctx);
+assert.ok(api.notices.some((m) => m.includes("250k")), "rig-compact.json must be read");
 
 // 13. symlink escape and bare secret values are rejected or redacted
 {
-  process.env.LEAN_HARNESS_STATE_DIR = join(tmpdir(), "lean-harness-state-" + process.pid + "-sec");
+  process.env.RIG_STATE_DIR = join(tmpdir(), "rig-state-" + process.pid + "-sec");
   const sym = join(project, "sub", "link.txt");
   writeFileSync(outside, "AWS_ACCESS_KEY_ID=AKIAFAKEEXAMPLE\nsk-livekey1234567890abcdef\n");
   try { symlinkSync(outside, sym); } catch {}
@@ -241,7 +274,7 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
 
 // 14. pruneOffloads only removes this extension's aged offload files
 {
-  const stDir = process.env.LEAN_HARNESS_STATE_DIR;
+  const stDir = process.env.RIG_STATE_DIR;
   mkdirSync(stDir, { recursive: true });
   const unrelated = join(stDir, "other-app-file.json");
   writeFileSync(unrelated, "{}");
@@ -284,23 +317,23 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
 
 // 16. observe mode: zero injections, zero holds, JSONL opportunity records
 {
-  process.env.LEAN_HARNESS_MODE = "observe";
-  process.env.LEAN_HARNESS_STATE_DIR = join(tmpdir(), "lean-harness-observe-fresh-" + process.pid);
+  process.env.RIG_MODE = "observe";
+  process.env.RIG_STATE_DIR = join(tmpdir(), "rig-observe-fresh-" + process.pid);
   api = await load();
   assert.equal(api.handlers["tool_call"], undefined, "observe injects no input rewrites");
   assert.equal(api.handlers["agent_before_settle"], undefined, "observe holds no finish");
   await api.handlers["tool_result"][0](res("replace", { path: join(project, "sub", "sibling.md") }, "Anchor mismatch", true));
-  const dir = process.env.LEAN_HARNESS_STATE_DIR;
+  const dir = process.env.RIG_STATE_DIR;
   const files = readdirSync(dir).filter((f) => f.startsWith("observe-") && f.endsWith(".jsonl"));
   assert.ok(files.length >= 1, "observe mode must write JSONL opportunities");
   const lines = readFileSync(join(dir, files[0]), "utf8").trim().split("\n");
   assert.ok(lines.some((l) => JSON.parse(l).rule === "edit-mismatch"));
-  delete process.env.LEAN_HARNESS_MODE;
+  delete process.env.RIG_MODE;
 }
 
 // 17. pre-execution bash guard: syntax errors and malformed commands blocked with correction
 {
-  process.env.LEAN_HARNESS_MODE = "active";
+  process.env.RIG_MODE = "active";
   api = await load();
   const call = (command) => api.handlers["tool_call"][0]({ toolName: "bash", input: { command } });
   const bad = [
@@ -396,16 +429,16 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
   }
   assert.equal((await call("rm -rf /tmp/x", { parentToolCallId: "p/1" }))?.block, true, "nested bash guarded");
 
-  process.env.LEAN_HARNESS_MODE = "observe";
-  process.env.LEAN_HARNESS_STATE_DIR = join(tmpdir(), "lean-harness-observe-guard-" + process.pid);
+  process.env.RIG_MODE = "observe";
+  process.env.RIG_STATE_DIR = join(tmpdir(), "rig-observe-guard-" + process.pid);
   api = await load();
   await api.handlers["tool_result"][0](res("bash", { command: "rm -rf /tmp/x" }, "ok"));
-  const dir = process.env.LEAN_HARNESS_STATE_DIR;
+  const dir = process.env.RIG_STATE_DIR;
   const file = readdirSync(dir).find((f) => f.startsWith("observe-") && f.endsWith(".jsonl"));
   assert.ok(file, "observe log created");
   const rules = readFileSync(join(dir, file), "utf8").trim().split("\n").map((l) => JSON.parse(l).rule);
   assert.ok(rules.includes("bash-destructive"), "observe logs guard opportunities");
-  delete process.env.LEAN_HARNESS_MODE;
+  delete process.env.RIG_MODE;
 }
 
 // 22. unified parser: benign controls pass, adversarial forms block, opt-in shellcheck fails closed
@@ -446,7 +479,7 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
     assert.ok(source?.content.at(-1).text.includes("use-edit-tools"), `source write must trigger: ${cmd}`);
   }
 
-  process.env.LEAN_HARNESS_SHELLCHECK = "1";
+  process.env.RIG_SHELLCHECK = "1";
   api = await load();
   let installed = true;
   try { execFileSync("shellcheck", ["--version"], { stdio: "ignore" }); }
@@ -457,7 +490,7 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
     assert.equal(v?.block, true, "opt-in shellcheck gate must fail closed when binary is absent");
     assert.ok(v.reason.includes("shellcheck is not installed"), `fail-closed message: ${v.reason}`);
   }
-  delete process.env.LEAN_HARNESS_SHELLCHECK;
+  delete process.env.RIG_SHELLCHECK;
 }
 
 console.log("agent-rig: 22 groups passed");

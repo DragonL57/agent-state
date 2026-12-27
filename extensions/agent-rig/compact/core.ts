@@ -7,7 +7,7 @@ export type Choice =
 	| { kind: "off" }
 	| { kind: "threshold"; threshold: Threshold };
 
-export const CHOICE_CUSTOM_TYPE = "pi-compact-at:choice";
+export const CHOICE_CUSTOM_TYPE = "rig-compact:choice";
 export const DEFAULT_THRESHOLD: Threshold = { kind: "percent", percent: 30 };
 export const MIN_THRESHOLD_TOKENS = 50_000;
 export const MAX_THRESHOLD_TOKENS = 10_000_000;

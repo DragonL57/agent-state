@@ -59,42 +59,39 @@ const LARGE_LINES = 300;
 const COMPACT_BYTES = 8 * 1024;
 const COMPACT_LINES = 120;
 
-const requestedMode = (process.env.LEAN_HARNESS_MODE ?? "active").toLowerCase();
+const requestedMode = (process.env.RIG_MODE ?? "active").toLowerCase();
 if (!["active", "silent", "off", "observe"].includes(requestedMode)) {
-  throw new Error(`lean-harness: unknown mode "${requestedMode}"; expected active, silent, off, or observe`);
+  throw new Error(`rig: unknown mode "${requestedMode}"; expected active, silent, off, or observe`);
 }
 const mode = requestedMode;
 const observe = mode === "observe";
 const silent = mode === "silent" || observe;
 const observeId = randomUUID();
 const stateDir = resolve(
-  process.env.LEAN_HARNESS_STATE_DIR
-    ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "lean-harness"),
+  process.env.RIG_STATE_DIR
+    ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "rig"),
 );
 try {
   if (lstatSync(stateDir).isSymbolicLink()) {
-    throw new Error("lean-harness: state directory must not be a symlink");
+    throw new Error("rig: state directory must not be a symlink");
   }
 } catch (error) {
   if (error instanceof Error && error.message.includes("must not be a symlink")) throw error;
 }
-if (isInside(stateDir, process.cwd())) {
-  throw new Error("lean-harness: state directory must be outside the working checkout");
-}
 
-const requested = (process.env.LEAN_HARNESS_RULES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const requested = (process.env.RIG_RULES ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const unsupportedRules = Object.keys(RULES).filter((id) =>
   RULES[id].some((cap) => !CAPABILITIES[cap]),
 );
 if (mode !== "off" && unsupportedRules.length) {
-  console.error(`lean-harness: rules omitted (missing capability): ${unsupportedRules.join(", ")}`);
+  console.error(`rig: rules omitted (missing capability): ${unsupportedRules.join(", ")}`);
 }
 for (const id of requested) {
   const needs = RULES[id];
-  if (!needs) throw new Error(`lean-harness: unknown rule "${id}"`);
+  if (!needs) throw new Error(`rig: unknown rule "${id}"`);
   for (const cap of needs) {
     if (!CAPABILITIES[cap]) {
-      throw new Error(`lean-harness: rule "${id}" needs capability "${cap}", which this host does not provide`);
+      throw new Error(`rig: rule "${id}" needs capability "${cap}", which this host does not provide`);
     }
   }
 }
@@ -173,7 +170,7 @@ function replaceText(event: ToolResultEvent, text: string): ToolResultEventResul
 
 function appendNote(event: ToolResultEvent, note: string): ToolResultEventResult {
   return {
-    content: [...event.content, { type: "text", text: `\n\n[lean-harness] ${note}` }],
+    content: [...event.content, { type: "text", text: `\n\n[rig] ${note}` }],
     structuredContent: event.structuredContent,
   };
 }
@@ -292,7 +289,7 @@ function offload(text: string, toolName: string): string | undefined {
     pruneOffloads();
     const file = join(stateDir, `${tag}-${randomUUID()}.txt`);
     writeFileSync(file, body, { mode: 0o600, encoding: "utf8" });
-    return `[offloaded ${text.length} chars to ${file} outside the checkout; expires after 24h]\n${headTail(body, MAX_HEAD_TAIL_CHARS)}`;
+    return `[offloaded ${text.length} chars to ${file}; expires after 24h]\n${headTail(body, MAX_HEAD_TAIL_CHARS)}`;
   } catch {
     return undefined;
   }
@@ -345,7 +342,7 @@ function recordOpportunity(state: State, event: ToolResultEvent, rule: string): 
     const line = JSON.stringify({ seq: state.seq, tool: event.toolName, rule, isError: Boolean(event.isError) }) + "\n";
     appendFileSync(file, line, { mode: 0o600 });
   } catch (error) {
-    console.error(`lean-harness: observe log write failed for ${file}: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`rig: observe log write failed for ${file}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -401,7 +398,7 @@ export default function (pi: ExtensionAPI) {
       state.toolRefusals++;
       state.refusalsByToolState.add(key);
     }
-    return `[lean-harness] ${verdict.rule}: ${verdict.reason}`;
+    return `[rig] ${verdict.rule}: ${verdict.reason}`;
   }
 
   if (!silent) {
@@ -417,9 +414,9 @@ export default function (pi: ExtensionAPI) {
         input.timeout = ROOT_SEARCH_RE.test(cmd) ? ROOT_SEARCH_SECONDS
           : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
       }
-      if (process.env.LEAN_HARNESS_SHELLCHECK === "1" && enabledRules.has("bash-guard")) {
+      if (process.env.RIG_SHELLCHECK === "1" && enabledRules.has("bash-guard")) {
         const semantic = shellcheckError(cmd);
-        if (semantic) return { block: true, reason: `[lean-harness] shellcheck: ${semantic}` };
+        if (semantic) return { block: true, reason: `[rig] shellcheck: ${semantic}` };
       }
       return undefined;
     });
@@ -521,8 +518,8 @@ export default function (pi: ExtensionAPI) {
     state.startInjected = true;
     return {
       message: {
-        customType: "lean-harness",
-        content: "Lean harness active (Pi): verify on the current revision, check the interface cone, bounded finish holds. No workload caps.",
+        customType: "rig",
+        content: "Rig active (Pi). For code changes: verify on the current revision and include the interface cone in review. Bounded finish holds apply; no workload caps. For Q&A or research, answer directly without looking for a project.",
         display: true,
       },
     };
@@ -553,7 +550,7 @@ export default function (pi: ExtensionAPI) {
     return {
       entries: [...event.entries, {
         type: "custom_message" as const,
-        customType: "lean-harness-hold",
+        customType: "rig-hold",
         content: note,
         display: true,
       }],
@@ -561,8 +558,8 @@ export default function (pi: ExtensionAPI) {
     };
   });
 
-  pi.registerCommand("lean-harness-status", {
-    description: "Show lean-harness capabilities, mode, active rules, and finish-gate counters",
+  pi.registerCommand("rig-workflow", {
+    description: "Show rig capabilities, mode, active rules, and finish-gate counters",
     handler: async (_args, ctx) => {
       const caps = Object.entries(CAPABILITIES).map(([k, v]) => `${k}=${v}`).join(" ");
       ctx.ui.notify(
