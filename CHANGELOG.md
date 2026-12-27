@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-93 Inherit the session model for compaction
+
+- Set `compactionModel` to `null` in the tracked seed config and the live host config, so fallback compaction and background precompute inherit the active session model instead of pinning a fixed provider model.
+- Added a check assertion that the seeded config keeps `compactionModel: null`, and aligned `extensions/agent-rig/README.md`.
+
 ### TASK-92 Consolidate rig naming and harness guidance
 
 - Renamed the custom Pi surfaces to one rig scheme: `/rig-compact`, `/rig-workflow`, `/rig-status`, `/rig-review-brief`; `RIG_MODE`, `RIG_RULES`, `RIG_SHELLCHECK`, `RIG_STATE_DIR`; `rig:` / `[rig]` notices; state dir `~/.local/state/rig`; config files `rig-compact.json` and `rig-compact-native.json`.

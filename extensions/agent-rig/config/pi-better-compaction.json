@@ -1,5 +1,5 @@
 {
-  "compactionModel": "commandcode/deepseek/deepseek-v4.1-flash-fast",
+  "compactionModel": null,
   "compactionThinkingLevel": "high",
   "responsesCompactApis": []
 }

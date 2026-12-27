@@ -65,6 +65,8 @@ assert.deepEqual(Object.keys(api.commands).sort(), ["rig-compact", "rig-review-b
 assert.ok(existsSync(join(agentDir, "extensions", "pi-better-compaction", "config.json")), "tracked compaction config seeded");
 assert.equal(readFileSync(join(agentDir, "extensions", "pi-better-compaction", "config.json"), "utf8"),
   readFileSync(join(rigSrc, "config", "pi-better-compaction.json"), "utf8"));
+assert.equal(JSON.parse(readFileSync(join(rigSrc, "config", "pi-better-compaction.json"), "utf8")).compactionModel,
+  null, "compaction must inherit the session model");
 
 // 1. timeout units are seconds (Pi bash tool contract)
 let ev = { toolName: "bash", input: { command: "npm test" } };

@@ -10,7 +10,7 @@ In `~/.pi/agent/settings.json`, set `extensions` to:
 ["/home/thelong/Projects/agent-state/extensions/agent-rig/index.ts", "-builtin:mcp", "-builtin:codemode", "-builtin:tool-search"]
 ```
 
-No copies inside `~/.pi/agent/extensions/` are required. On first load the extension seeds `~/.pi/agent/extensions/pi-better-compaction/config.json` from `config/pi-better-compaction.json` if that file is absent (the npm `@lll9p/pi-better-compaction` package reads it from there).
+No copies inside `~/.pi/agent/extensions/` are required. On first load the extension seeds `~/.pi/agent/extensions/pi-better-compaction/config.json` from `config/pi-better-compaction.json` if that file is absent (the npm `@lll9p/pi-better-compaction` package reads it from there). `compactionModel` is `null`, so fallback compaction and background precompute inherit the active session model.
 
 ## What it contains
 
