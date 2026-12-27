@@ -23,7 +23,7 @@ No copies inside `~/.pi/agent/extensions/` are required. On first load the exten
 - `index.ts`: composes the hook, compaction, cone brief, and web-search modules, seeds the native summarizer config, and adds `/rig-status` and `/rig-review-brief`.
 - `check.mjs`: 23-group stubbed-loader check: `node --experimental-strip-types check.mjs`.
 
-The upstream compaction package `@lll9p/pi-better-compaction` is removed: Pi's native summarizer and the rig-owned `rig-compact-summarizer.json` replace it. The remaining 15 packages needed to replicate this Pi setup are inventoried with pinned versions, licenses, and roles in [extensions/index.json](../index.json); 10 install by source from npm/Git, and 5 come from the PI WEB locked release as host-runtime packages.
+The upstream compaction package `@lll9p/pi-better-compaction` is removed: Pi's native summarizer and the rig-owned `rig-compact-summarizer.json` replace it. The remaining 14 packages needed to replicate this Pi setup are inventoried with pinned versions, licenses, and roles in [extensions/index.json](../index.json); 9 install by source from npm/Git, and 5 come from the PI WEB locked release as host-runtime packages.
 
 ## Trust boundary
 

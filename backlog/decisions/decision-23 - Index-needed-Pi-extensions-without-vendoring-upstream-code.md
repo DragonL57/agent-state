@@ -13,7 +13,7 @@ TASK-94 made `extensions/agent-rig/` the single tracked custom Pi extension and 
 ## Decision
 
 <!-- SECTION:DECISION:BEGIN -->
-Keep `extensions/index.json` as the tracked, self-maintained inventory of `agent-rig` plus every needed package, with source, pinned version, license, role, and replication mode (`install-by-source` for 10 npm/Git packages, `host-runtime` for 5 PI WEB locked-release packages). Do not copy upstream package code or dependencies into this repository. Live `settings.json` keeps the tested npm/Git and PI WEB paths; `framework/replication.md` and `extensions/agent-rig/README.md` point to the index.
+Keep `extensions/index.json` as the tracked, self-maintained inventory of `agent-rig` plus every needed package, with source, pinned version, license, role, and replication mode (`install-by-source` for 9 npm/Git packages, `host-runtime` for 5 PI WEB locked-release packages). Do not copy upstream package code or dependencies into this repository. Live `settings.json` keeps the tested npm/Git and PI WEB paths; `framework/replication.md` and `extensions/agent-rig/README.md` point to the index.
 <!-- SECTION:DECISION:END -->
 
 ## Consequences
@@ -21,6 +21,7 @@ Keep `extensions/index.json` as the tracked, self-maintained inventory of `agent
 <!-- SECTION:CONSEQUENCES:BEGIN -->
 Replicating this Pi home requires running `pi install` for the `install-by-source` entries in `extensions/index.json` and having the matching PI WEB locked release for the `host-runtime` entries. The public MIT repository carries no third-party binaries or unlicensed code. The index must be updated when a package is added, pinned, or removed; the live `settings.json` remains host-only.
 <!-- SECTION:CONSEQUENCES:END -->
+The owner later removed `https://github.com/5omeOtherGuy/pi-mistral-subscription` from both `settings.json` and `extensions/index.json`, leaving 14 packages (9 install-by-source, 5 host-runtime).
 
 ## Alternatives
 

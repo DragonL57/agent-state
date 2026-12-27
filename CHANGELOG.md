@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Indexed `agent-rig` and all 15 needed upstream packages in `extensions/index.json`, with pinned versions, licenses, roles, and replication mode; recorded the index-only choice in `backlog/decisions/decision-23`.
+- Removed `https://github.com/5omeOtherGuy/pi-mistral-subscription` from `settings.json` `packages` and `extensions/index.json` at the owner's request; 14 packages remain (9 install-by-source, 5 host-runtime).
 ### TASK-94 Add native web_search and remove upstream compaction package
 
 - Added `extensions/agent-rig/web-search.ts`: native `web_search` tool calling the Exa Search API, with `EXA_API_KEY` / host `exa.apiKey` auth, bounded request timeout and output, and stubbed-fetch check coverage.

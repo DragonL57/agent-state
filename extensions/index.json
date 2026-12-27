@@ -61,13 +61,6 @@
       "replication": "install-by-source"
     },
     {
-      "source": "https://github.com/5omeOtherGuy/pi-mistral-subscription",
-      "version": "0.3.1",
-      "license": "MIT",
-      "role": "Mistral subscription sign-in",
-      "replication": "install-by-source"
-    },
-    {
       "source": "npm:@scriptdude/pi-promptimize",
       "version": "1.2.0",
       "license": "MIT",
