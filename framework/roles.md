@@ -4,46 +4,24 @@ Use this document to assign work to roles. The flow is in [workflow.md](workflow
 
 A role is a charter, not a harness feature. Map it to a fresh agent with a brief when the host supports that pattern. Mark unsupported patterns through [replication.md](replication.md). Do not assume a tool name.
 
-Caps and budgets live in [heuristics.md](heuristics.md), not here. The routing triggers below are judgment calls from one owner's experience. Adjust them to your project.
+The routing triggers below are judgment calls from one owner's experience. Adjust them to your project.
 
 ## Orchestrator
 
 - Charter: plan, brief, judge findings, verify, and report.
 - Earns its assignment: always. The main session holds this role.
 - Talk to the user. Decide what lands.
-- Write the change itself when no unit splits out.
+- Write the change itself. Delegate only when the scope splits into parts that independent owners finish in parallel.
 - Never review its own change in place of a reviewer.
 
 ## Implementer
 
-- Charter: edit one unit's owned files and run the unit's check.
-- Earns its assignment: when a unit has files to write and a check to run.
-- Touch no file outside the unit.
+- Charter: edit the files its brief owns and run the brief's check.
+- Earns its assignment: only when the scope splits into parts that independent owners finish in parallel.
+- Touch no file outside its brief.
 - Run no commit or push unless the brief allows it.
 - Stop and report when the brief contradicts the real code.
 - End the reply with the diff, the check result, the criteria, and the risks.
-
-## Scout
-
-- Charter: read-only reconnaissance of one area.
-- Earns its assignment: when the plan sweep spans independent areas.
-- Return facts with references, risks, and open questions.
-- Write no plan. Edit no file.
-- Put an unverified guess under open questions, not facts.
-
-## Planner
-
-- Charter: draft one unit's steps, or synthesize the merged plan from settled facts.
-- Earns its assignment: when the plan is large enough that a second reader helps.
-- Edit no file. Approve no plan. Invent no user decision.
-- Record each open choice with a recommended default.
-
-## Plan critic
-
-- Charter: critique the plan through one named lens.
-- Earns its assignment: when the plan is difficult, mature, or controversial.
-- Return evidence-backed findings. Quote the plan line or repository fact in each.
-- Edit no plan. Approve no plan.
 
 ## Reviewers
 
@@ -52,7 +30,7 @@ Every reviewer is read-only. Every reviewer owns one lens. Launch a reviewer onl
 ### Spec reviewer
 
 - Charter: judge the change against what was asked. Trace behavior to requirements in both directions.
-- Earns its assignment: on every plan review and every diff the project does not exempt.
+- Earns its assignment: on every diff the project does not exempt, and on plans sent for review.
 
 ### Security reviewer
 
@@ -62,7 +40,7 @@ Every reviewer is read-only. Every reviewer owns one lens. Launch a reviewer onl
 ### Taste reviewer
 
 - Charter: judge how the change is written, not what it does.
-- Earns its assignment: on diffs the project does not exempt, and on plans with an architecture sketch.
+- Earns its assignment: on diffs the project does not exempt.
 
 ### Test reviewer
 
@@ -84,19 +62,14 @@ Every reviewer is read-only. Every reviewer owns one lens. Launch a reviewer onl
 - Charter: judge baselines and measured claims.
 - Earns its assignment: when the change touches a hot path, a limit, or a performance claim.
 
-## Review coordinator
+## Give a delegate its own files
 
-- Charter: consolidate two or more reviewer reports for one unit. Remove duplicates. Record conflicts and coverage.
-- Earns its assignment: when two or more reports cover the same unit.
-- Return no verdict. The orchestrator computes the verdict.
-
-## Keep units independent and disjoint
-
-- Give each unit its own files. Two units never write one file.
-- Give each unit its own check.
-- Name the unit each unit waits for. Run wait-free units in parallel.
-- Put shared foundations in a first unit that the others wait for.
-- When two units would write one file, split the target or run them one after the other.
+- Give each delegate its own files. Two delegates never write one file.
+- Give each delegate its own check.
+- Name the delegate each one waits for. Run wait-free delegates in parallel.
+- Put shared foundations in a first delegate that the others wait for.
+- When two delegates would write one file, run them one after the other.
+- When the work does not split into parallel parts, the main session writes it.
 
 ## Fresh-agent brief template
 
@@ -109,10 +82,8 @@ settled facts: <verified facts and their sources>
 rejected approaches: <approach and why it was rejected>
 evidence: <commands and outputs that settle a question>
 check: <the command that proves the change is done>
-budget: <turn or time limit>
 ```
 
-- Set the budget from [heuristics.md](heuristics.md). Do not fix a cap here.
 - Put the brief on a durable path, or paste it in full.
 - When you resume the same agent for a correction, pass only the delta.
 - When resume cannot run, brief a fresh agent with the full brief. Report the fallback.

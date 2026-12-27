@@ -31,10 +31,11 @@ Before handing off a documentation change:
 
 ## Review a large diff
 
-- Split a large diff by file or concern when it exceeds the review-batch starting point in [heuristics.md](heuristics.md).
+- One review round covers the whole diff at any line count. Do not split the diff by line count.
+- Split the diff only when separate ownership or a distinct concern needs its own verdict.
 - Name any split that is unavailable and the reason.
-- Give each batch its own verdict and record the coverage in the review evidence.
-- Mark a verdict provisional when the reviewer could not read the whole assigned batch.
+- Give each part its own verdict and record the coverage in the review evidence.
+- Mark a verdict provisional when the reviewer could not read the whole assigned diff.
 
 ## Run a clean-room replication exercise
 

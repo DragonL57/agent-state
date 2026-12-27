@@ -1,20 +1,27 @@
 # Owner-experience starting points
 
-Use these values as owner-experience starting points. Every value is a starting point, not a universal constant. No value is a machine-enforced cap. When a starting point stops serving the task, stop for re-scoping.
+Use these values as owner-experience starting points. Every value is a starting point, not a universal constant. No value is a machine-enforced cap. When a starting point stops serving the task, adjust it and record the result.
 
 These values come from personal sessions and uncontrolled records.
 
+## Workflow effort
+
+Do not set a fixed cap on turns, minutes, changed lines, delegated assignments, review rounds, corrections, or diff batch size. Judge each task by its scope and its exit check: do the fewest passes and the fewest model calls that clear the check.
+
 | Area | Measure | Starting point | Use |
 | --- | --- | --- | --- |
-| Focused work | Total delegated assignments | 4 | Count implementation, review, and correction assignments together. |
-| Focused work | Implementation assignments | 1 | Prefer the main session. For separate ownership, add a delegate. |
-| Focused work | Initial reviews | 2 | Plan review plus whole-diff review. |
-| Focused work | Delta corrections | 1 | Limit rework to the accepted finding and its delta. |
-| Focused work | Turns | 40 | As the task approaches this budget, re-scope. |
-| Focused work | Minutes | 30 | As the task approaches this wall-time budget, re-scope. |
-| Rework | Plan or review loops | 2 rounds | After repeated rework, stop for reassessment. |
-| Rework | Failed approaches at the same exit condition | 3 | Plateau signal for repeated failure. |
-| Review | Changed lines per review batch | About 400 | Above this batch size, split the diff into focused batches. |
+| Workflow | Writers per task | 1 | The main session writes; add a delegate only when the scope splits into parallel parts with separate owners. |
+| Workflow | Review rounds | 1 | One review round covers the whole diff. Add another only for a new must-fix. |
+| Workflow | Fix passes | 1 | Apply the accepted must-fix in one pass and rerun the affected check. |
+| Workflow | Plan review | Conditional | Review the plan only for a trust boundary, a public contract change, or an owner request. |
+| Workflow | Diff split for review | Never by line count | Split only when separate ownership or a distinct concern needs its own verdict. |
+| Workflow | Delegation reason | 1 line | State why a step uses more than one agent. |
+| Workflow | Plateau signal | Same exit check keeps failing after approved fixes | Name the plateau and stop. |
+
+## Observations and compaction
+
+| Area | Measure | Starting point | Use |
+| --- | --- | --- | --- |
 | Observations | Open entries before queue review | 10 entries | For a clear, safe fix, review earlier. |
 | Observations | Age of the oldest open entry | 14 days | At this age, review even a smaller queue. |
 | Early compaction | Used-context threshold | 30% of the active model window | Calibrate for each model and task. |
@@ -30,7 +37,7 @@ See [Early compaction](compaction.md) for apply, freshness, fallback, and stop r
 ## Evidence limits
 
 - Controlled cross-harness optimization is UNVERIFIED.
-- Live speedup from focused budgets is UNVERIFIED.
+- Live speedup from leaner workflow effort is UNVERIFIED.
 - Live latency and token cost for background summaries are UNVERIFIED.
 - Actual assignment counts require accurate task records.
 
@@ -40,7 +47,7 @@ Copy this template into Markdown task notes:
 
 - Date: YYYY-MM-DD.
 - Task: name, scope, and model.
-- Baseline: starting value, unit, and evidence.
+- Baseline: starting value and evidence.
 - Change: one adjusted value and reason.
 - Result: observed value, quality, cost, and evidence.
 - Decision: keep, revise, or revert, with reason.

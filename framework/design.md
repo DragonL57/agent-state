@@ -2,7 +2,7 @@
 
 Use this document to design or change an agentic system: its workflow, routing, roles, handoffs, and checks. The run flow is in [workflow.md](workflow.md). The role charters are in [roles.md](roles.md).
 
-Treat every number in this framework as a starting point from one owner's experience, not a constant. See [heuristics.md](heuristics.md).
+Treat every number in this framework as a starting point from one owner's experience, not a constant. See [heuristics.md](heuristics.md). Use the fewest agents and model calls that clear the exit check; do not cap work by diff size, turns, minutes, or assignments.
 
 ## Model the flow first
 
@@ -39,8 +39,8 @@ Choose the simplest shape that clears the exit check. These shapes come from pub
 
 - When the steps are known and fixed, use a prompt chain. Run the steps in order. Feed each output to the next step.
 - When the input decides the next step, use routing. Name the decision, its allowed outcomes, and the owner of each route.
-- When the work splits into independent units, use orchestrator-workers. The orchestrator plans, briefs, and judges. Workers edit disjoint files. See [roles.md](roles.md).
-- When a check can score the output, use evaluator-optimizer. Stop the loop at pass, at budget, or at repeated failure.
+- When the work splits into independent parts, use orchestrator-workers. The orchestrator plans, briefs, and judges. Workers edit disjoint files. See [roles.md](roles.md).
+- When a check can score the output, use evaluator-optimizer. Stop the loop at pass or repeated failure.
 
 When two shapes fit, pick the one with fewer actors. Add a shape only when a real case needs it.
 
@@ -81,7 +81,7 @@ Run this checklist before you build, and again when the design changes.
 - [ ] Every route has a caller and an output. No route is dead.
 - [ ] Every rule has one home. No rule is copied into two documents.
 - [ ] Every handoff carries files, settled facts, rejected approaches, evidence, and a check.
-- [ ] Every loop has a budget and a stop condition. See [workflow.md](workflow.md).
+- [ ] Every loop names a stop condition. See [workflow.md](workflow.md).
 - [ ] No approval gate sits on a reversible step.
 - [ ] No silent fallback turns a failure into a default.
 - [ ] Every irreversible action stops for the owner. See [workflow.md](workflow.md).

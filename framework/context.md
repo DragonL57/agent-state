@@ -52,5 +52,5 @@ When resuming an existing agent, send only the delta. Point to the owning docume
 - When older tool output no longer affects the next action, compact with a focus.
 - When repeated reads crowd out active instructions, compact before adding more context.
 - When usage reaches the chosen threshold, follow [Early compaction](compaction.md).
-- Use [Owner-experience starting points](heuristics.md) for threshold, tail, reserve, and workload budgets.
+- Use [Owner-experience starting points](heuristics.md) for threshold, tail, and reserve values.
 - When you change a starting point, record the result in the [Tuning record](heuristics.md#tuning-record).

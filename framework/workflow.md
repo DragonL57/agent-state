@@ -2,17 +2,26 @@
 
 Use this document to run work from intake to hand off. The design model is in [design.md](design.md). The role charters are in [roles.md](roles.md).
 
-Loop budgets and other numbers live in [heuristics.md](heuristics.md). Treat them as starting points, not caps.
+The flow is lean by default: use the fewest agents and model calls that clear the exit check. Numbers in [heuristics.md](heuristics.md) are experience starting points, not caps.
 
 ## See the work as a computation graph
 
 - Node: one step. It runs once per pass and writes one artifact.
 - Edge: the transition between two nodes.
 - Gate: a command or read-back whose result chooses the edge. When the gate fails, return to the node that owns the fix.
-- Loop: an edge that re-enters an earlier node. Give every loop a budget before you run it.
+- Loop: an edge that re-enters an earlier node. Name its stop condition before you run it.
 - Stop: a named condition that ends the run and names the next action.
 
 Draw the graph before you run it. Name each node, edge, gate, loop, and stop.
+
+## Keep the default lean
+
+- Write the change in the main session. Delegate only when the scope splits into parts that independent owners finish in parallel, and name the files each delegate owns.
+- Prefer the fewest agents and model calls that clear the exit check. Each delegate, reviewer, and correction adds one more call and one more read ramp.
+- Finish in as few passes as the evidence allows: one short plan, one build, one review round on the whole diff, one fix pass, one verify, one hand off.
+- Split the work only when separate ownership makes progress faster or safer. Do not split a change or a review because it looks large; diff size is not a gate.
+- When a step uses more than one agent, say why in one line.
+- Stop at a named stop condition, not at a number. When the work plateaus, name it and stop.
 
 ## The flow
 
@@ -30,31 +39,32 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 ### Plan
 
 - Input: the confirmed starting point.
-- Output: the plan. It names files, units, checks, defaults, and stop conditions.
-- Name the files before the steps.
-- Group steps into units by file set. Give each unit disjoint files.
-- Give each unit a check and a wait.
-- Write decisions as rows in the decision table. See [design.md](design.md).
+- Output: one short plan. It names the files, the change in each, the check, the defaults, and the stop conditions.
+- Name every file the change touches before the first edit.
+- Name the check that proves the task done before the implementation.
+- Write decisions as rows in the decision table, each with a recommended default. See [design.md](design.md).
+- Send the plan to a reviewer only when the change touches a trust boundary, changes a public contract, or the owner asks for a plan review. Otherwise build from the plan without a plan-review round.
 - Check: every acceptance criterion maps to a command or read-back.
 - Failure branch: return to Resume when the task record is wrong.
 
 ### Build
 
-- Input: the reviewed plan.
-- Output: the changed files and each unit's check result.
+- Input: the plan.
+- Output: the changed files and the check result.
 - When the work ships behavior, write the failing check before the implementation.
-- Run each unit's check after its last edit.
-- Check: every unit check passes.
-- Failure branch: fix inside the unit. Return to Plan when the plan itself is wrong.
+- Run the check after the last edit.
+- Check: the plan's check passes.
+- Failure branch: fix the defect and rerun the check. Return to Plan only when the plan itself is wrong.
 
 ### Review
 
-- Input: the landed diff and the plan.
+- Input: the whole diff and the plan.
 - Output: reviewer findings and the orchestrator's decision on each.
-- Route reviewers by what the change touches. See [roles.md](roles.md).
+- Launch every reviewer for the diff in one message. Pick a reviewer only when the change touches what that role protects. See [roles.md](roles.md).
+- One review round covers the whole diff at any size. Do not split the diff by line count.
 - Give every must-fix (a finding that blocks acceptance) an outcome: fixed, or rejected with a checkable reason.
 - Check: every finding has a recorded decision.
-- Failure branch: a must-fix returns to Build. Resume the same worker when you can.
+- Failure branch: apply the accepted must-fix in one fix pass and rerun the affected check. Return to Build only when a fix changes behavior the check must prove.
 
 ### Verify
 
@@ -78,7 +88,6 @@ Stop only at a named condition. Name the obstacle, the options, and the exact ne
 - When a user-only answer with no safe default blocks the next edit, stop and ask one numbered batch with a recommendation per question.
 - When the next action is irreversible, sensitive, or touches a third party, stop for the owner.
 - When a blocking rule stops the work, report the rule and the values that triggered it.
-- When a loop reaches its budget, stop and report.
 - When repeated attempts fail the same exit check, name the plateau and stop.
 
 While an answer is pending, continue independent work.

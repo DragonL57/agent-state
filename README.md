@@ -23,7 +23,7 @@ flowchart TD
     V -->|"build defect"| B
 ```
 
-The orchestrator keeps the flow, the owned files, the evidence, and the user decisions. Workers edit disjoint units. Independent reviewers judge the result. A failed check returns to the node that owns the fix. A named stop condition ends the run with a next action.
+The orchestrator keeps the flow, the owned files, the evidence, and the user decisions. The main session writes the change. Independent reviewers judge the whole diff in one round. A failed check returns to the node that owns the fix. A named stop condition ends the run with a next action.
 
 ## Replication lifecycle
 
@@ -46,6 +46,7 @@ flowchart LR
 - Hand off settled facts, rejected approaches, evidence, and the next check, not a transcript.
 - Treat context as finite. Compact early with a focused summary and a safe fallback.
 - Keep safety constraints separate from numerical starting points.
+- Use the fewest agents and model calls that clear the exit check. Write in the main session; review the whole diff in one round at any size; never cap work by diff lines, turns, minutes, or assignments.
 - Verify with read-back, host-native loading where available, a real task, and independent review.
 
 ## Document map
@@ -55,7 +56,7 @@ flowchart LR
 | [design.md](framework/design.md) | Flow shapes, decision tables, ownership, and design checks |
 | [workflow.md](framework/workflow.md) | Computation-graph nodes, gates, failure branches, and stops |
 | [roles.md](framework/roles.md) | Role charters, delegation, reviewers, and fresh-agent briefs |
-| [context.md](framework/context.md) | Context budgets, information sweeps, and handoffs |
+| [context.md](framework/context.md) | Context use, information sweeps, and handoffs |
 | [compaction.md](framework/compaction.md) | The owner's preferred early-compaction concept |
 | [heuristics.md](framework/heuristics.md) | Experience-based starting points and tuning records |
 | [writing.md](framework/writing.md) | Instruction wording, routing, and document modes |
