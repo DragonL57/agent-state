@@ -111,7 +111,7 @@ These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 - `missing-path`: show nearby entries when a path does not exist.
 - `recover-truncated-write`: flag a written file that is cut off.
 - `offload-large-output` / `shell-output-compact`: store a large log outside the checkout, keep errors and the exit code.
-- `limit-root-search-time`, `limit-test-time`, `limit-command-time`: stop a hanging command that set no timeout.
+- `limit-command-time` (covers `limit-root-search-time` and `limit-test-time`): stop a hanging command that set no timeout.
 
 These are the highest benefit per token in the pack because they add no model call. Port them before any billed review.
 

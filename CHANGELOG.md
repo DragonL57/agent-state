@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### TASK-88 Map Modulator concepts into a holistic rig architecture
+
+- Added `framework/architecture.md`: seven layers (contract, flow, context economy, runtime reflexes, independent judgment, trust, measurement), a concept-to-component coupling table, and an explicit portability and evidence boundary.
+- Adapted Modulator concepts at `434cb8b` (stable prefix, bounded gates, source-level context hygiene, fail-closed capabilities, cheap reflexes, checkable findings, measurement loop) without porting its exact packs or evaluation machinery. Live speedup and quality parity remain `UNVERIFIED`.
+
 ### TASK-87 Consolidate custom Pi extensions into one tracked agent-rig extension
 
 - Added `extensions/agent-rig/` as the single tracked Pi extension: `hooks.ts` (runtime hooks), `compact/` (restored early compaction), `config/pi-better-compaction.json`, `/rig-status`, `check.mjs`, and `README.md`.

@@ -11,6 +11,7 @@ This directory is the canonical framework book. Root [AGENTS.md](../AGENTS.md) o
 - Gate: a command or read-back whose result chooses the next edge.
 - Heuristic: an experience-based starting point that a reader can tune and record.
 - Observation: a correction, failed check, or repeated workflow worth learning from.
+- Architecture: how contract, flow, context economy, runtime reflexes, review, trust, and measurement couple into one rig.
 
 Use [replication.md](replication.md) to record host support and portability.
 
@@ -25,13 +26,15 @@ Use [replication.md](replication.md) to record host support and portability.
 | Edit an instruction | [writing.md](writing.md) | The document that owns the rule |
 | Tune a number | [heuristics.md](heuristics.md) | The guide that uses the number |
 | Change a trust boundary | [security.md](security.md) | Root [AGENTS.md](../AGENTS.md) |
-| Build the runtime hook layer | [harness.md](harness.md) | [replication.md](replication.md), [workflow.md](workflow.md) |
+| Build the runtime hook layer | [harness.md](harness.md) | [architecture.md](architecture.md), [replication.md](replication.md), [workflow.md](workflow.md) |
+| Understand how the whole rig fits together | [architecture.md](architecture.md) | [harness.md](harness.md), [context.md](context.md), [roles.md](roles.md) |
 
 ## Topic ownership
 
 | Topic | Canonical home |
 | --- | --- |
 | System shape and decision routing | [design.md](design.md) |
+| Cross-component concept architecture | [architecture.md](architecture.md) |
 | Run graph and stop conditions | [workflow.md](workflow.md) |
 | Actor charters and handoff briefs | [roles.md](roles.md) |
 | Context spending and durable state | [context.md](context.md) |

@@ -65,6 +65,7 @@ flowchart LR
 | [verification.md](framework/verification.md) | Observable evidence and judgment rubrics |
 | [security.md](framework/security.md) | Secrets, sensitive actions, guards, and recovery |
 | [harness.md](framework/harness.md) | Runtime events, host capabilities, finish gates, and hook-backed rules |
+| [architecture.md](framework/architecture.md) | Holistic concept model: how contract, flow, context, hooks, review, trust, and measurement couple |
 
 ## Evidence boundary
 
