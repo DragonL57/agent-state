@@ -268,8 +268,8 @@ function argumentCompletions(prefix: string) {
 
 /**
  * Early compaction for pi. It sets pi's native compaction threshold for the
- * active model so pi compacts mid-run at the threshold; @lll9p/pi-better-compaction
- * summarizes. Below the threshold it precomputes a background summary and applies
+ * active model so pi compacts mid-run at the threshold using pi's native summarizer.
+ * Below the threshold it precomputes a background summary and applies
  * it at the threshold through a completed turn_end boundary draft. The settled
  * fallback and futility stop remain.
  */

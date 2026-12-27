@@ -1,17 +1,18 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import registerHooks from "./hooks.ts";
 import registerCompactAt from "./compact/index.ts";
 import { buildReviewBrief } from "./cone.ts";
+import registerWebSearch from "./web-search.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const AGENT_DIR = getAgentDir();
 
-/** Seed the third-party compaction package config from this tracked pack when absent. */
-function ensureCompactionConfig(): boolean {
-  const target = join(AGENT_DIR, "extensions", "pi-better-compaction", "config.json");
+/** Seed the owner-tunable summarizer config when absent. */
+function ensureNativeSummarizerConfig(): boolean {
+  const target = join(AGENT_DIR, "rig-compact-summarizer.json");
   try {
     if (lstatSync(target).isSymbolicLink()) return false;
     return false;
@@ -19,8 +20,7 @@ function ensureCompactionConfig(): boolean {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
   }
   try {
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, readFileSync(join(HERE, "config", "pi-better-compaction.json")), { flag: "wx", mode: 0o600 });
+    writeFileSync(target, readFileSync(join(HERE, "config", "rig-compact-summarizer.json")), { flag: "wx", mode: 0o600 });
     return true;
   } catch {
     return false;
@@ -28,9 +28,10 @@ function ensureCompactionConfig(): boolean {
 }
 
 export default function (pi: ExtensionAPI) {
-  const seeded = ensureCompactionConfig();
+  const seeded = ensureNativeSummarizerConfig();
   registerHooks(pi);
   registerCompactAt(pi);
+  registerWebSearch(pi);
   pi.registerCommand("rig-status", {
     description: "Report the consolidated agent-rig extension state",
     handler: async (_args, ctx) => {
@@ -38,10 +39,11 @@ export default function (pi: ExtensionAPI) {
       const nativeState = join(AGENT_DIR, "rig-compact-native.json");
       const lines = [
         `agent-rig: ${HERE}`,
-        `compaction config: ${seeded ? "seeded" : "existing"} at ${join(AGENT_DIR, "extensions", "pi-better-compaction", "config.json")}`,
+        `compaction config: ${seeded ? "seeded" : "existing"} at ${join(AGENT_DIR, "rig-compact-summarizer.json")}`,
         `rig-compact config: ${existsSync(compactConfig) ? compactConfig : "default (30%)"}`,
         `native threshold state: ${existsSync(nativeState) ? nativeState : "none"}`,
         "commands: /rig-workflow, /rig-compact status, /rig-status, /rig-review-brief",
+        "tools: web_search",
       ];
       ctx.ui.notify(lines.join("\n"), "info");
     },

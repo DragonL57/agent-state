@@ -63,7 +63,7 @@ const BLOCK_LINES: Record<PrecomputeBlock["kind"], string> = {
 	"threshold-unresolved": "precompute: off (threshold unresolved; use a model with a valid context window)",
 	"gave-up": "precompute: off (compaction stopped)",
 	"compaction-disabled": "precompute: off (pi compaction is disabled in settings)",
-	"native-provider": "precompute: off (better-compaction handles this provider natively)",
+	"native-provider": "precompute: off (native compaction handles this provider natively)",
 };
 
 export function createPrecomputer(options: { summarize: SummarizeFn }): Precomputer {

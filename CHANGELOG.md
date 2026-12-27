@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### TASK-94 Add native web_search and remove upstream compaction package
+
+- Added `extensions/agent-rig/web-search.ts`: native `web_search` tool calling the Exa Search API, with `EXA_API_KEY` / host `exa.apiKey` auth, bounded request timeout and output, and stubbed-fetch check coverage.
+- Removed `npm:@lll9p/pi-better-compaction` from `settings.json` `packages`; `agent-rig` now owns `~/.pi/agent/rig-compact-summarizer.json` and uses Pi's native summarizer for fallback and background precompute.
+- Aligned `extensions/agent-rig/README.md`, root `README.md`, `framework/architecture.md`, `~/.pi/agent/HARNESS.md`, and `check.mjs` (23 groups).
+
 ### TASK-93 Inherit the session model for compaction
 
 - Set `compactionModel` to `null` in the tracked seed config and the live host config, so fallback compaction and background precompute inherit the active session model instead of pinning a fixed provider model.

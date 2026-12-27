@@ -11,7 +11,7 @@ type ThinkingLevel = NonNullable<ExtensionContext["thinkingLevel"]>;
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const RESPONSES_COMPACT_CAPABLE_APIS = ["openai-responses", "openai-codex-responses"] as const;
 const ANTHROPIC_MESSAGES_API = "anthropic-messages";
-const NATIVE_PROVIDER_DETAIL = "better-compaction handles this provider natively";
+const NATIVE_PROVIDER_DETAIL = "native compaction handles this provider natively";
 
 export interface PrecomputeSummarizer {
 	availability(
@@ -82,9 +82,6 @@ function parseResponsesCompactApis(value: unknown): string[] | undefined {
 	return accepted;
 }
 
-// Mirrors the read-only config parsing of @lll9p/pi-better-compaction 0.7.4
-// src/config.ts and src/types.ts for the keys that choose the precompute route.
-// Re-pin and retest this mirror when better-compaction updates.
 function loadConfig(configPath: string): SummarizerConfig {
 	const config = defaultConfig();
 	const raw = readRawConfig(configPath);
@@ -145,7 +142,7 @@ function filterHeaders(headers: Record<string, string | null> | undefined): Reco
 }
 
 export function createDefaultSummarizer(options: SummarizerOptions): PrecomputeSummarizer {
-	const configPath = options.configPath ?? join(getAgentDir(), "extensions/pi-better-compaction/config.json");
+	const configPath = options.configPath ?? join(getAgentDir(), "rig-compact-summarizer.json");
 	const compactFn = options.compactFn ?? compact;
 
 	const availability: PrecomputeSummarizer["availability"] = (ctx) => {

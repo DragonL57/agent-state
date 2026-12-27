@@ -18,7 +18,7 @@ Modulator's four event points are `start`, `tool_call`, `tool_result`, and `fini
 | --- | --- | --- | --- |
 | 1. Contract | What holds in every session? | [writing.md](writing.md), [security.md](security.md) | `~/.pi/agent/AGENTS.md`, `agents/*.md`, `skills/*` |
 | 2. Flow | What is the next node and stop? | [workflow.md](workflow.md), [design.md](design.md) | Main-session orchestrator; reviewer cards |
-| 3. Context economy | What evidence enters the model? | [context.md](context.md), [compaction.md](compaction.md) | `extensions/agent-rig/compact/`, `@lll9p/pi-better-compaction`, hook output transforms |
+| 3. Context economy | What evidence enters the model? | [context.md](context.md), [compaction.md](compaction.md) | `extensions/agent-rig/compact/`, `extensions/agent-rig/web-search.ts`, hook output transforms |
 | 4. Runtime reflexes | What reacts to a host event? | [harness.md](harness.md) | `extensions/agent-rig/hooks.ts` |
 | 5. Independent judgment | Who checks the work? | [roles.md](roles.md), [verification.md](verification.md) | Whole-diff review briefs, held checks |
 | 6. Trust | Who authorizes irreversible steps? | [security.md](security.md) | Owner gates, sensitive paths |
