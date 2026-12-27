@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { ROOT_SEARCH_RE, shellSourceWrite, validateBash } from "./guard.ts";
+import { ROOT_SEARCH_RE, shellSourceWrite, shellcheckError, validateBash } from "./guard.ts";
 import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -385,23 +384,6 @@ export default function (pi: ExtensionAPI) {
   const getState = () => states.get(pi)!;
 
   pi.on("session_start", () => { states.set(pi, freshState()); });
-
-  function firstReason(text: string): string {
-    return redactText(text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2).join(" | ")).slice(0, 320);
-  }
-
-  function shellcheckError(command: string): string | undefined {
-    try {
-      execFileSync("shellcheck", ["--severity=error", "--shell=bash", "-"], {
-        input: command, timeout: SYNTAX_TIMEOUT_MS, maxBuffer: SYNTAX_MAX_BYTES, stdio: ["pipe", "ignore", "pipe"],
-      });
-      return undefined;
-    } catch (error) {
-      const err = error as { code?: string; stderr?: Buffer | string; killed?: boolean };
-      if (err.code === "ENOENT") return "shellcheck is not installed. Install shellcheck or unset LEAN_HARNESS_SHELLCHECK.";
-      return firstReason(String(err.stderr ?? "")) || (err.killed ? "syntax check timed out" : "shellcheck rejected the command");
-    }
-  }
 
   function shouldRefuse(state: State, cmd: string): string | undefined {
     if (!enabledRules.has("bash-guard") && !enabledRules.has("bash-style") && !enabledRules.has("block-root-traversal")) return undefined;

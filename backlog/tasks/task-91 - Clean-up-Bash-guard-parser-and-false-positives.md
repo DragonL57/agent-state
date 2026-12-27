@@ -13,13 +13,13 @@ ordinal: 86000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Replace ad-hoc tokenizers with one zero-dependency shell parser in guard.ts, fix live false positives (2>&1 use-edit-tools, python3 -c, curl|python3 data pipe), add change-input timeout note, opt-in ShellCheck error gate, two-sided check corpus, aligned docs.
+Replace ad-hoc tokenizers with one zero-dependency shell parser in guard.ts, fix live false positives (2>&1 use-edit-tools, python3 -c, curl|python3 data pipe), opt-in ShellCheck error gate, two-sided check corpus, aligned docs.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Benign commands (2>&1, python3 -c, curl|python3) pass the guard without false refusal
-- [x] #2 One parser drives syntax policy, destructive/root policy, and source-write detection; all TASK-90 adversarial cases still block
+- [x] #2 One zero-dependency parser drives destructive/root policy and source-write detection while `bash -n` decides syntax; all TASK-90 adversarial cases still block
 - [x] #3 Opt-in ShellCheck error gate fails closed with actionable message
 - [x] #4 tsc and expanded check.mjs pass; real Pi loads clean; docs aligned
 <!-- AC:END -->
