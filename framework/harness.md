@@ -13,6 +13,8 @@ The same project marks its own open question: whether pure trigger timing with f
 
 ## The four event points
 
+![Four events, capabilities, and gate bounds](diagrams/rig-events.svg)
+
 Modulator's adapter contract names four events the host emits to the rule engine (`schema/event.schema.json`):
 
 | Event | Moment | What the runtime can know |
@@ -104,6 +106,8 @@ The port is a review form, not a new role: a failing test is a checkable finding
 Generalize: after a failed fix attempt, hand the next attempt the diffs tried and the exact failure lines, not the model's prior diagnosis. See [context.md](context.md).
 
 ### Cheap recovery reminders
+
+![Pre-execution Bash guard](diagrams/rig-bash-guard.svg)
 
 These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 

@@ -14,6 +14,8 @@ Modulator's four event points are `start`, `tool_call`, `tool_result`, and `fini
 
 ## Seven layers, one loop
 
+![Seven layers of the rig](diagrams/rig-layers.svg)
+
 | Layer | Question | Canonical home | Live rig component |
 | --- | --- | --- | --- |
 | 1. Contract | What holds in every session? | [writing.md](writing.md), [security.md](security.md) | `~/.pi/agent/AGENTS.md`, `agents/*.md`, `skills/*` |
@@ -47,7 +49,15 @@ Modulator's four event points are `start`, `tool_call`, `tool_result`, and `fini
 | Owner gates + fail-closed activation | Irreversible action, load | `security.md`, `hooks.ts` | Unapproved host changes; silent capability downgrade |
 | Measurement loop | After a change | `heuristics.md`, `verification.md` | Defaulting an unmeasured rule |
 
-The order is the logic. Contract sets intent. Reflexes remove friction. Context economy keeps evidence fresh. Gates hold the finish until a check runs on the current revision. Reviewers judge the whole diff. The owner authorizes irreversible steps.
+The order is the logic:
+
+1. Contract sets intent.
+2. Flow names the exit check.
+3. Context economy keeps evidence fresh.
+4. Reflexes remove local friction without a model call.
+5. Gates hold the finish until a check runs on the current revision.
+6. Reviewers judge the whole diff plus affected callers, wrappers, and signature headers.
+7. The owner authorizes irreversible steps, and measurement decides which rules stay.
 
 [harness-engineering.md](harness-engineering.md) maps these seven layers onto the five harness subsystems (Instructions, State, Verification, Scope, Lifecycle) and names the enforcement ladder when an agent drifts from the workflow: zero-token hook recovery, held finish gates, then measured rule changes.
 

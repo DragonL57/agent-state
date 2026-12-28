@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 360" role="img" aria-label="Pre-execution Bash guard flow">
+  <title>Pre-execution Bash guard flow</title>
+  <rect width="780" height="360" fill="#ffffff"/>
+  <style>
+    .box { fill: #f4f7fb; stroke: #355c7d; stroke-width: 2; rx: 8; }
+    .stop { fill: #fff4e8; stroke: #b96a2b; stroke-width: 2; rx: 8; }
+    .ok { fill: #f0faf2; stroke: #2f7d4f; stroke-width: 2; rx: 8; }
+    .h { font: bold 14px sans-serif; fill: #17324d; }
+    .b { font: 12px sans-serif; fill: #3b5266; }
+    .m { font: 11px monospace; fill: #6b7f93; }
+    .arrow { stroke: #355c7d; stroke-width: 2; fill: none; marker-end: url(#head); }
+  </style>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#355c7d"/>
+    </marker>
+  </defs>
+  <text x="30" y="32" class="h" style="font-size:19px">Pre-execution Bash guard</text>
+
+  <rect class="box" x="30" y="55" width="200" height="70"/>
+  <text x="44" y="80" class="h">bash tool call</text>
+  <text x="44" y="102" class="m">input.command</text>
+
+  <rect class="box" x="270" y="55" width="220" height="70"/>
+  <text x="284" y="80" class="h">1. bash -n (stdin)</text>
+  <text x="284" y="102" class="m">2s, 256 KiB, fixed argv</text>
+
+  <rect class="stop" x="530" y="55" width="220" height="70"/>
+  <text x="544" y="80" class="h">bash-syntax</text>
+  <text x="544" y="102" class="m">block + redacted parser line</text>
+
+  <rect class="box" x="270" y="160" width="220" height="70"/>
+  <text x="284" y="185" class="h">2. one shell parser</text>
+  <text x="284" y="207" class="m">quotes, pipes, heredocs, wrappers</text>
+
+  <rect class="stop" x="530" y="160" width="220" height="70"/>
+  <text x="544" y="185" class="h">bash-guard / block-root</text>
+  <text x="544" y="207" class="m">owner gate: always block</text>
+
+  <rect class="box" x="270" y="265" width="220" height="70"/>
+  <text x="284" y="290" class="h">3. bash-style check</text>
+  <text x="284" y="312" class="m">5/session, 1 per state</text>
+
+  <rect class="ok" x="530" y="265" width="220" height="70"/>
+  <text x="544" y="290" class="h">run with timeout</text>
+  <text x="544" y="312" class="m">120 / 600 / 1800 seconds</text>
+
+  <path class="arrow" d="M 230 90 L 270 90"/>
+  <path class="arrow" d="M 490 90 L 530 90"/>
+  <path class="arrow" d="M 380 125 L 380 160"/>
+  <path class="arrow" d="M 490 195 L 530 195"/>
+  <path class="arrow" d="M 380 230 L 380 265"/>
+  <path class="arrow" d="M 490 300 L 530 300"/>
+  <text x="30" y="350" class="m">Opt-in RIG_SHELLCHECK=1 adds a semantic --severity=error gate; it fails closed if missing.</text>
+</svg>

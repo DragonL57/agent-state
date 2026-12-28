@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 420" role="img" aria-label="Four Pi events and bounded gate responses">
+  <title>Four Pi events and bounded gate responses</title>
+  <rect width="820" height="420" fill="#ffffff"/>
+  <style>
+    .box { fill: #f4f7fb; stroke: #355c7d; stroke-width: 2; rx: 8; }
+    .gate { fill: #fff4e8; stroke: #b96a2b; stroke-width: 2; rx: 8; }
+    .h { font: bold 15px sans-serif; fill: #17324d; }
+    .b { font: 13px sans-serif; fill: #3b5266; }
+    .m { font: 12px monospace; fill: #6b7f93; }
+    .arrow { stroke: #355c7d; stroke-width: 2; fill: none; marker-end: url(#head); }
+  </style>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#355c7d"/>
+    </marker>
+  </defs>
+  <text x="30" y="32" class="h" style="font-size:19px">Four events, five capabilities, bounded refusals</text>
+
+  <rect class="box" x="30" y="55" width="350" height="64"/>
+  <text x="46" y="79" class="h">1. before_agent_start</text>
+  <text x="46" y="101" class="m">tell: one status line per session</text>
+
+  <rect class="box" x="30" y="135" width="350" height="64"/>
+  <text x="46" y="159" class="h">2. tool_call</text>
+  <text x="46" y="181" class="m">change_input, refuse_call</text>
+
+  <rect class="box" x="30" y="215" width="350" height="64"/>
+  <text x="46" y="239" class="h">3. tool_result</text>
+  <text x="46" y="261" class="m">tell, change_output</text>
+
+  <rect class="gate" x="30" y="295" width="350" height="64"/>
+  <text x="46" y="319" class="h">4. agent_before_settle</text>
+  <text x="46" y="341" class="m">refuse_finish: verify on current revision</text>
+
+  <rect class="box" x="440" y="55" width="350" height="140"/>
+  <text x="456" y="79" class="h">Response precedence</text>
+  <text x="456" y="105" class="b">1. refuse  (block the action)</text>
+  <text x="456" y="129" class="b">2. change  (fix input or output)</text>
+  <text x="456" y="153" class="b">3. review  (independent session)</text>
+  <text x="456" y="177" class="b">4. tell    (inject a note)</text>
+
+  <rect class="gate" x="440" y="215" width="350" height="144"/>
+  <text x="456" y="239" class="h">Gate bounds (not workload caps)</text>
+  <text x="456" y="265" class="b">3 finish holds per session</text>
+  <text x="456" y="289" class="b">5 style refusals per session</text>
+  <text x="456" y="313" class="b">1 hold per unresolved state</text>
+  <text x="456" y="337" class="b">Owner-gate safety denials: always block</text>
+
+  <path class="arrow" d="M 380 87 L 440 87"/>
+  <path class="arrow" d="M 380 167 L 440 167"/>
+  <path class="arrow" d="M 380 247 L 440 247"/>
+  <path class="arrow" d="M 380 327 L 440 327"/>
+  <text x="30" y="390" class="m">Missing capability: rule omitted and named on load (fail closed).</text>
+</svg>

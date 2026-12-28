@@ -29,6 +29,11 @@
 - Added `framework/playbooks/` with a trigger router and seven sourced domain and workflow playbooks.
 - Wired progressive playbook loading into `framework/README.md`, `workflow.md`, `roles.md`, `heuristics.md`, and root `README.md`; recorded the narrow conditional fan-out trial in `backlog/decisions/decision-24`.
 
+### TASK-95 diagrams and explicit item lists
+
+- Added three SVG diagrams (`framework/diagrams/rig-layers.svg`, `rig-events.svg`, `rig-bash-guard.svg`) embedded in `framework/architecture.md` and `framework/harness.md`.
+- Spelled out every grouped rule and the seven-layer order as explicit numbered or bulleted items.
+
 - Indexed `agent-rig` and all 15 needed upstream packages in `extensions/index.json`, with pinned versions, licenses, roles, and replication mode; recorded the index-only choice in `backlog/decisions/decision-23`.
 - Removed `https://github.com/5omeOtherGuy/pi-mistral-subscription` from `settings.json` `packages` and `extensions/index.json` at the owner's request; 14 packages remain (9 install-by-source, 5 host-runtime).
 ### TASK-94 Add native web_search and remove upstream compaction package

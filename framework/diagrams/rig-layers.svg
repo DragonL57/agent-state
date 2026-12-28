@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560" role="img" aria-label="Seven layers of the rig">
+  <title>Seven layers of the rig</title>
+  <rect width="760" height="560" fill="#ffffff"/>
+  <style>
+    .box { fill: #f4f7fb; stroke: #355c7d; stroke-width: 2; rx: 8; }
+    .layer { font: bold 15px sans-serif; fill: #17324d; }
+    .desc { font: 13px sans-serif; fill: #3b5266; }
+    .tag { font: 12px monospace; fill: #6b7f93; }
+    .arrow { stroke: #355c7d; stroke-width: 2; fill: none; marker-end: url(#head); }
+  </style>
+  <defs>
+    <marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#355c7d"/>
+    </marker>
+  </defs>
+  <text x="30" y="32" class="layer" style="font-size:19px">Seven layers, one loop</text>
+
+  <rect class="box" x="30" y="50" width="700" height="58"/>
+  <text x="46" y="74" class="layer">1. Contract - What holds in every session?</text>
+  <text x="46" y="95" class="tag">AGENTS.md, agents/*.md, skills/* | writing.md, security.md</text>
+
+  <rect class="box" x="30" y="122" width="700" height="58"/>
+  <text x="46" y="146" class="layer">2. Flow - What is the next node and the stop?</text>
+  <text x="46" y="167" class="tag">Orchestrator, reviewer cards | workflow.md, design.md</text>
+
+  <rect class="box" x="30" y="194" width="700" height="58"/>
+  <text x="46" y="218" class="layer">3. Context economy - What evidence enters the model?</text>
+  <text x="46" y="239" class="tag">compact/, web-search.ts, output transforms | context.md, compaction.md</text>
+
+  <rect class="box" x="30" y="266" width="700" height="58"/>
+  <text x="46" y="290" class="layer">4. Runtime reflexes - What reacts to a host event?</text>
+  <text x="46" y="311" class="tag">hooks.ts, guard.ts, redact.ts | harness.md</text>
+
+  <rect class="box" x="30" y="338" width="700" height="58"/>
+  <text x="46" y="362" class="layer">5. Independent judgment - Who checks the work?</text>
+  <text x="46" y="383" class="tag">Whole-diff review, /rig-review-brief | roles.md, verification.md</text>
+
+  <rect class="box" x="30" y="410" width="700" height="58"/>
+  <text x="46" y="434" class="layer">6. Trust - Who authorizes irreversible steps?</text>
+  <text x="46" y="455" class="tag">Owner gates, sensitive paths | security.md</text>
+
+  <rect class="box" x="30" y="482" width="700" height="58"/>
+  <text x="46" y="506" class="layer">7. Measurement - How does a rule earn its place?</text>
+  <text x="46" y="527" class="tag">RIG_MODE=observe, tuning records | heuristics.md, verification.md</text>
+
+  <path class="arrow" d="M 380 108 L 380 122"/>
+  <path class="arrow" d="M 380 180 L 380 194"/>
+  <path class="arrow" d="M 380 252 L 380 266"/>
+  <path class="arrow" d="M 380 324 L 380 338"/>
+  <path class="arrow" d="M 380 396 L 380 410"/>
+  <path class="arrow" d="M 380 468 L 380 482"/>
+  <path class="arrow" d="M 748 511 C 772 511, 772 79, 748 79"/>
+  <text x="30" y="554" class="desc">Measurement feeds back into the contract; no workload caps anywhere.</text>
+</svg>
