@@ -12,7 +12,12 @@
 - Added `plan-before-edit` to `extensions/agent-rig/hooks.ts`.
 - Aligned the `before_agent_start` banner with routed playbooks and the plan and tracker step.
 - Extended `check.mjs` to 25 groups, including redaction checks on chained notes.
-- Aligned `framework/harness.md` with `green-checkpoint` participating in the finish hold.
+- Added `plan-continuous`, `plan-turn-nudge`, and `plan-finish-hold` to `extensions/agent-rig/hooks.ts`: evidence-derived `plan-step` marks advising exact `todo(update ...)` calls, drift warnings, `turn_end` escalation on persistent drift, and a finish hold on unmarked progress.
+- Updated the `before_agent_start` banner to the research -> plan -> review -> execute sequence with plan revision on new context and an explicit local todo requirement.
+- Fixed `extensions/agent-rig/guard.ts` `extractHeredocs` to index delimiter lines and track line numbers incrementally, removing two quadratic scans on the bash hot path.
+- Capped `guard.ts` `policyReason` recursion depth at 8, indexed heredoc delimiter lines, and grep-indexed segments by line to remove quadratic and exponential stalls on the bash guard path; `boundedBashWrite` shares `SYNTAX_MAX_BYTES` from `guard.ts`.
+- Declared `refuse_finish` for `plan-turn-nudge` and gated the check-based hold on `verify-after-edit` or `blocked-check-finish` so rule selection fails closed.
+- Extended `check.mjs` to 34 groups and aligned `framework/harness.md`, `framework/harness-engineering.md`, `framework/heuristics.md`, `extensions/agent-rig/README.md`, `skills/agent-state/SKILL.md`, and `~/.pi/agent/HARNESS.md`.
 - Added watched staging patterns and the colon reveal from humanizer issue #399 to `framework/writing.md` → "Use plain human writing".
 - Cited [blader/humanizer](https://github.com/blader/humanizer) and installed `humanizer` as a thin skill.
 - Added `framework/harness-engineering.md` with five harness subsystems, four context operations, skills hosting, agent coordination, and the Modulator enforcement ladder.

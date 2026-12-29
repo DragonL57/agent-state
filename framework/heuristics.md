@@ -45,6 +45,7 @@ See [Early compaction](compaction.md) for apply, freshness, fallback, and stop r
 - Live speedup from leaner workflow effort is UNVERIFIED.
 - Live latency and token cost for background summaries are UNVERIFIED.
 - Actual assignment counts require accurate task records.
+- Live effect of `plan-continuous`, `plan-turn-nudge`, and `plan-finish-hold` on the current model is UNVERIFIED; screen with `RIG_MODE=observe` and record a paired comparison before treating the nudges as proven.
 
 ## Tuning record
 

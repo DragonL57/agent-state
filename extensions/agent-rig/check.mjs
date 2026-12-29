@@ -696,4 +696,313 @@ assert.ok(api.notices.some((m) => m.includes("250k")), "rig-compact.json must be
   assert.equal(compacted.structuredContent, undefined);
 }
 
-console.log("agent-rig: 25 groups passed");
+
+function todoRes(tasks) {
+  return res("todo", { action: "update" }, "ok", false, {
+    details: { action: "update", params: {}, tasks, nextId: tasks.length + 1 },
+  });
+}
+
+function planNotes(result) {
+  return result?.content.map((c) => c.text).join("\n") ?? "";
+}
+
+// 26. start-of-run sequence: research -> plan -> review -> execute, revise on new context
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const startApi = await load();
+  const out = await startApi.handlers["before_agent_start"][0]({ type: "before_agent_start", messageType: "user", prompt: "build a feature" });
+  const text = out?.message?.content ?? "";
+  assert.match(text, /research first/i);
+  assert.match(text, /write a short plan/i);
+  assert.match(text, /review the plan/i);
+  assert.match(text, /then execute/i);
+  assert.match(text, /revise the plan/i);
+  assert.match(text, /do not veer off the plan/i);
+  assert.equal(await startApi.handlers["before_agent_start"][0]({ type: "before_agent_start", messageType: "user", prompt: "again" }), undefined);
+}
+
+// 27. continuous step marking derives from todo snapshot and edit evidence
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const markApi = await load();
+  await markApi.handlers["tool_result"][0](todoRes([
+    { id: 1, subject: "Update hooks.ts", status: "in_progress" },
+    { id: 2, subject: "Update check.mjs", status: "pending" },
+  ]));
+  const note = await markApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  assert.match(planNotes(note), /plan-step:/, "must nudge to mark the evidenced step");
+  assert.match(planNotes(note), /todo\(update id=1 status=completed\)/, "must name the exact mark call");
+  const again = await markApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  assert.equal(again, undefined, "must not repeat the same unresolved mark nudge");
+}
+
+// 28. drift verdicts: skip-ahead, out-of-scope, stale marks, unrevised plan, recovery on plan update
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const driftApi = await load();
+  await driftApi.handlers["tool_result"][0](todoRes([
+    { id: 1, subject: "Write hooks.ts", status: "pending" },
+    { id: 2, subject: "Write check.mjs", status: "pending" },
+  ]));
+  const jumped = await driftApi.handlers["tool_result"][0](res("write", { path: "check.mjs" }, "ok"));
+  assert.match(planNotes(jumped), /plan-skip-ahead:/, "must warn about pending earlier step");
+  assert.match(planNotes(jumped), /step 1/, "must name the pending step");
+
+  const outside = await driftApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok"));
+  assert.match(planNotes(outside), /plan-out-of-scope:/, "must warn on out-of-plan file");
+  assert.match(planNotes(outside), /extra\.md/);
+  assert.match(planNotes(outside), /revise the plan/i);
+
+  const repeated = await driftApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok"));
+  assert.ok(!planNotes(repeated).includes("plan-out-of-scope:"), "one warning per unresolved scope state");
+
+  const stale = await driftApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok"));
+  assert.match(planNotes(stale), /plan-stale-marks:/, "must nudge after several calls without a todo update");
+
+  await driftApi.handlers["tool_result"][0](todoRes([
+    { id: 1, subject: "Write hooks.ts", status: "completed" },
+    { id: 2, subject: "Write check.mjs", status: "completed" },
+    { id: 3, subject: "Write extra.md", status: "in_progress" },
+  ]));
+  const recovered = await driftApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok"));
+  assert.ok(!planNotes(recovered).includes("plan-out-of-scope:"), "revising the plan clears scope drift");
+
+  const doneApi = await load();
+  await doneApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Write hooks.ts", status: "completed" }]));
+  const unrevised = await doneApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok"));
+  assert.match(planNotes(unrevised), /plan-unrevised:/, "must nudge to revise a finished plan when edits continue");
+}
+
+// 29. turn_end escalation and plan-aware finish hold, both bounded
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const turnApi = await load();
+  await turnApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await turnApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  const turnEnd = (api) => api.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false });
+  assert.equal(await turnEnd(turnApi), undefined, "first drifted turn stays quiet");
+  const nudge = await turnEnd(turnApi);
+  assert.equal(nudge.continue, true, "must force a continuation on persistent drift");
+  assert.match(nudge.entries.at(-1).content, /revise the plan/i);
+  assert.equal(await turnEnd(turnApi), undefined, "one escalation per unresolved drift state");
+  const held = await hold(turnApi);
+  assert.equal(held.continue, true, "plan finish hold must force continuation");
+  assert.match(held.entries.at(-1).content, /Plan/, "finish hold names unmarked plan progress");
+  assert.match(held.entries.at(-1).content, /step 1/);
+}
+
+// 30. observe mode logs plan verdicts without injecting bytes; RIG_RULES fails closed
+{
+  delete process.env.RIG_RULES;
+  process.env.RIG_MODE = "observe";
+  const obsPlanDir = mkdtempSync(join(tmpdir(), "rig-observe-plan-"));
+  process.env.RIG_STATE_DIR = obsPlanDir;
+  const obsApi = await load();
+  await obsApi.handlers["tool_result"][0](todoRes([
+    { id: 1, subject: "Write hooks.ts", status: "pending" },
+    { id: 2, subject: "Write check.mjs", status: "pending" },
+  ]));
+  assert.equal(await obsApi.handlers["tool_result"][0](res("write", { path: "check.mjs" }, "ok")), undefined);
+  assert.equal(await obsApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok")), undefined);
+  const logged = readdirSync(obsPlanDir).filter((f) => f.startsWith("observe-") && f.endsWith(".jsonl"))
+    .map((f) => readFileSync(join(obsPlanDir, f), "utf8")).join("\n");
+  rmSync(obsPlanDir, { recursive: true, force: true });
+  delete process.env.RIG_STATE_DIR;
+  assert.ok(logged.includes("plan-out-of-scope"), "observe logs scope drift");
+  assert.ok(logged.includes("plan-skip-ahead"), "observe logs skip-ahead");
+  delete process.env.RIG_MODE;
+
+  process.env.RIG_RULES = "plan-continuous,plan-turn-nudge,plan-finish-hold";
+  const scopedApi = await load();
+  assert.equal(scopedApi.handlers["turn_end"].length, 2, "plan-turn-nudge adds its own turn_end hook");
+  process.env.RIG_RULES = "plan-continuous,verify-after-edit";
+  const noPlanHoldApi = await load();
+  assert.equal(noPlanHoldApi.handlers["turn_end"].length, 1, "disabling plan-turn-nudge removes its turn_end hook");
+  await noPlanHoldApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await noPlanHoldApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  const heldWithoutPlanRule = await hold(noPlanHoldApi);
+  assert.equal(heldWithoutPlanRule.continue, true, "check hold still applies without plan-finish-hold");
+  assert.match(heldWithoutPlanRule.entries.at(-1).content, /source changed after the last completed check/);
+  assert.ok(!heldWithoutPlanRule.entries.at(-1).content.includes("Plan:"), "disabling plan-finish-hold removes the plan hold");
+  delete process.env.RIG_RULES;
+}
+// 31. bounded plan inputs, observe turn-end logging, warning-only out-of-scope
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+
+  const boundedApi = await load();
+  const huge = "x".repeat(4000);
+  const manyTasks = Array.from({ length: 60 }, (_, i) => ({
+    id: i + 1, subject: `Step ${i + 1} ${"a.ts ".repeat(30)}`, description: huge, status: "pending",
+  }));
+  await boundedApi.handlers["tool_result"][0](todoRes(manyTasks));
+  const boundedNote = await boundedApi.handlers["tool_result"][0](res("write", { path: "a.ts" }, "ok"));
+  assert.match(planNotes(boundedNote), /plan-step:/, "oversized plan still emits a step mark");
+  assert.ok(planNotes(boundedNote).length < 1000, "step note must stay bounded");
+  assert.ok(!planNotes(boundedNote).includes("x".repeat(50)), "huge description must not enter notes");
+  const t0 = Date.now();
+  const bigBash = await boundedApi.handlers["tool_result"][0](res("bash", { command: "<<A\n".repeat(50000) }, "ok"));
+  assert.equal(bigBash, undefined);
+  assert.ok(Date.now() - t0 < 1500, "many heredocs must not stall the event loop");
+  const noPlanApi = await load();
+  const t1 = Date.now();
+  await noPlanApi.handlers["tool_result"][0](res("bash", { command: "<<A\n".repeat(150000) }, "ok"));
+  assert.ok(Date.now() - t1 < 1500, "firingRules must bound large bash commands");
+
+  const warnApi = await load();
+  await warnApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await warnApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  await warnApi.handlers["tool_result"][0](res("bash", { command: "npm test" }, "ok"));
+  const heldWarn = await hold(warnApi);
+  assert.equal(heldWarn.continue, true, "plan-only finish hold must force continuation");
+  assert.match(heldWarn.entries.at(-1).content, /plan progress is unmarked/);
+  assert.ok(!heldWarn.entries.at(-1).content.includes("out-of-plan"), "out-of-scope is not a finish hold");
+  const proseApi = await load();
+  await proseApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Review the plan and run checks", status: "completed" }]));
+  await proseApi.handlers["tool_result"][0](res("write", { path: "extra.md" }, "ok"));
+  assert.ok(!planNotes(await proseApi.handlers["tool_result"][0](res("write", { path: "extra2.md" }, "ok"))).includes("plan-out-of-scope:"),
+    "prose-only step yields no path drift warning");
+  const proseTurnEnd = () => proseApi.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false });
+  assert.equal(await proseTurnEnd(), undefined);
+  assert.equal(await proseTurnEnd(), undefined, "prose-only plan must not force continuation on suppressed out-of-scope drift");
+
+  const pathApi = await load();
+  await pathApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update src/hooks.ts", status: "in_progress" }]));
+  const wrongPath = await pathApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  assert.match(planNotes(wrongPath), /plan-out-of-scope:/, "reverse suffix must not count as a match");
+
+  process.env.RIG_MODE = "observe";
+  const obsTurnDir = mkdtempSync(join(tmpdir(), "rig-observe-turn-"));
+  process.env.RIG_STATE_DIR = obsTurnDir;
+  const obsTurn = await load();
+  await obsTurn.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await obsTurn.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  assert.equal(obsTurn.handlers["turn_end"].length, 2, "observe registers the turn_end observer");
+  assert.equal(await obsTurn.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false }), undefined);
+  assert.equal(await obsTurn.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false }), undefined, "observe must never force continuation on persistent drift");
+  const logged = readdirSync(obsTurnDir)
+    .filter((f) => f.startsWith("observe-") && f.endsWith(".jsonl"))
+    .map((f) => readFileSync(join(obsTurnDir, f), "utf8")).join("\n");
+  assert.ok(logged.includes("plan-turn-nudge"), "observe logs turn-end drift");
+  rmSync(obsTurnDir, { recursive: true, force: true });
+  delete process.env.RIG_STATE_DIR;
+  delete process.env.RIG_MODE;
+}
+// 32. cleared plans, hold-key transitions, and redaction of untrusted strings
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+
+  const clearedApi = await load();
+  await clearedApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await clearedApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  await clearedApi.handlers["tool_result"][0](todoRes([]));
+  await clearedApi.handlers["tool_result"][0](res("bash", { command: "npm test" }, "ok"));
+  assert.equal(await hold(clearedApi), undefined, "clearing all todos drops stale plan drift");
+
+  const keyApi = await load();
+  await keyApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await keyApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  const firstHold = await hold(keyApi);
+  assert.match(firstHold.entries.at(-1).content, /source changed after the last completed check/);
+  await keyApi.handlers["tool_result"][0](res("bash", { command: "npm test" }, "ok"));
+  const secondHold = await hold(keyApi);
+  assert.equal(secondHold?.continue, true, "clearing the check gate must not bypass the plan hold");
+  assert.match(secondHold.entries.at(-1).content, /plan progress is unmarked/);
+
+  const secretApi = await load();
+  await secretApi.handlers["tool_result"][0](res("write", { path: "draft.md" }, "ok"));
+  await secretApi.handlers["tool_result"][0](res("bash", { command: "npm test --token=SUPERSECRETVALUE1234", timeout: 5 }, "command not found", true));
+  const secretHold = await hold(secretApi);
+  assert.ok(!secretHold.entries.at(-1).content.includes("SUPERSECRETVALUE1234"), "blocked command secrets must be redacted");
+  assert.match(secretHold.entries.at(-1).content, /Blocked command:/, "blocked check must be recorded before testing redaction");
+}
+// 33. structuredContent fallback, independent rules, cap, remedy, redaction, multi-path steps
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+
+  const fallbackApi = await load();
+  await fallbackApi.handlers["tool_result"][0](res("todo", { action: "update" }, "ok", false, {
+    structuredContent: { details: { tasks: [{ id: 1, subject: "Update hooks.ts", status: "in_progress" }] } },
+  }));
+  assert.match(planNotes(await fallbackApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"))), /plan-step:/,
+    "structuredContent fallback parses todo snapshot");
+
+  const cappedApi = await load();
+  for (let i = 1; i <= 3; i++) {
+    await cappedApi.handlers["tool_result"][0](todoRes([
+      { id: i, subject: `Step ${i} hooks.ts`, status: "in_progress" },
+    ]));
+    await cappedApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+    const first = await cappedApi.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false });
+    const second = await cappedApi.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false });
+    if (i < 3) assert.equal(second?.continue, true, `distinct drift state ${i} escalates`);
+    else assert.equal(first ?? second, undefined, "session cap stops further turn continuations");
+  }
+
+  process.env.RIG_RULES = "plan-turn-nudge,plan-finish-hold";
+  const composedApi = await load();
+  await composedApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await composedApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  assert.equal(await composedApi.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false }), undefined);
+  assert.equal((await composedApi.handlers["turn_end"][0]({ type: "turn_end", entries: [], continue: false }))?.continue, true,
+    "turn escalation works without plan-continuous");
+  await composedApi.handlers["tool_result"][0](res("bash", { command: "npm test" }, "ok"));
+  assert.match((await hold(composedApi)).entries.at(-1).content, /unmarked progress/,
+    "finish hold works without plan-continuous");
+  delete process.env.RIG_RULES;
+
+  const remedyApi = await load();
+  await remedyApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await remedyApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  await remedyApi.handlers["tool_result"][0](res("bash", { command: "npm test" }, "ok"));
+  const beforeRemedy = await hold(remedyApi);
+  assert.match(beforeRemedy.entries.at(-1).content, /unmarked progress/, "plan hold before remedy");
+  await remedyApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "completed" }]));
+  assert.equal(await hold(remedyApi), undefined, "marking the step completed clears the hold");
+
+  const redactApi = await load();
+  await redactApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Fix api_key=SUPERSECRETVALUE1234", description: "Edit hooks.ts", status: "in_progress" }]));
+  const secretNote = planNotes(await redactApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok")));
+  assert.ok(!secretNote.includes("SUPERSECRETVALUE1234"), "todo subject secrets must not leak into notes");
+  assert.match(secretNote, /plan-step:/, "redacted todo subject still yields a step mark");
+  const secretHold = await hold(redactApi);
+  assert.ok(!secretHold.entries.at(-1).content.includes("SUPERSECRETVALUE1234"), "todo subject secrets must not leak into holds");
+
+  const multiPathApi = await load();
+  await multiPathApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts and check.mjs", status: "in_progress" }]));
+  assert.equal(await multiPathApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok")), undefined,
+    "multi-path step not marked after one path");
+  assert.match(planNotes(await multiPathApi.handlers["tool_result"][0](res("write", { path: "check.mjs" }, "ok"))), /plan-step:/,
+    "multi-path step marked once all paths have evidence");
+}
+// 34. bounded nested shell parsing and isolated plan-finish-hold rule
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const { validateBash } = await import(join(rigSrc, "guard.ts"));
+  const nested = Array.from({ length: 70 }, (_, i) => `bash <<D${i}\ntrue\nD${i}\n`).join("");
+  const inline = "bash -c ".repeat(100) + "true";
+  const t0 = Date.now();
+  validateBash(nested);
+  validateBash(inline);
+  assert.ok(Date.now() - t0 < 1500, "nested shell input must not stall the guard");
+
+  process.env.RIG_RULES = "plan-finish-hold";
+  const planOnlyApi = await load();
+  await planOnlyApi.handlers["tool_result"][0](todoRes([{ id: 1, subject: "Update hooks.ts", status: "in_progress" }]));
+  await planOnlyApi.handlers["tool_result"][0](res("write", { path: "hooks.ts" }, "ok"));
+  const planOnlyHold = await hold(planOnlyApi);
+  assert.match(planOnlyHold.entries.at(-1).content, /plan progress is unmarked/);
+  assert.ok(!planOnlyHold.entries.at(-1).content.includes("source changed after the last completed check"),
+    "plan-finish-hold alone must not emit a check hold");
+  delete process.env.RIG_RULES;
+}
+console.log("agent-rig: 34 groups passed");

@@ -5,6 +5,7 @@ import { redactText } from "./redact.ts";
 export const SYNTAX_TIMEOUT_MS = 2000;
 export const SYNTAX_MAX_BYTES = 256 * 1024;
 export const ROOT_SEARCH_RE = /^\s*(?:find|locate|rg)\s+\/(?!\s|;|&&|\|\||\||$)/;
+const MAX_POLICY_DEPTH = 8;
 
 const SHELL_INTERPRETERS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
 const INTERPRETERS = new Set([...SHELL_INTERPRETERS, "python", "python3", "node", "perl", "ruby", "php"]);
@@ -112,11 +113,20 @@ function parseShell(command: string, baseLine = 0): Segment[] {
 
 function extractHeredocs(command: string, baseLine = 0): Array<{ line: number; end: number; body: string }> {
   const lines = command.split("\n");
+  const delimiterLines = new Map<string, number[]>();
+  for (let k = 0; k < lines.length; k++) {
+    const trimmed = lines[k].trim();
+    if (!trimmed) continue;
+    const at = delimiterLines.get(trimmed);
+    if (at) at.push(k); else delimiterLines.set(trimmed, [k]);
+  }
   const out: Array<{ line: number; end: number; body: string }> = [];
   let quote = "";
   let escaped = false;
+  let line = baseLine;
   for (let i = 0; i < command.length - 1; i++) {
     const ch = command[i];
+    if (ch === "\n") line++;
     if (escaped) { escaped = false; continue; }
     if (ch === "\\" && quote !== "'") { escaped = true; continue; }
     if (quote) { if (ch === quote) quote = ""; continue; }
@@ -134,9 +144,18 @@ function extractHeredocs(command: string, baseLine = 0): Array<{ line: number; e
       j++;
     }
     if (!delim) continue;
-    const ownerLine = baseLine + command.slice(0, i).split("\n").length - 1;
-    const end = lines.findIndex((l, k) => k > ownerLine && l.trim() === delim);
-    if (end > ownerLine + 1) out.push({ line: ownerLine, end, body: lines.slice(ownerLine + 1, end).join("\n") });
+    const ownerLine = line;
+    const candidates = delimiterLines.get(delim);
+    let end: number | undefined;
+    if (candidates) {
+      let lo = 0, hi = candidates.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (candidates[mid] > ownerLine) hi = mid; else lo = mid + 1;
+      }
+      end = candidates[lo];
+    }
+    if (end !== undefined && end > ownerLine + 1) out.push({ line: ownerLine, end, body: lines.slice(ownerLine + 1, end).join("\n") });
   }
   return out;
 }
@@ -238,14 +257,15 @@ function stripHeredocs(command: string, heredocs: Array<{ line: number; end: num
   return lines.filter((_, k) => !drop.has(k)).join("\n");
 }
 
-function policyReason(command: string, baseLine = 0): string | undefined {
+function policyReason(command: string, baseLine = 0, depth = 0): string | undefined {
+  if (depth > MAX_POLICY_DEPTH) return "Blocked (nested shell or heredoc depth exceeds 8). Split the command into smaller steps.";
   const heredocs = extractHeredocs(command, baseLine);
   const segments = parseShell(stripHeredocs(command, heredocs), baseLine);
   for (let i = 0; i < segments.length; i++) {
     for (let w = 0; w < segments[i].words.length; w++) {
       const script = inlineScript(segments[i], w);
       if (!script) continue;
-      const nested = policyReason(script);
+      const nested = policyReason(script, 0, depth + 1);
       if (nested) return nested;
     }
   }
@@ -254,13 +274,21 @@ function policyReason(command: string, baseLine = 0): string | undefined {
   if (segments.some((seg) => seg.words.some((w) => /^(?:find|locate|ls|rg|grep)$/.test(basename(w.text))) && seg.words.some((w) => w.text === "/"))) {
     return "Owner gate: broad filesystem-root traversal is blocked. Scope the path to the working checkout or a named directory.";
   }
+  const segmentsByLine = new Map<number, typeof segments>();
+  let interpreterPipe = false;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const at = segmentsByLine.get(seg.line);
+    if (at) at.push(seg); else segmentsByLine.set(seg.line, [seg]);
+    if (SHELL_INTERPRETERS.has(commandName(seg) ?? "")
+        && (seg.operatorBefore === "|" || segments[i - 1]?.operatorBefore === "|")) interpreterPipe = true;
+  }
   for (const h of heredocs) {
-    const piped = segments.some((seg) => seg.line === h.line && SHELL_INTERPRETERS.has(commandName(seg) ?? ""));
-    const ownerPipe = segments.some((seg) => seg.line === h.line)
-      && segments.some((seg, i) => SHELL_INTERPRETERS.has(commandName(seg) ?? "")
-        && (seg.operatorBefore === "|" || segments[i - 1]?.operatorBefore === "|"));
-    if (piped || ownerPipe) {
-      const nested = policyReason(h.body, h.line + 1);
+    const onLine = segmentsByLine.get(h.line);
+    if (!onLine) continue;
+    const piped = interpreterPipe || onLine.some((seg) => SHELL_INTERPRETERS.has(commandName(seg) ?? ""));
+    if (piped) {
+      const nested = policyReason(h.body, h.line + 1, depth + 1);
       if (nested) return nested;
     }
   }

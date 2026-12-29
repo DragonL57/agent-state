@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ROOT_SEARCH_RE, shellSourceWrite, shellcheckError, validateBash } from "./guard.ts";
+import { ROOT_SEARCH_RE, SYNTAX_MAX_BYTES, shellSourceWrite, shellcheckError, validateBash } from "./guard.ts";
 import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -7,7 +7,6 @@ import { homedir } from "node:os";
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
 
 const SYNTAX_TIMEOUT_MS = 2000;
-const SYNTAX_MAX_BYTES = 256 * 1024;
 
 type Capability =
   | "tell" | "change_input" | "change_output" | "refuse_call"
@@ -39,11 +38,13 @@ const RULES: Record<string, Capability[]> = {
   "bash-style": ["refuse_call"],
   "block-root-traversal": ["refuse_call"],
   "use-edit-tools": ["tell"],
+  "plan-continuous": ["tell"],
+  "plan-turn-nudge": ["tell", "refuse_finish"],
+  "plan-finish-hold": ["refuse_finish"],
   "plan-before-edit": ["tell"],
 };
 
 const MAX_FINISH_REFUSALS = 3;
-const MAX_REFUSALS_PER_STATE = 1;
 const MAX_TOOL_REFUSALS = 5;
 const MAX_OFFLOAD_BYTES = 1024 * 1024;
 const OFFLOAD_TTL_MS = 24 * 60 * 60 * 1000;
@@ -59,7 +60,19 @@ const LARGE_BYTES = 16 * 1024;
 const LARGE_LINES = 300;
 const COMPACT_BYTES = 8 * 1024;
 const COMPACT_LINES = 120;
-
+const PLAN_STALE_CALLS = 4;
+const MAX_PLAN_TURN_NUDGES = 2;
+const PLAN_MAX_OUT_OF_SCOPE = 8;
+const PLAN_MAX_STEPS = 24;
+const PLAN_MAX_PATHS = 12;
+const PLAN_MAX_EVIDENCE = 12;
+const PLAN_MAX_SUBJECT_CHARS = 160;
+const PLAN_MAX_DESC_CHARS = 300;
+const PLAN_MAX_PATH_CHARS = 160;
+const PLAN_MAX_NOTE_ITEMS = 3;
+const MAX_PLAN_NOTES = 12;
+const PLAN_PATH_RE = /(?:`([^`\n]+)`|(?:^|[\s,(:])([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:ts|tsx|mjs|cjs|js|py|go|rs|md|json|ya?ml|toml|css|html|sh|ex|exs|sql)))\b/g;
+const PLAN_PATH_OK = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:ts|tsx|mjs|cjs|js|py|go|rs|md|json|ya?ml|toml|css|html|sh|ex|exs|sql)$/;
 const requestedMode = (process.env.RIG_MODE ?? "active").toLowerCase();
 if (!["active", "silent", "off", "observe"].includes(requestedMode)) {
   throw new Error(`rig: unknown mode "${requestedMode}"; expected active, silent, off, or observe`);
@@ -123,6 +136,14 @@ interface State {
   startInjected: boolean;
   trackerActive: boolean;
   planReminded: boolean;
+  planSteps: PlanStep[];
+  lastPlanSeq: number;
+  outOfScope: string[];
+  planNotesByState: Set<string>;
+  planNotes: number;
+  planDriftStreak: number;
+  turnNudges: number;
+  turnNudgeState: Set<string>;
 }
 
 function freshState(): State {
@@ -130,9 +151,156 @@ function freshState(): State {
     seq: 0, lastEditSeq: 0, lastCheckSeq: 0, blockedCheck: undefined,
     passingChecks: new Set(), failingChecks: new Map(), warnedRegressions: new Set(),
     finishRefusals: 0, refusalsByState: new Set(), toolRefusals: 0, refusalsByToolState: new Set(), guardBudgetWarned: false, startInjected: false, trackerActive: false, planReminded: false,
+    planSteps: [], lastPlanSeq: 0, outOfScope: [], planNotesByState: new Set(), planNotes: 0, planDriftStreak: 0, turnNudges: 0, turnNudgeState: new Set(),
   };
 }
 
+interface PlanStep {
+  id: number;
+  subject: string;
+  status: "pending" | "in_progress" | "completed";
+  paths: string[];
+  evidence: string[];
+}
+
+interface PlanVerdict { rule: string; note: string }
+
+function extractPaths(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(PLAN_PATH_RE)) {
+    const token = (m[1] ?? m[2]).trim().replace(/^\.\//, "");
+    if (token.length <= PLAN_MAX_PATH_CHARS && PLAN_PATH_OK.test(token)) out.add(token);
+    if (out.size >= PLAN_MAX_PATHS) break;
+  }
+  return [...out];
+}
+
+function relativePath(input: unknown): string | undefined {
+  const full = safePath(input);
+  if (!full) return undefined;
+  const rel = relative(realOrResolved(process.cwd()), full).replace(/\\/g, "/");
+  if (!rel || rel.startsWith("..")) return undefined;
+  return redactLine(rel).slice(0, PLAN_MAX_PATH_CHARS);
+}
+
+function boundedBashWrite(command: unknown): boolean {
+  return typeof command === "string" && Buffer.byteLength(command, "utf8") <= SYNTAX_MAX_BYTES && shellSourceWrite(command);
+}
+
+function pathMatches(touched: string, planned: string): boolean {
+  const a = touched.replace(/^\.\//, "");
+  const b = planned.replace(/^\.\//, "");
+  return a === b || a.endsWith("/" + b);
+}
+
+function parsePlanTasks(event: ToolResultEvent): PlanStep[] | undefined {
+  const details = (event.details ?? (event.structuredContent as { details?: unknown } | undefined)?.details) as
+    | { tasks?: unknown } | undefined;
+  const tasks = details?.tasks;
+  if (!Array.isArray(tasks)) return undefined;
+  const steps: PlanStep[] = [];
+  for (const item of tasks.slice(0, PLAN_MAX_STEPS)) {
+    if (!item || typeof item !== "object") continue;
+    const t = item as Record<string, unknown>;
+    if (typeof t.id !== "number" || typeof t.subject !== "string") continue;
+    if (t.status !== "pending" && t.status !== "in_progress" && t.status !== "completed") continue;
+    const subject = redactLine(t.subject).slice(0, PLAN_MAX_SUBJECT_CHARS);
+    const description = typeof t.description === "string" ? redactLine(t.description).slice(0, PLAN_MAX_DESC_CHARS) : "";
+    steps.push({ id: t.id, subject, status: t.status, paths: extractPaths(`${subject} ${description}`), evidence: [] });
+  }
+  return steps;
+}
+
+function unmarkedSteps(state: State): PlanStep[] {
+  return state.planSteps.filter((s) => s.status !== "completed" && s.evidence.length > 0);
+}
+
+function planDrift(state: State): string | undefined {
+  if (!state.planSteps.length) return undefined;
+  if (state.outOfScope.length) return "out-of-scope";
+  if (unmarkedSteps(state).length) return "unmarked-progress";
+  if (state.seq - state.lastPlanSeq >= PLAN_STALE_CALLS && state.lastEditSeq > state.lastPlanSeq) return "stale-plan";
+  return undefined;
+}
+
+function planFinishProblems(state: State): string[] {
+  if (!state.planSteps.length) return [];
+  const unmarked = unmarkedSteps(state);
+  if (!unmarked.length) return [];
+  return [`unmarked progress on ${unmarked.slice(0, PLAN_MAX_NOTE_ITEMS).map((s) => `step ${s.id} "${s.subject}"`).join(", ")}`];
+}
+
+function evaluatePlan(state: State, event: ToolResultEvent): PlanVerdict[] {
+  const verdicts: PlanVerdict[] = [];
+  if (!enabledRules.has("plan-continuous") && !enabledRules.has("plan-turn-nudge") && !enabledRules.has("plan-finish-hold")) return verdicts;
+  const tool = event.toolName;
+  if (tool === "todo" && !event.isError) {
+    const parsed = parsePlanTasks(event);
+    if (parsed) {
+      const prevEvidence = new Map(state.planSteps.map((s) => [s.id, s.evidence]));
+      for (const s of parsed) s.evidence = prevEvidence.get(s.id) ?? [];
+      state.planSteps = parsed;
+      const action = event.input?.action;
+      if (action === "create" || action === "update" || action === "delete" || action === "clear") {
+        state.lastPlanSeq = state.seq;
+        state.outOfScope = [];
+        state.planDriftStreak = 0;
+        state.planNotesByState.clear();
+        state.turnNudgeState.clear();
+      }
+    }
+    return verdicts;
+  }
+  if (!state.planSteps.length || event.isError) return verdicts;
+
+  const touched = EDIT_TOOLS.has(tool) ? relativePath(event.input?.path) : undefined;
+  const bashWrite = enabledRules.has("plan-continuous") && tool === "bash" && boundedBashWrite(event.input?.command);
+  let matchedStep: PlanStep | undefined;
+  let newlySatisfied: PlanStep | undefined;
+  if (touched) {
+    matchedStep = state.planSteps.find((s) => s.paths.some((p) => pathMatches(touched, p)));
+    if (matchedStep) {
+      if (!matchedStep.evidence.includes(touched) && matchedStep.evidence.length < PLAN_MAX_EVIDENCE) {
+        matchedStep.evidence.push(touched);
+        if (matchedStep.status !== "completed" && matchedStep.paths.length > 0
+            && matchedStep.paths.every((p) => matchedStep!.evidence.some((e) => pathMatches(e, p)))) newlySatisfied = matchedStep;
+      }
+    } else if (state.planSteps.some((s) => s.paths.length > 0)
+        && state.outOfScope.length < PLAN_MAX_OUT_OF_SCOPE && !state.outOfScope.includes(touched)) {
+      state.outOfScope.push(touched);
+    }
+  } else if (bashWrite) {
+    const active = state.planSteps.find((s) => s.status === "in_progress");
+    if (active && !active.evidence.includes("<bash source write>") && active.evidence.length < PLAN_MAX_EVIDENCE) {
+      active.evidence.push("<bash source write>");
+    }
+  }
+
+  if (!enabledRules.has("plan-continuous")) return verdicts;
+  const noteOnce = (key: string, rule: string, note: string) => {
+    if (state.planNotes >= MAX_PLAN_NOTES || state.planNotesByState.has(key)) return;
+    state.planNotes++;
+    state.planNotesByState.add(key);
+    verdicts.push({ rule, note });
+  };
+  if (newlySatisfied) noteOnce(`step@${newlySatisfied.id}@${newlySatisfied.evidence.join(",")}`, "plan-step",
+    `plan-step: step ${newlySatisfied.id} "${newlySatisfied.subject}" has evidence in ${newlySatisfied.evidence.slice(0, PLAN_MAX_NOTE_ITEMS).join(", ")}. Mark it with todo(update id=${newlySatisfied.id} status=completed) if done.`);
+  if (matchedStep) {
+    const pending = state.planSteps.slice(0, state.planSteps.indexOf(matchedStep)).find((s) => s.status !== "completed");
+    if (pending) noteOnce(`skip@${pending.id}->${matchedStep.id}`, "plan-skip-ahead",
+      `plan-skip-ahead: work on step ${matchedStep.id} started while step ${pending.id} "${pending.subject}" is still ${pending.status}. Revise the plan if the order changed, or finish step ${pending.id} first.`);
+  }
+  if (state.outOfScope.length && state.planSteps.some((s) => s.paths.length > 0))
+    noteOnce(`scope@${state.outOfScope.join("|")}`, "plan-out-of-scope",
+      `plan-out-of-scope: wrote ${state.outOfScope.slice(0, PLAN_MAX_NOTE_ITEMS).join(", ")}, which no plan step names. Revise the plan in the todo list to cover the new context, or revert those files; do not veer off the plan.`);
+  if (state.planSteps.every((s) => s.status === "completed") && (touched || bashWrite))
+    noteOnce(`unrevised@${state.lastPlanSeq}`, "plan-unrevised",
+      "plan-unrevised: every planned step is completed but edits continue. Revise the plan in the todo list to cover the new work before executing it.");
+  if (state.seq - state.lastPlanSeq >= PLAN_STALE_CALLS && state.lastEditSeq > state.lastPlanSeq && (unmarkedSteps(state).length > 0 || state.outOfScope.length > 0))
+    noteOnce(`stale@${state.lastPlanSeq}`, "plan-stale-marks",
+      `plan-stale-marks: ${state.seq - state.lastPlanSeq} tool calls since the last todo update. Mark completed steps, revise the plan for new context, then execute; do not veer off the plan.`);
+  return verdicts;
+}
 const states = new WeakMap<ExtensionAPI, State>();
 
 function realOrResolved(path: string): string {
@@ -336,7 +504,7 @@ function firingRules(state: State, event: ToolResultEvent, text: string, bytes: 
   if (state.lastEditSeq > state.lastCheckSeq && enabledRules.has("verify-after-edit")) fired.push("verify-after-edit");
   const editCmd = tool === "bash" && typeof event.input?.command === "string" ? event.input.command : undefined;
   if (!state.trackerActive && !state.planReminded
-      && (EDIT_TOOLS.has(tool) || (editCmd && shellSourceWrite(editCmd)))
+      && (EDIT_TOOLS.has(tool) || (editCmd && boundedBashWrite(editCmd)))
       && enabledRules.has("plan-before-edit")) {
     state.planReminded = true;
     fired.push("plan-before-edit");
@@ -345,11 +513,11 @@ function firingRules(state: State, event: ToolResultEvent, text: string, bytes: 
 }
 
 /** Silent measurement loop: log rule opportunities without changing the session. */
-function recordOpportunity(state: State, event: ToolResultEvent, rule: string): void {
+function recordOpportunity(state: State, tool: string, isError: boolean, rule: string): void {
   const file = join(stateDir, `observe-${observeId}.jsonl`);
   try {
     mkdirSync(stateDir, { recursive: true });
-    const line = JSON.stringify({ seq: state.seq, tool: event.toolName, rule, isError: Boolean(event.isError) }) + "\n";
+    const line = JSON.stringify({ seq: state.seq, tool, rule, isError }) + "\n";
     appendFileSync(file, line, { mode: 0o600 });
   } catch (error) {
     console.error(`rig: observe log write failed for ${file}: ${error instanceof Error ? error.message : String(error)}`);
@@ -369,7 +537,7 @@ async function hygieneProblems(pi: ExtensionAPI): Promise<string[]> {
   else {
     for (const line of status.stdout.split("\n")) {
       const path = line.slice(3).trim();
-      if (/\.(orig|rej|bak)$/.test(path)) problems.push(path);
+      if (/\.(orig|rej|bak)$/.test(path)) problems.push(redactLine(path).slice(0, PLAN_MAX_PATH_CHARS));
     }
   }
   if (diff.code !== 0 && !(diff.code === 128 && /not a git repository/i.test(diff.stderr))) {
@@ -382,7 +550,7 @@ async function hygieneProblems(pi: ExtensionAPI): Promise<string[]> {
       if (FOCUSED_RE.test(line)) problems.push("focused test marker");
     }
   }
-  return [...new Set(problems)];
+  return [...new Set(problems)].slice(0, 8);
 }
 
 export default function (pi: ExtensionAPI) {
@@ -463,7 +631,7 @@ export default function (pi: ExtensionAPI) {
           state.failingChecks.set(cmd, count);
           if (count >= 2 && !state.warnedRegressions.has(cmd) && !silent && enabledRules.has("green-checkpoint")) {
             state.warnedRegressions.add(cmd);
-            return appendNote(event, `green-checkpoint: "${cmd}" passed earlier and has now failed twice. Fix the cause and rerun that check.`);
+            return appendNote(event, `green-checkpoint: "${redactLine(cmd).slice(0, 200)}" passed earlier and has now failed twice. Fix the cause and rerun that check.`);
           }
         }
       }
@@ -472,21 +640,22 @@ export default function (pi: ExtensionAPI) {
     const needsText = event.isError || bytes > COMPACT_BYTES || lines > COMPACT_LINES;
     const text = needsText ? textOf(event) : "";
     const fired = firingRules(state, event, text, bytes, lines);
-
+    const planVerdicts = evaluatePlan(state, event);
     if (observe) {
-      for (const rule of fired) recordOpportunity(state, event, rule);
+      for (const rule of fired) recordOpportunity(state, tool, event.isError, rule);
+      for (const v of planVerdicts) recordOpportunity(state, tool, event.isError, v.rule);
       if (cmd) {
         const verdict = validateBash(cmd);
-        if (!verdict.ok) recordOpportunity(state, event, verdict.rule);
-        if (typeof event.input?.timeout !== "number") recordOpportunity(state, event, "limit-command-time");
-        if (enabledRules.has("use-edit-tools") && shellSourceWrite(cmd)) recordOpportunity(state, event, "use-edit-tools");
+        if (!verdict.ok) recordOpportunity(state, tool, event.isError, verdict.rule);
+        if (typeof event.input?.timeout !== "number") recordOpportunity(state, tool, event.isError, "limit-command-time");
+        if (enabledRules.has("use-edit-tools") && boundedBashWrite(cmd)) recordOpportunity(state, tool, event.isError, "use-edit-tools");
       }
       return undefined;
     }
     if (silent) return undefined;
     const notes: string[] = [];
     if (fired.includes("plan-before-edit")) {
-      notes.push("plan-before-edit: write a short plan naming the files, changes, check, defaults, and stop conditions. Create or update the todo tracker.");
+      notes.push("plan-before-edit: research first, then write a short plan naming the files, changes, check, defaults, and stop conditions; review the plan against the task; track each step in the todo list as you execute.");
     }
     if (fired.includes("edit-mismatch")) {
       const head = excerpt(event.input?.path);
@@ -508,9 +677,10 @@ export default function (pi: ExtensionAPI) {
       state.guardBudgetWarned = false;
       notes.push(`bash-style: style-refusal budget reached (${MAX_TOOL_REFUSALS}/session); style corrections paused. Safety denials and the owner gate still block.`);
     }
-    if (cmd && !event.isError && enabledRules.has("use-edit-tools") && shellSourceWrite(cmd)) {
+    if (cmd && !event.isError && enabledRules.has("use-edit-tools") && boundedBashWrite(cmd)) {
       notes.push("use-edit-tools: shell rewrote a source file. Use native edit/write tools so edit detection and checks stay accurate.");
     }
+    for (const v of planVerdicts) notes.push(v.note);
     let result: ToolResultEventResult | undefined;
     if (fired.includes("offload-large-output")) {
       const offloaded = offload(text, tool);
@@ -523,6 +693,36 @@ export default function (pi: ExtensionAPI) {
     return result;
   });
 
+  if (enabledRules.has("plan-turn-nudge")) {
+    pi.on("turn_end", async (event) => {
+      const state = getState();
+      const drift = planDrift(state);
+      if (!drift) {
+        state.planDriftStreak = 0;
+        return undefined;
+      }
+      if (observe) {
+        recordOpportunity(state, "turn_end", false, "plan-turn-nudge");
+        return undefined;
+      }
+      if (silent) return undefined;
+      state.planDriftStreak++;
+      if (state.planDriftStreak < 2) return undefined;
+      const key = `turn@${drift}@${state.lastPlanSeq}`;
+      if (state.turnNudges >= MAX_PLAN_TURN_NUDGES || state.turnNudgeState.has(key)) return undefined;
+      state.turnNudges++;
+      state.turnNudgeState.add(key);
+      return {
+        entries: [...event.entries, {
+          type: "custom_message" as const,
+          customType: "rig-plan-nudge",
+          content: "Rig plan nudge: your work has drifted from the tracked plan. Check the todo list now: revise the plan for new context, or mark completed steps, then execute the revised plan. Do not veer off the plan.",
+          display: true,
+        }],
+        continue: true,
+      };
+    });
+  }
   if (silent) return;
 
   pi.on("before_agent_start", (event) => {
@@ -532,7 +732,7 @@ export default function (pi: ExtensionAPI) {
     return {
       message: {
         customType: "rig",
-        content: "Rig active (Pi). For code changes: load routed playbooks from framework/playbooks/README.md. Write a short plan. Track it. Verify on the current revision. Include the interface cone in review. Bounded finish holds apply. No workload caps. For Q&A or research, answer directly without looking for a project.",
+        content: "Rig active (Pi). For code changes: load routed playbooks from framework/playbooks/README.md. Sequence: research first, then write a short plan naming the files, changes, check, defaults, and stop conditions; review the plan before executing (self-check; use an independent plan reviewer when it touches a trust boundary, changes a public contract, or you ask); then execute and verify on the current revision. Track each step in the todo list as you go. When new context appears mid-run, check whether the plan still fits; revise the plan in the todo list before executing further work, and do not veer off the plan. Include the interface cone in review. Bounded finish holds apply. No workload caps. For Q&A or research, answer directly without looking for a project.",
         display: true,
       },
     };
@@ -540,23 +740,30 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("agent_before_settle", async (event) => {
     const state = getState();
-    const hasFinishRule = ["verify-after-edit", "blocked-check-finish", "diff-hygiene", "green-checkpoint"]
+    const hasFinishRule = ["verify-after-edit", "blocked-check-finish", "diff-hygiene", "plan-finish-hold"]
       .some((id) => enabledRules.has(id));
     if (!hasFinishRule) return undefined;
 
     const problems = enabledRules.has("diff-hygiene") ? await hygieneProblems(pi) : [];
-    const unchecked = state.lastEditSeq > state.lastCheckSeq;
-    if (!unchecked && problems.length === 0) return undefined;
+    const planProblems = enabledRules.has("plan-finish-hold") ? planFinishProblems(state) : [];
+    const unchecked = (enabledRules.has("verify-after-edit") || enabledRules.has("blocked-check-finish"))
+      && state.lastEditSeq > state.lastCheckSeq;
+    if (!unchecked && problems.length === 0 && planProblems.length === 0) return undefined;
 
-    const key = problems.length ? `hygiene@${problems.join("|")}` : `unchecked@${state.lastEditSeq}`;
+    const key = problems.length ? `hygiene@${problems.join("|")}` : planProblems.length ? `plan@${unchecked ? `u${state.lastEditSeq}` : `c${state.lastCheckSeq}`}@${planProblems.join("|")}` : `unchecked@${state.lastEditSeq}`;
     if (state.finishRefusals >= MAX_FINISH_REFUSALS) return undefined;
     if (state.refusalsByState.has(key)) return undefined;
 
     const part = problems.length ? ` Working-tree issues: ${problems.join("; ")}.` : "";
     const blocked = state.blockedCheck
-      ? ` Blocked command: ${state.blockedCheck.command} (${state.blockedCheck.error}). Fix the setup or name why it cannot run.`
+      ? ` Blocked command: ${redactLine(state.blockedCheck.command).slice(0, 200)} (${state.blockedCheck.error}). Fix the setup or name why it cannot run.`
       : "";
-    const note = `Hold finish: ${unchecked ? "source changed after the last completed check" : "working-tree issues remain"}. Run the most relevant check on the current revision, or state the exact blocker.${blocked}${part}`;
+    const planPart = planProblems.length ? ` Plan: ${planProblems.join("; ")}. Reconcile the todo list with the work (revise the plan for new context, or mark completed steps) before finishing.` : "";
+    const cause = unchecked ? "source changed after the last completed check" : problems.length ? "working-tree issues remain" : "plan progress is unmarked";
+    const remedy = planProblems.length && !unchecked && problems.length === 0
+      ? " Reconcile the todo list with the work before finishing."
+      : " Run the most relevant check on the current revision, or state the exact blocker.";
+    const note = `Hold finish: ${cause}.${remedy}${blocked}${part}${planPart}`;
 
     state.finishRefusals++;
     state.refusalsByState.add(key);

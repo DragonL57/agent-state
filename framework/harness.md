@@ -78,7 +78,7 @@ Each row is a behavior a static contract cannot enforce. Cite the Modulator pack
 ### Verify on the current revision
 
 - `verify-after-edit` (`agent_before_settle`, on by default): refuse the first build finish when source files changed after the last command that could check them (`packs/universal/pack.json`).
-- `green-checkpoint` (`tool_result`, `agent_before_settle`): remind on the second failure of a check that passed earlier, once per session, and participate in that finish hold (`extensions/agent-rig/hooks.ts` `hasFinishRule`).
+- `green-checkpoint` (`tool_result`, `tell`): remind on the second failure of a check that passed earlier, once per check command (`extensions/agent-rig/hooks.ts` `warnedRegressions`). It is a warning only and does not participate in the finish hold.
 - `diff-hygiene` (`agent_before_settle`): refuse a finish with merge-conflict markers, focused test markers, or `.orig`/`.rej`/`.bak` files.
 - `blocked-check-finish` (`research/interventions/blocked-check-finish/README.md`): a proposed rule, not shipped in `packs/universal/pack.json`; its one offline replay gave a hold verdict. In saved Mistral 5 Nano builds of one private Elixir task, 24 of 31 failures were compile errors the model never saw because a blocked test command let it fall back to a weaker check.
 
@@ -112,12 +112,23 @@ These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 - `recover-truncated-write`: flag a written file that is cut off.
 - `offload-large-output` / `shell-output-compact`: store a large log outside the checkout, keep errors and the exit code.
 - `limit-command-time` (covers `limit-root-search-time` and `limit-test-time`): stop a hanging command that set no timeout.
-- `plan-before-edit` (`tool_result`, `tell`, local to this rig): once per session on the first edit tool result, including bash source writes, when no `todo` call occurred. Reminds about [workflow.md](workflow.md) → Plan.
+- `plan-before-edit` (`tool_result`, `tell`, local to this rig): once per session on the first edit tool result, including bash source writes, when no `todo` call occurred. Reminds about [workflow.md](workflow.md) → Plan. Its continuous successor is below.
 - `bash-guard` / `bash-style` / `block-root-traversal` (`tool_call`, `refuse_call`): `bash -n` decides syntax and refuses malformed commands before side effects with a one-turn correction reason. One zero-dependency parser drives destructive, root-traversal, and source-write policy; its ceiling (aliases and dynamic command names) is recorded in `extensions/agent-rig/README.md`. Style refusals use the 5/session and 1-per-unresolved-state caps; owner-gate safety denials always block.
 
 Local addition outside the pack: `RIG_SHELLCHECK=1` opts into a semantic ShellCheck `--severity=error` gate; it fails closed if ShellCheck is missing.
 
 `use-edit-tools` (`tool_result`, `tell`): remind when a shell command rewrote a source file instead of using native edit tools. These are the highest benefit per token in the pack because they add no model call. Port them before any billed review.
+
+### Continuous plan discipline
+
+Local to this rig, on top of the universal pack:
+
+- `before_agent_start` injects one byte-stable sequence for code changes: research, short plan, review the plan before executing (self-check; independent plan reviewer when it touches a trust boundary, changes a public contract, or the owner asks), execute and verify, track each step in the todo list, and revise the plan before executing further work when new context appears. Q&A and research keep the direct-answer exemption.
+- `plan-continuous` (`tool_result`, `tell`): reads the `todo` tool's `event.details.tasks` snapshot (rpiv-todo's real envelope, with a `structuredContent.details.tasks` fallback) instead of parsing prose self-report. Maps edit paths onto step paths and emits one bounded nudge per unresolved state (≤12 notes/session, not reset by plan revision): `plan-step` with the exact `todo(update id=... status=completed)` call, `plan-skip-ahead`, `plan-out-of-scope`, `plan-stale-marks`, and `plan-unrevised`. Revising the plan clears the per-state dedupe, out-of-scope, and escalation state. Path matching is heuristic, so out-of-scope is a warning on `tool_result` and drift input to `plan-turn-nudge`, never a tool-call block or a finish hold.
+- `plan-turn-nudge` (`turn_end`, `tell`, `refuse_finish`): after two consecutive turns of unresolved drift, appends a `rig-plan-nudge` message and forces one continuation (`continue: true`), bounded at 2 per session and 1 per drift type per plan.
+- `plan-finish-hold` (`agent_before_settle`, `refuse_finish`): holds a finish when planned steps have unmarked evidence, under the shared `MAX_FINISH_REFUSALS = 3` session cap across check, hygiene, and plan holds. Firing conditions are independent gates, though they share that cap; warning-only out-of-scope edits never hold, and zero-evidence `in_progress` steps do not hold.
+
+The independent observer matters because a model's own todo list is self-report; drift has to be scored against real tool events. This layer explicitly overrides [workflow.md](workflow.md) → "Keep records optional" for code changes on this host: the `todo` tracker is required for continuous plan enforcement, while the conditional independent plan review in workflow.md → Plan stays in force. No ledger script or file in the checkout is required; see [decision-20](../backlog/decisions/decision-20 - Rewrite-the-repo-as-a-plain-agent-framework.md) on why the retired `riglog.py` phase ledger is not restored. See also [harness-engineering.md](harness-engineering.md) → "When an agent does not follow the workflow".
 
 ### Route by model, not by wish
 
