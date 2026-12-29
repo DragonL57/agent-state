@@ -42,7 +42,7 @@ export default function (pi: ExtensionAPI) {
         `compaction config: ${seeded ? "seeded" : "existing"} at ${join(AGENT_DIR, "rig-compact-summarizer.json")}`,
         `rig-compact config: ${existsSync(compactConfig) ? compactConfig : "default (30%)"}`,
         `native threshold state: ${existsSync(nativeState) ? nativeState : "none"}`,
-        "commands: /rig-workflow, /rig-compact status, /rig-status, /rig-review-brief",
+        "commands: /rig-workflow, /rig-compact status, /rig-status, /rig-review-brief, /rig-task-code",
         "tools: web_search",
       ];
       ctx.ui.notify(lines.join("\n"), "info");

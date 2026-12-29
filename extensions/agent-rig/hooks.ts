@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { ROOT_SEARCH_RE, SYNTAX_MAX_BYTES, shellSourceWrite, shellcheckError, validateBash } from "./guard.ts";
+import { ROOT_SEARCH_RE, SYNTAX_MAX_BYTES, firstReason, shellSourceWrite, shellcheckError, validateBash } from "./guard.ts";
+import { deriveNextTaskCode, evaluateBacklogCommit } from "./backlog.ts";
 import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -35,6 +36,7 @@ const RULES: Record<string, Capability[]> = {
   "limit-command-time": ["change_input"],
   "fresh-self-review": ["isolated_review"],
   "bash-guard": ["refuse_call"],
+  "backlog-guard": ["refuse_call"],
   "bash-style": ["refuse_call"],
   "block-root-traversal": ["refuse_call"],
   "use-edit-tools": ["tell"],
@@ -588,6 +590,10 @@ export default function (pi: ExtensionAPI) {
       const cmd = input.command;
       const reason = shouldRefuse(state, cmd);
       if (reason) return { block: true, reason };
+      if (enabledRules.has("backlog-guard")) {
+        const verdict = evaluateBacklogCommit(cmd, process.cwd());
+        if (!verdict.ok) return { block: true, reason: redactText(`[rig] backlog-guard: ${verdict.reason}`) };
+      }
       if (!event.parentToolCallId && typeof input.timeout !== "number" && enabledRules.has("limit-command-time")) {
         input.timeout = ROOT_SEARCH_RE.test(cmd) ? ROOT_SEARCH_SECONDS
           : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
@@ -649,6 +655,9 @@ export default function (pi: ExtensionAPI) {
         if (!verdict.ok) recordOpportunity(state, tool, event.isError, verdict.rule);
         if (typeof event.input?.timeout !== "number") recordOpportunity(state, tool, event.isError, "limit-command-time");
         if (enabledRules.has("use-edit-tools") && boundedBashWrite(cmd)) recordOpportunity(state, tool, event.isError, "use-edit-tools");
+        if (enabledRules.has("backlog-guard") && !evaluateBacklogCommit(cmd, process.cwd()).ok) {
+          recordOpportunity(state, tool, event.isError, "backlog-guard");
+        }
       }
       return undefined;
     }
@@ -786,6 +795,21 @@ export default function (pi: ExtensionAPI) {
         `mode=${mode} silent=${silent} rules=${enabledRules.size} omitted=${unsupportedRules.join(",") || "none"} finishRefusals=${getState().finishRefusals}/${MAX_FINISH_REFUSALS} toolRefusals=${getState().toolRefusals}/${MAX_TOOL_REFUSALS}\n${caps}`,
         "info",
       );
+    },
+  });
+  pi.registerCommand("rig-task-code", {
+    description: "Derive the next Backlog task code from task files and recent git subjects",
+    handler: async (_args, ctx) => {
+      try {
+        const code = await deriveNextTaskCode(process.cwd(), async (args) => {
+          const result = await pi.exec("git", args, { timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER });
+          if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${firstReason(result.stderr || result.stdout)}`);
+          return result.stdout;
+        });
+        ctx.ui.notify(code, "info");
+      } catch (error) {
+        ctx.ui.notify(redactText(firstReason(String(error))), "error");
+      }
     },
   });
 }

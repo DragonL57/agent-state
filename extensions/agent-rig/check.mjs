@@ -79,7 +79,7 @@ function hold(api) {
 
 let api = await load();
 assert.ok(api.handlers["tool_call"] && api.handlers["tool_result"] && api.handlers["agent_before_settle"] && api.handlers["before_agent_start"]);
-assert.deepEqual(Object.keys(api.commands).sort(), ["rig-compact", "rig-review-brief", "rig-status", "rig-workflow"]);
+assert.deepEqual(Object.keys(api.commands).sort(), ["rig-compact", "rig-review-brief", "rig-status", "rig-task-code", "rig-workflow"]);
 assert.ok(api.tools["web_search"], "native web_search tool registered");
 assert.ok(!existsSync(join(agentDir, "extensions", "pi-better-compaction", "config.json")), "no upstream compaction config seeded");
 assert.ok(existsSync(join(agentDir, "rig-compact-summarizer.json")), "native compaction config seeded");
@@ -1005,4 +1005,140 @@ function planNotes(result) {
     "plan-finish-hold alone must not emit a check hold");
   delete process.env.RIG_RULES;
 }
-console.log("agent-rig: 34 groups passed");
+// 35. strict backlog-driven commit gate: derived codes, task-file validation, fail-closed commit subjects
+{
+  const { commitSubjects } = await import(join(rigSrc, "guard.ts"));
+  const backlog = await import(join(rigSrc, "backlog.ts"));
+  const fixture = join(project, "backlog");
+  const tasksDir = join(fixture, "tasks");
+  mkdirSync(tasksDir, { recursive: true });
+  writeFileSync(join(fixture, "config.yml"), 'task_prefix: "TASK"\n');
+  const writeTask = (n, status, final = "", criteria = "- [x] #1 done") => writeFileSync(
+    join(tasksDir, `task-${n} - Sample.md`),
+    `---\nid: TASK-${n}\nstatus: ${status}\n---\n\n## Acceptance Criteria\n\n${criteria}\n\n## Final Summary\n${final}\n`,
+  );
+  writeTask(94, "Done", "Done.");
+  writeTask(95, "In Progress");
+  const gitLog = async (args) => {
+    assert.deepEqual(args, ["log", "--format=%s", "-n", "200"]);
+    return ["TASK-95 feat: a", "chore: old", "TASK-96 feat: b", "docs: TASK-999 mention"].join("\n") + "\n";
+  };
+  assert.equal(await backlog.deriveNextTaskCode(project, gitLog), "TASK-97");
+  writeTask(96, "Done", "Done.");
+  writeTask(97, "In Progress");
+  assert.equal(await backlog.deriveNextTaskCode(project, gitLog), "TASK-98");
+  await assert.rejects(() => backlog.deriveNextTaskCode(project, async () => { throw new Error("git failed"); }), /git failed/);
+  writeFileSync(join(fixture, "config.yml"), "no_prefix: 1\n");
+  assert.throws(() => backlog.backlogConfig(project), /task_prefix/);
+  writeFileSync(join(fixture, "config.yml"), 'task_prefix: "TASK"\n');
+
+  assert.deepEqual(commitSubjects('git commit -m "TASK-97 feat: ok"').subjects, ["TASK-97 feat: ok"]);
+  assert.deepEqual(commitSubjects("echo 'git commit -m nope'").subjects, []);
+  for (const cmd of [
+    "git commit -F msg.txt",
+    'git -C /tmp/x commit -m "feat: no code"',
+    'git -c user.name=x commit -m "feat: no code"',
+    'git --super-prefix foo commit -m "feat: no code"',
+    'env -u FOO git commit -m "feat: no code"',
+    'GIT_AUTHOR_NAME=x git commit -m "feat: no code"',
+    'xargs git commit -m "feat: no code"',
+    "bash <<'EOF'\ngit commit -m \"no code\"\nEOF",
+    "echo 'git commit -m \"no code\"' | bash",
+    'git commit --amend --no-edit $(echo -m "TASK-97 feat" >/dev/null)',
+    '$(echo git) commit -m "no code"',
+    'alias gc="git commit"; gc -m "no code"',
+  ]) {
+    assert.equal(backlog.evaluateBacklogCommit(cmd, project).ok, false, `must refuse unresolved form: ${cmd.replace(/\n/g, "\\n")}`);
+  }
+
+  writeTask(98, "Done", "", "- [ ] #1 pending");
+  assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /unticked/);
+  writeTask(98, "Done", "Pending.", "- [x] #1 done");
+  assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /final summary/);
+  writeTask(98, "Unknown", "Done.", "- [x] #1 done");
+  assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /valid status/);
+  writeTask(98, "In Progress", "", "no criteria");
+  assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /acceptance criteria/);
+  writeFileSync(join(tasksDir, "task-98 - Sample.md"), "---\nid: TASK-97\nstatus: In Progress\n---\n\n## Acceptance Criteria\n\n- [x] #1 done\n");
+  assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /expected TASK-98/);
+  rmSync(join(tasksDir, "task-98 - Sample.md"));
+  assert.equal(backlog.validateTaskFile(project, "TASK-97").ok, true);
+  assert.equal(backlog.validateTaskFile(project, "TASK-98").ok, false, "ghost task must fail");
+
+  assert.equal(backlog.evaluateBacklogCommit('git commit -m "TASK-97 feat: ok"', project).ok, true);
+  const noCode = backlog.evaluateBacklogCommit('git commit -m "feat: no code with api_key=SUPERSECRET123"', project);
+  assert.equal(noCode.ok, false);
+  assert.ok(!noCode.reason.includes("SUPERSECRET123"), "refusal must redact secrets");
+  assert.equal(backlog.evaluateBacklogCommit("rm backlog/config.yml", project).ok, false, "activation file owner gate");
+  assert.equal(backlog.evaluateBacklogCommit("echo bad > backlog/config.yml", project).ok, false, "config redirect owner gate");
+
+  for (const cmd of [
+    'env -C /tmp git commit -m "feat: no code"',
+    'nice -n 10 git commit -m "feat: no code"',
+    'sudo -D /tmp git commit -m "feat: no code"',
+    'env --split-string "git commit -m \'feat: no code\'"',
+    'gc() { git commit "$@"; }; gc -m "feat: no code"',
+    'git -c alias.x=commit x -m "feat: no code"',
+    'GIT_CONFIG_KEY_0=alias.x git x -m "feat: no code"',
+    "rm backlog/config.y?l",
+    "echo x > backlog/config.???",
+    "find backlog -maxdepth 1 -name config.yml -delete",
+    'python3 -c "import os; os.unlink(\'backlog/\' + \'config.yml\')"',
+    "env -C /tmp rm backlog/config.yml",
+    'env -S\'git commit -m "feat: no code"\'',
+    'sudo -T 10 git commit -m "feat: no code"',
+    "bash <<EOF\nrm backlog/config.yml\nEOF",
+    'python3 - <<EOF\nimport os\nos.unlink("backlog/" + "config.yml")\nEOF',
+    "FOO='!echo ALIAS_RAN' git --config-env=alias.x=FOO x",
+  ]) {
+    assert.equal(backlog.evaluateBacklogCommit(cmd, project).ok, false, `must refuse: ${cmd.replace(/\n/g, "\\n")}`);
+  }
+  const target = join(fixture, "config-real.yml");
+  writeFileSync(target, 'task_prefix: "TASK"\n');
+  rmSync(join(fixture, "config.yml"));
+  symlinkSync(target, join(fixture, "config.yml"));
+  assert.equal(backlog.evaluateBacklogCommit('git commit -m "feat: no code"', project).ok, false, "symlinked config fails closed");
+  rmSync(join(fixture, "config.yml"));
+  writeFileSync(join(fixture, "config.yml"), 'task_prefix: "TASK"\n');
+  rmSync(target);
+  const tokenRefusal = backlog.evaluateBacklogCommit('git commit -m "feat: xoxb-12345678901234567890 xapp-1-A12345678901234567890abcdef0123456789abcdef"', project);
+  assert.ok(!tokenRefusal.reason.includes("xoxb-") && !tokenRefusal.reason.includes("xapp-"), "token formats must be redacted");
+
+  process.env.RIG_MODE = "active";
+  const backlogApi = await load();
+  const call = (command) => backlogApi.handlers["tool_call"][0]({ toolName: "bash", input: { command } });
+  const blocked = await call('git commit -m "feat: no code"');
+  assert.equal(blocked?.block, true, "backlog-guard blocks task-less commit");
+  assert.match(blocked.reason, /backlog-guard/);
+  for (let i = 0; i < 6; i++) {
+    assert.match((await call('git commit -m "feat: no code"')).reason, /backlog-guard/, "backlog-guard is uncapped");
+  }
+  assert.equal(await call('git commit -m "TASK-97 feat: ok"'), undefined, "valid task code passes");
+  assert.equal(await call("echo hi"), undefined, "ordinary bash passes");
+  assert.equal((await call("rm backlog/config.yml")).block, true, "guard activation file is owner-gated");
+
+  const sub = join(project, "extensions", "agent-rig");
+  mkdirSync(sub, { recursive: true });
+  const savedCwd = process.cwd();
+  process.chdir(sub);
+  assert.equal((await call('git commit -m "feat: no code"'))?.block, true, "subdirectory cwd still guarded");
+  process.chdir(savedCwd);
+  rmSync(join(project, "extensions"), { recursive: true, force: true });
+
+  execResult = { code: 0, stdout: "TASK-96 feat: b\n", stderr: "" };
+  backlogApi.exec = async (cmd, args) => {
+    assert.equal(cmd, "git");
+    assert.deepEqual(args, ["log", "--format=%s", "-n", "200"]);
+    return execResult;
+  };
+  const notices = [];
+  await backlogApi.commands["rig-task-code"].handler("", { ui: { notify: (m) => notices.push(m) } });
+  assert.deepEqual(notices, ["TASK-98"], "derivation wired to pi.exec");
+
+  rmSync(fixture, { recursive: true, force: true });
+  assert.equal(await call('git commit -m "feat: no code"'), undefined, "repos without backlog/config.yml are out of scope");
+
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+}
+console.log("agent-rig: 35 groups passed");

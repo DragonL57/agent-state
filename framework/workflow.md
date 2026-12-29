@@ -39,7 +39,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 
 ### Plan
 
-- Input: the confirmed starting point.
+- Input: the confirmed starting point and its Backlog task record when `backlog/config.yml` exists; see [Backlog owns the work](#backlog-owns-the-work).
 - Output: one short plan. It names the files, the change in each, the check, the defaults, and the stop conditions.
 - Name every file the change touches before the first edit.
 - Load the playbooks whose trigger fires from [playbooks/README.md](playbooks/README.md) before drafting, and name them in the plan. See [playbooks/plan.md](playbooks/plan.md).
@@ -97,9 +97,11 @@ Stop only at a named condition. Name the obstacle, the options, and the exact ne
 
 While an answer is pending, continue independent work.
 
-## Keep records optional
+## Backlog owns the work
 
-- Keep records as plain Markdown files when the project wants them.
-- Do not require a tracker, a ledger script, or any other tool to run the flow.
-- A task note, a plan file, and a decision record are enough.
-- Skip a record when nothing will read it.
+When the repository has `backlog/config.yml`, Backlog is the authority for code changes and commit codes. This section is the single home for that rule; other documents link here and carry no fallback.
+
+- Before the first edit, create or open one task file under `backlog/tasks/task-<n> - <Title>.md` per deliverable, not per step. Give it frontmatter `id: <prefix>-<n>` and `status: In Progress`, a description, and numbered acceptance criteria. Derive `<n>` as one above the maximum of frontmatter `id:` values and anchored `<prefix>-<n>` subjects in `git log --format=%s -n 200`; `backlog/config.yml` owns `<prefix>`. `extensions/agent-rig/backlog.ts` implements derivation and task-file validation.
+- Name the code in the plan, the todo list, the CHANGELOG entry, and the local commit subject `<task-code> <type>: <summary>`. The `backlog-guard` runtime rule blocks a commit whose subject lacks a matching task file.
+- At Hand off, tick the acceptance criteria with evidence, write the final summary, set `status: Done`, and land one local commit under that code. Do not skip the commit for lack of a code: derive or create the task instead.
+- TASK-95 and TASK-96 are historical pre-fix exceptions with commits but no task files; strict enforcement applies to commits after TASK-97.

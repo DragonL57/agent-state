@@ -314,6 +314,123 @@ export function shellSourceWrite(command: string): boolean {
   });
 }
 
+const GIT_GLOBAL_VALUE_FLAGS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
+const GIT_REPO_FLAGS = new Set(["-C", "--git-dir", "--work-tree"]);
+const WRAPPER_VALUE_FLAGS = new Set(["-u", "--unset", "-S", "--split-string", "-C", "--chdir", "-D", "-g", "-n", "--group", "--nice", "--priority", "-t", "-T", "-p", "-h", "-r", "--command-timeout", "--prompt", "--host", "--role"]);
+const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const DYNAMIC_RE = /\$\(|\$\{|`|<\(/;
+const GIT_WORD_RE = /\bgit\b|\bcommit\b/;
+const SHELL_FUNC_RE = /^\s*(?:function\s+[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\))\s*\{/m;
+
+export function commitSubjects(command: string): { subjects: string[]; blocked?: string } {
+  // note: heredoc bodies are scanned as data, so embedded flags cannot forge commit subjects.
+  if (SHELL_FUNC_RE.test(command) && GIT_WORD_RE.test(command)) {
+    return { subjects: [], blocked: "Shell function definition involving git is not resolved." };
+  }
+  const heredocs = extractHeredocs(command);
+  const dynamic = DYNAMIC_RE.test(command) || heredocs.some((h) => GIT_WORD_RE.test(h.body));
+  const segments = parseShell(stripHeredocs(command, heredocs), 0);
+  const subjects: string[] = [];
+  for (let s = 0; s < segments.length; s++) {
+    const seg = segments[s];
+    const words = seg.words;
+    if (words.some((w) => /^-S\S/.test(w.text) || w.text === "-S" || w.text.startsWith("--split-string"))) {
+      return { subjects: [], blocked: "env split-string wraps a command string and is not resolved." };
+    }
+    let i = 0;
+    while (i < words.length && (GROUPING.has(words[i].text) || WRAPPERS.has(words[i].text) || ENV_ASSIGN.test(words[i].text))) {
+      i++;
+      while (i < words.length && words[i].text.startsWith("-")) {
+        const flag = words[i].text;
+        if (WRAPPER_VALUE_FLAGS.has(flag)) {
+          if (flag === "-S") return { subjects: [], blocked: "env -S wraps a command string and is not resolved." };
+          i += 2;
+        } else i++;
+      }
+    }
+    const name = basename(words[i]?.text ?? "");
+    const rest = words.slice(i + 1).map((w) => w.text);
+    if (name === "git") {
+      let k = 0;
+      while (k < rest.length && rest[k].startsWith("-")) {
+        const flag = rest[k];
+        if (GIT_GLOBAL_VALUE_FLAGS.has(flag) || /^--(?:git-dir|work-tree)=/.test(flag)) {
+          if (GIT_REPO_FLAGS.has(flag) || /^--(?:git-dir|work-tree)=/.test(flag)) {
+            return { subjects: [], blocked: `git ${flag} targets a repository outside the current checkout.` };
+          }
+          k += flag.includes("=") ? 1 : 2;
+        } else k++;
+      }
+      if (rest.some((w) => /^--config-env=.*alias\./i.test(w))) {
+        return { subjects: [], blocked: "git alias override is not resolved." };
+      }
+      for (let j = 0; j < rest.length - 1; j++) {
+        if ((rest[j] === "-c" || rest[j] === "--config-env") && /^alias\./i.test(rest[j + 1])) {
+          return { subjects: [], blocked: "git alias override is not resolved." };
+        }
+      }
+      if (words.some((w) => /^GIT_CONFIG_/i.test(w.text) && /alias\./i.test(w.text))) {
+        return { subjects: [], blocked: "git alias environment override is not resolved." };
+      }
+      if (rest[k] !== "commit") continue;
+      const args = rest.slice(k + 1);
+      if (dynamic || args.some((w) => DYNAMIC_RE.test(w))) {
+        return { subjects: [], blocked: "Dynamic shell syntax around git commit is not resolved." };
+      }
+      if (args.some((w) => w.startsWith("-F") || w === "--file" || w.startsWith("--file="))) {
+        return { subjects: [], blocked: "git commit message from a file or stdin is not resolved." };
+      }
+      let found = 0;
+      for (let j = 0; j < args.length; j++) {
+        const arg = args[j];
+        if (arg.startsWith("--message=")) {
+          const value = arg.slice("--message=".length);
+          if (!value) return { subjects: [], blocked: "Empty git commit subject is not resolved." };
+          subjects.push(value);
+          found++;
+        } else if (arg === "-m" || arg === "--message") {
+          const value = args[j + 1];
+          if (!value) return { subjects: [], blocked: "Missing git commit subject is not resolved." };
+          subjects.push(value);
+          found++;
+          j++;
+        } else if (/^-m[^-]/.test(arg)) {
+          subjects.push(arg.slice(2));
+          found++;
+        }
+      }
+      if (found === 0) return { subjects: [], blocked: "git commit without a literal -m subject is not resolved." };
+      continue;
+    }
+    const nearby = [name, ...rest, ...(segments[s - 1]?.words.map((w) => w.text) ?? [])].join(" ");
+    const inline = words.some((w, k) => inlineScript(seg, k));
+    if (GIT_WORD_RE.test(nearby) && (inline || dynamic || SHELL_INTERPRETERS.has(name) || WRAPPERS.has(name) || WRAPPERS.has(words[0]?.text ?? "") || name === "xargs" || name === "alias")) {
+      return { subjects: [], blocked: `${name || "shell"} wrapping git is not resolved.` };
+    }
+  }
+  if (heredocs.some((h) => GIT_WORD_RE.test(h.body))) {
+    return { subjects: [], blocked: "Heredoc containing git is not resolved." };
+  }
+  return { subjects };
+}
+
+
+export function writesBacklogConfig(command: string): boolean {
+  // note: broad segment and heredoc-body match closes glob, split-string, wrapper-flag, and find -delete bypasses.
+  const heredocs = extractHeredocs(command);
+  if (heredocs.some((h) => /backlog\b/i.test(h.body) && /config/i.test(h.body))) return true;
+  const segments = parseShell(stripHeredocs(command, heredocs));
+  return segments.some((seg) => {
+    const joined = seg.words.map((w) => w.text).join(" ");
+    if (/backlog\b/i.test(joined) && /config/i.test(joined)) return true;
+    if (seg.redirects.some((r) => r.writesFile && /backlog\b/i.test(r.target?.text ?? "") && /config/i.test(r.target?.text ?? ""))) return true;
+    return seg.words.some((w, k) => {
+      const script = inlineScript(seg, k);
+      return script !== undefined && /backlog\b/i.test(script) && /config/i.test(script);
+    });
+  });
+}
+
 function syntaxFailure(command: string): string | undefined {
   try {
     execFileSync("bash", ["-n"], { input: command, timeout: SYNTAX_TIMEOUT_MS, maxBuffer: SYNTAX_MAX_BYTES, stdio: ["pipe", "ignore", "pipe"] });

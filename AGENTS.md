@@ -15,11 +15,12 @@ The owner's current message overrides this file.
 ## Repository boundaries
 
 - `framework/README.md` owns the concept and topic map.
-- `backlog/` and `observations/` are optional project history. They are not canonical rule sources.
+- `framework/workflow.md` → "Backlog owns the work" is the single home for task files, commit codes, and hand off records when `backlog/config.yml` exists; `backlog/decisions/` and `observations/` hold history, not rules.
 - The framework book is plain Markdown and needs no renderer, package install, or build step. `extensions/agent-rig/` is the tracked single Pi extension; its `check.mjs` is the only runnable check.
 
 ## Maintain this book
 
+0. Follow [framework/workflow.md](framework/workflow.md) → "Backlog owns the work" and carry the task code into the changelog and commit subject.
 1. Use `observations/README.md` or a task note to capture a correction, failed check, or repeated workflow.
 2. Use `framework/README.md` and [framework/writing.md](framework/writing.md) to locate and edit the rule home.
 3. Use `backlog/decisions/` for a material choice and [framework/heuristics.md](framework/heuristics.md) for a numerical tuning record.

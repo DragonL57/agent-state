@@ -72,8 +72,7 @@ flowchart LR
 ## Evidence boundary
 
 The framework comes from one owner's sessions and uncontrolled records. The numbers are starting points, not universal optima. Cross-harness compatibility, live speedup, and compaction gains remain `UNVERIFIED` until a reader records evidence in its own environment.
-
-`backlog/` and `observations/` retain optional project history. They are not required to use the framework and are not canonical rule sources.
+`backlog/` is the task and decision authority for repositories with `backlog/config.yml`; [framework/workflow.md](framework/workflow.md) → "Backlog owns the work" owns the rule. `observations/` retains optional lesson history and is not a canonical rule source.
 
 ## Repository layout
 
@@ -84,7 +83,7 @@ CONTRIBUTING.md contribution and review flow
 CHANGELOG.md    current rewrite record
 framework/      canonical framework documents
 extensions/     tracked agent-rig extension and index.json of needed Pi packages
-backlog/        optional task and decision history
+backlog/        task and decision authority
 skills/         canonical Pi skills, synced to ~/.pi/agent/skills/
 agents/         canonical Pi role cards, synced to ~/.pi/agent/agents/
 host-manifest.json  owned host file list

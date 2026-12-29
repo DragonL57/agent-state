@@ -50,10 +50,11 @@ Use [replication.md](replication.md) to record host support and portability.
 | Harness subsystem fit and drift enforcement | [harness-engineering.md](harness-engineering.md) |
 | Repository maintenance | Root [AGENTS.md](../AGENTS.md) |
 | Trigger-loaded playbooks | [playbooks/README.md](playbooks/README.md) |
+| Backlog task authority and commit codes | [workflow.md](workflow.md) → "Backlog owns the work" |
 | Orientation | Root [README.md](../README.md) |
 
 Root [AGENTS.md](../AGENTS.md) owns this repository's maintenance and owner gates. [security.md](security.md) owns guard policy. [harness.md](harness.md) owns the runtime hook layer. [workflow.md](workflow.md) owns run-flow stops. [verification.md](verification.md) owns evidence checks. [replication.md](replication.md) owns the host-lifecycle steps that apply those policies. Use [writing.md](writing.md) to edit or move a rule.
 
-## Optional records
+## Backlog ownership
 
-Task notes, decision records, and observation files can preserve state between sessions. Their format is optional. No tracker, ledger, wiki, or external service is required to read or replicate this book.
+[workflow.md](workflow.md) → "Backlog owns the work" is the single home for task files, commit codes, and hand off records in repositories with `backlog/config.yml`.

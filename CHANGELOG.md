@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- TASK-97 restored strict backlog-driven work: `framework/workflow.md` → "Backlog owns the work" is the single rule home, `~/.pi/agent/AGENTS.md` dropped the skip-commit fallback, and `extensions/agent-rig/backlog.ts` + `backlog-guard` derive and enforce task codes on commits (35 check groups).
 - Replaced `framework/context.md` → "Load progressively" with a link to `framework/writing.md` → "Disclose progressively".
 - Converted `agentic-system-design` and `instruction-craft` to thin pointers.
 - Retired their duplicated `references/` templates.

@@ -13,9 +13,9 @@ description: "The owner's personal agent framework: canonical Markdown docs, the
 - `README.md` and `framework/README.md`: orientation and topic ownership.
 - `framework/`: canonical documents for design, workflow, roles, context, compaction, heuristics, writing, replication, verification, security, harness, and architecture.
 - `skills/` and `agents/`: canonical Pi skills and role cards, synced to `~/.pi/agent/skills/` and `~/.pi/agent/agents/`.
-- `extensions/agent-rig/index.ts`: single tracked Pi extension, composing runtime hooks, early compaction, Bash guard, `/rig-workflow`, `/rig-compact`, `/rig-status`, and `/rig-review-brief`.
+- `extensions/agent-rig/index.ts`: single tracked Pi extension, composing runtime hooks, early compaction, Bash guard, `/rig-workflow`, `/rig-compact`, `/rig-status`, `/rig-review-brief`, and `/rig-task-code`.
 - `host-manifest.json` and `tools/sync-host.mjs`: owned host file list and `--check|--apply` sync with mandatory backup.
-- `backlog/` and `observations/`: optional task, decision, and lesson history. Not canonical rule sources.
+- `backlog/`: task and decision authority under [framework/workflow.md](../../framework/workflow.md) → "Backlog owns the work"; `observations/`: optional lesson history, not a canonical rule source.
 - `CHANGELOG.md`: current rewrite record under `[Unreleased]`.
 
 ## Install and update
@@ -27,7 +27,7 @@ description: "The owner's personal agent framework: canonical Markdown docs, the
 
 ## Verify and roll back
 
-- `node --experimental-strip-types check.mjs` in `extensions/agent-rig` (34 groups), `tsc -p tsconfig.json` against Pi 1.12.0 types, and `pi --verbose --list-models` from any working directory.
+- `node --experimental-strip-types check.mjs` in `extensions/agent-rig` (35 groups), `tsc -p tsconfig.json` against Pi 1.12.0 types, and `pi --verbose --list-models` from any working directory.
 - Backups of prior host config live under `/home/thelong/Projects/pi-setup-backups/`. Restore a backup without deleting unknown host files, then reload Pi and repeat the verification.
 
 See `framework/replication.md` for the host-mapping and upgrade/rollback procedure, and `framework/security.md` for approval and trust boundaries.
