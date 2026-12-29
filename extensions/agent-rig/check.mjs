@@ -1065,6 +1065,7 @@ function planNotes(result) {
   rmSync(join(tasksDir, "task-98 - Sample.md"));
   assert.equal(backlog.validateTaskFile(project, "TASK-97").ok, true);
   assert.equal(backlog.validateTaskFile(project, "TASK-98").ok, false, "ghost task must fail");
+  assert.equal(backlog.evaluateBacklogCommit('git commit -m "TASK-999 feat: ok"', project).ok, false, "well-formed code without a task file must fail");
 
   assert.equal(backlog.evaluateBacklogCommit('git commit -m "TASK-97 feat: ok"', project).ok, true);
   for (const read of ["cat backlog/config.yml", "git diff backlog/config.yml", "rg config backlog/", "echo hi # backlog config", 'git commit -m "TASK-97 feat: align backlog config docs"']) {
@@ -1262,12 +1263,16 @@ function planNotes(result) {
   assert.match((await call(complex[0])).reason, /bash-complex/);
   assert.equal((await call('cd /tmp; for f in *.ts; do echo "$f"; done'))?.block, true, "cd-prefixed complex script stays blocked");
   const { evaluateBacklogCommit } = await import(join(rigSrc, "backlog.ts"));
+  const benchRoot = mkdtempSync(join(tmpdir(), "agent-rig-bench-"));
+  mkdirSync(join(benchRoot, "backlog", "tasks"), { recursive: true });
+  writeFileSync(join(benchRoot, "backlog", "config.yml"), 'task_prefix: "TASK"\n');
   const wordHeavy = "echo " + "a ".repeat(131000);
   const started = performance.now();
   assert.equal(validateBash(wordHeavy).rule, "bash-complex");
-  assert.equal(evaluateBacklogCommit(wordHeavy, process.cwd()).ok, true);
+  assert.equal(evaluateBacklogCommit(wordHeavy, benchRoot).ok, true);
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 1500, `hot-path parsing stays linear on 256 KiB input (${Math.round(elapsed)} ms)`);
+  rmSync(benchRoot, { recursive: true, force: true });
   delete process.env.RIG_RULES;
   delete process.env.RIG_MODE;
 }

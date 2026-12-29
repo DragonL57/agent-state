@@ -32,6 +32,8 @@ Agents keep attempting complex, script-like commands in the `bash` tool. Add a `
 Created this task before editing using the derived next code TASK-98. Independent plan review, spec/security/test review on the whole diff, and a final security verification ran; accepted must-fixes applied in one pass: combined `-lc`/`-ec` flags, command-position-only `interpreterScript`, POSIX `name() { ... }` functions, `source`/`.`/`eval` heredocs, here-strings, process substitution, `env -S`, `exec`/`builtin` wrappers, `bash-complex` priority over the capped `cd;` style rule, line-scoped heredoc feeding, and comment-aware operator counting. Host skill synced with backup in `/home/thelong/Projects/pi-setup-backups/2026-12-29-strict-backlog/skills-task98`.
 
 Review-fix pass under this same task (no new task code): linear `allInlineScripts` + command-position `commandScripts` removed the O(W²) per-word scan (~115 s → ~175 ms on 256 KiB) and restored `-e`/`-r` interpreter scripts and nested destructive-script inspection under unlisted prefixes; added `xargs`/`find -exec`, wrapper, `env -S` line continuation, `$(...)` script arguments, fd-redirected and output process substitution, `printf … | source /dev/stdin`, chained single-branch `if`, and comment-aware segment coverage; refusal now names the bash tool with less repetition. Group 36 gained 13 complex and 1 benign regression cases plus the latency bound.
+
+Final confirmation review on commit `028607d` (spec/test reviewers plus 22 bypass probes): no must-fix defects; closed the minor vacuous latency assertion by creating a real `backlog/config.yml` fixture for the timed `evaluateBacklogCommit` call and added a `TASK-999` missing-task-file assertion in group 35.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
