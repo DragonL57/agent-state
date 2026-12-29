@@ -57,6 +57,8 @@ flowchart LR
 | [design.md](framework/design.md) | Flow shapes, decision tables, ownership, and design checks |
 | [workflow.md](framework/workflow.md) | Computation-graph nodes, gates, failure branches, and stops |
 | [roles.md](framework/roles.md) | Role charters, delegation, reviewers, and fresh-agent briefs |
+| [playbooks/README.md](framework/playbooks/README.md) | Trigger-loaded domain and workflow playbooks |
+| [harness-engineering.md](framework/harness-engineering.md) | Five harness subsystems, skills hosting, context operations, and workflow enforcement |
 | [context.md](framework/context.md) | Context use, information sweeps, and handoffs |
 | [compaction.md](framework/compaction.md) | The owner's preferred early-compaction concept |
 | [heuristics.md](framework/heuristics.md) | Experience-based starting points and tuning records |
@@ -83,6 +85,10 @@ CHANGELOG.md    current rewrite record
 framework/      canonical framework documents
 extensions/     tracked agent-rig extension and index.json of needed Pi packages
 backlog/        optional task and decision history
+skills/         canonical Pi skills, synced to ~/.pi/agent/skills/
+agents/         canonical Pi role cards, synced to ~/.pi/agent/agents/
+host-manifest.json  owned host file list
+tools/          sync-host.mjs
 observations/   optional correction and lesson history
 LICENSE         MIT license
 ```
@@ -90,6 +96,10 @@ LICENSE         MIT license
 ## Tracked Pi extension
 
 `extensions/agent-rig/index.ts` is the owner's single Pi extension entry point. It composes the runtime hooks described in [harness.md](framework/harness.md), the early-compaction extension described in [compaction.md](framework/compaction.md), and the native Exa `web_search` tool, plus `/rig-status` and `/rig-review-brief` commands. See [extensions/agent-rig/README.md](extensions/agent-rig/README.md) for installation and verification.
+
+## Tracked skills and role cards
+
+Canonical Pi skills and role cards live in `skills/` and `agents/`. `host-manifest.json` lists every owned file. `node tools/sync-host.mjs --check` compares them with the `~/.pi/agent/` copies and reports missing, stale, and unknown files. `node tools/sync-host.mjs --apply --backup <dir>` backs up existing host files before copying; it never touches `settings.json`, credentials, sessions, caches, or unknown files. See [decision-25](backlog/decisions/decision-25%20-%20Track-and-sync-skills-and-agents-and-align-the-modulator-to-the-flow.md).
 
 ## License
 

@@ -15,14 +15,7 @@ Treat context as a finite, curated resource. Keep facts that change the next act
 
 ## Load progressively
 
-- Start with root AGENTS.md and the task brief.
-- When a guide's trigger matches the current step, open the guide.
-- Keep entry documents short.
-- When a topic needs detail, link to a focused reference.
-- Split references by task domain.
-- When a reference grows long, add a contents list at the top.
-- Name each link for its content.
-- Do not copy instructions already supplied by the runtime.
+Load by trigger and disclose detail in focused references: [writing.md](writing.md) → "Disclose progressively".
 
 ## Externalize state in Markdown
 

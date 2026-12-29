@@ -22,11 +22,13 @@ Use [replication.md](replication.md) to record host support and portability.
 | Design a subagent system | [design.md](design.md) | [workflow.md](workflow.md), [roles.md](roles.md) |
 | Run a task | [workflow.md](workflow.md) | [roles.md](roles.md), [verification.md](verification.md) |
 | Replicate the framework | [replication.md](replication.md) | [security.md](security.md), [verification.md](verification.md) |
+| Design with domain playbooks | [playbooks/README.md](playbooks/README.md) | [research.md](playbooks/research.md), [plan.md](playbooks/plan.md), [review.md](playbooks/review.md) |
 | Reduce context cost | [context.md](context.md) | [compaction.md](compaction.md), [heuristics.md](heuristics.md) |
 | Edit an instruction | [writing.md](writing.md) | The document that owns the rule |
 | Tune a number | [heuristics.md](heuristics.md) | The guide that uses the number |
 | Change a trust boundary | [security.md](security.md) | Root [AGENTS.md](../AGENTS.md) |
 | Build the runtime hook layer | [harness.md](harness.md) | [architecture.md](architecture.md), [replication.md](replication.md), [workflow.md](workflow.md) |
+| Engineer the harness | [harness-engineering.md](harness-engineering.md) | [architecture.md](architecture.md), [harness.md](harness.md), [roles.md](roles.md) |
 | Understand how the whole rig fits together | [architecture.md](architecture.md) | [harness.md](harness.md), [context.md](context.md), [roles.md](roles.md) |
 
 ## Topic ownership
@@ -45,7 +47,9 @@ Use [replication.md](replication.md) to record host support and portability.
 | Evidence and clean-room exercises | [verification.md](verification.md) |
 | Secrets, sensitive actions, and guards | [security.md](security.md) |
 | Runtime hooks, host capabilities, and finish gates | [harness.md](harness.md) |
+| Harness subsystem fit and drift enforcement | [harness-engineering.md](harness-engineering.md) |
 | Repository maintenance | Root [AGENTS.md](../AGENTS.md) |
+| Trigger-loaded playbooks | [playbooks/README.md](playbooks/README.md) |
 | Orientation | Root [README.md](../README.md) |
 
 Root [AGENTS.md](../AGENTS.md) owns this repository's maintenance and owner gates. [security.md](security.md) owns guard policy. [harness.md](harness.md) owns the runtime hook layer. [workflow.md](workflow.md) owns run-flow stops. [verification.md](verification.md) owns evidence checks. [replication.md](replication.md) owns the host-lifecycle steps that apply those policies. Use [writing.md](writing.md) to edit or move a rule.

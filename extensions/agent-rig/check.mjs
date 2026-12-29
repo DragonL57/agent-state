@@ -658,4 +658,42 @@ assert.ok(api.notices.some((m) => m.includes("250k")), "rig-compact.json must be
   }
 }
 
-console.log("agent-rig: 23 groups passed");
+// 24. plan-before-edit reminds once before the first edit unless a todo tracker is active
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const planApi = await load();
+  const first = await planApi.handlers["tool_result"][0](res("write", { path: "draft.md" }, "ok"));
+  assert.ok(first?.content.at(-1).text.includes("plan-before-edit"), "must remind before the first edit");
+  const again = await planApi.handlers["tool_result"][0](res("write", { path: "draft2.md" }, "ok"));
+  assert.equal(again, undefined, "must remind only once per session");
+
+  const trackedApi = await load();
+  await trackedApi.handlers["tool_result"][0](res("todo", {}, "active"));
+  const tracked = await trackedApi.handlers["tool_result"][0](res("write", { path: "draft.md" }, "ok"));
+  assert.equal(tracked, undefined, "an active todo tracker suppresses the reminder");
+}
+
+// 25. chained notes never defeat offload or compact redaction
+{
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+  const chainApi = await load();
+  const big = "z".repeat(20000) + " api_key=SUPERSECRETVALUE1234";
+  const chained = await chainApi.handlers["tool_result"][0](res("write", { path: "draft.md" }, big));
+  const texts = chained.content.map((c) => c.text).join("\n");
+  assert.ok(texts.includes("plan-before-edit"), "plan note survives offload");
+  assert.ok(texts.includes("offloaded"), "offload note survives chaining");
+  assert.ok(!texts.includes("SUPERSECRETVALUE1234"), "offload removes raw secret");
+  assert.ok(texts.length < big.length, "chained offload must reduce, not amplify");
+
+  const compactApi = await load();
+  const manyLines = Array.from({ length: 200 }, (_, i) => `line ${i} api_key=SUPERSECRETVALUE1234`).join("\n");
+  const compacted = await compactApi.handlers["tool_result"][0](res("bash", { command: "sed -i 's/a/b/' src/impl.ts" }, manyLines));
+  const ctext = compacted.content.map((c) => c.text).join("\n");
+  assert.ok(ctext.includes("plan-before-edit"), "plan note survives compaction");
+  assert.ok(!ctext.includes("SUPERSECRETVALUE1234"), "compact removes raw secret");
+  assert.equal(compacted.structuredContent, undefined);
+}
+
+console.log("agent-rig: 25 groups passed");

@@ -17,6 +17,7 @@ Draw the graph before you run it. Name each node, edge, gate, loop, and stop.
 ## Keep the default lean
 
 - Write the change in the main session. Delegate only when the scope splits into parts that independent owners finish in parallel, and name the files each delegate owns.
+- For playbook triggers see [playbooks/README.md](playbooks/README.md); for fan-out bounds see [heuristics.md](heuristics.md).
 - Prefer the fewest agents and model calls that clear the exit check. Each delegate, reviewer, and correction adds one more call and one more read ramp.
 - Finish in as few passes as the evidence allows: one short plan, one build, one review round on the whole diff, one fix pass, one verify, one hand off.
 - Split the work only when separate ownership makes progress faster or safer. Do not split a change or a review because it looks large; diff size is not a gate.
@@ -41,6 +42,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 - Input: the confirmed starting point.
 - Output: one short plan. It names the files, the change in each, the check, the defaults, and the stop conditions.
 - Name every file the change touches before the first edit.
+- Load the playbooks whose trigger fires from [playbooks/README.md](playbooks/README.md) before drafting, and name them in the plan. See [playbooks/plan.md](playbooks/plan.md).
 - Name the check that proves the task done before the implementation.
 - Write decisions as rows in the decision table, each with a recommended default. See [design.md](design.md).
 - Send the plan to a reviewer only when the change touches a trust boundary, changes a public contract, or the owner asks for a plan review. Otherwise build from the plan without a plan-review round.
@@ -61,6 +63,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 - Input: the whole diff and the plan.
 - Output: reviewer findings and the orchestrator's decision on each.
 - Launch every reviewer for the diff in one message. Pick a reviewer only when the change touches what that role protects. See [roles.md](roles.md).
+- Load the reviewer's routed playbook bound in [playbooks/review.md](playbooks/review.md).
 - Give the reviewer the whole diff plus the affected callers, wrappers, and signature headers outside the diff. A reviewer that sees only the diff cannot verify an untouched sibling caller. See [harness.md](harness.md).
 - One review round covers the whole diff at any size. Do not split the diff by line count.
 - Give every must-fix (a finding that blocks acceptance) an outcome: fixed, or rejected with a checkable reason.

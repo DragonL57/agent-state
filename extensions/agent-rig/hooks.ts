@@ -39,6 +39,7 @@ const RULES: Record<string, Capability[]> = {
   "bash-style": ["refuse_call"],
   "block-root-traversal": ["refuse_call"],
   "use-edit-tools": ["tell"],
+  "plan-before-edit": ["tell"],
 };
 
 const MAX_FINISH_REFUSALS = 3;
@@ -120,13 +121,15 @@ interface State {
   refusalsByToolState: Set<string>;
   guardBudgetWarned: boolean;
   startInjected: boolean;
+  trackerActive: boolean;
+  planReminded: boolean;
 }
 
 function freshState(): State {
   return {
     seq: 0, lastEditSeq: 0, lastCheckSeq: 0, blockedCheck: undefined,
     passingChecks: new Set(), failingChecks: new Map(), warnedRegressions: new Set(),
-    finishRefusals: 0, refusalsByState: new Set(), toolRefusals: 0, refusalsByToolState: new Set(), guardBudgetWarned: false, startInjected: false,
+    finishRefusals: 0, refusalsByState: new Set(), toolRefusals: 0, refusalsByToolState: new Set(), guardBudgetWarned: false, startInjected: false, trackerActive: false, planReminded: false,
   };
 }
 
@@ -164,13 +167,13 @@ function measure(event: ToolResultEvent): { bytes: number; lines: number } {
   return { bytes, lines };
 }
 
-function replaceText(event: ToolResultEvent, text: string): ToolResultEventResult {
+function replaceText(event: ToolResultEvent | ToolResultEventResult, text: string): ToolResultEventResult {
   return { content: [{ type: "text", text }], structuredContent: event.structuredContent };
 }
 
-function appendNote(event: ToolResultEvent, note: string): ToolResultEventResult {
+function appendNote(event: ToolResultEvent | ToolResultEventResult, note: string): ToolResultEventResult {
   return {
-    content: [...event.content, { type: "text", text: `\n\n[rig] ${note}` }],
+    content: [...(event.content ?? []), { type: "text", text: `\n\n[rig] ${note}` }],
     structuredContent: event.structuredContent,
   };
 }
@@ -331,6 +334,13 @@ function firingRules(state: State, event: ToolResultEvent, text: string, bytes: 
   if ((bytes > LARGE_BYTES || lines > LARGE_LINES) && enabledRules.has("offload-large-output")) fired.push("offload-large-output");
   if (tool === "bash" && (bytes > COMPACT_BYTES || lines > COMPACT_LINES) && enabledRules.has("shell-output-compact")) fired.push("shell-output-compact");
   if (state.lastEditSeq > state.lastCheckSeq && enabledRules.has("verify-after-edit")) fired.push("verify-after-edit");
+  const editCmd = tool === "bash" && typeof event.input?.command === "string" ? event.input.command : undefined;
+  if (!state.trackerActive && !state.planReminded
+      && (EDIT_TOOLS.has(tool) || (editCmd && shellSourceWrite(editCmd)))
+      && enabledRules.has("plan-before-edit")) {
+    state.planReminded = true;
+    fired.push("plan-before-edit");
+  }
   return fired;
 }
 
@@ -429,6 +439,7 @@ export default function (pi: ExtensionAPI) {
     const tool = event.toolName;
     const cmd = typeof event.input?.command === "string" ? event.input.command : undefined;
 
+    if (!event.isError && /todo/i.test(tool)) state.trackerActive = true;
     if (EDIT_TOOLS.has(tool) && !event.isError) {
       state.lastEditSeq = state.seq;
     }
@@ -473,41 +484,43 @@ export default function (pi: ExtensionAPI) {
       return undefined;
     }
     if (silent) return undefined;
-
+    const notes: string[] = [];
+    if (fired.includes("plan-before-edit")) {
+      notes.push("plan-before-edit: write a short plan naming the files, changes, check, defaults, and stop conditions. Create or update the todo tracker.");
+    }
     if (fired.includes("edit-mismatch")) {
       const head = excerpt(event.input?.path);
-      return appendNote(event, head
+      notes.push(head
         ? `edit-mismatch: re-read "${String(event.input.path)}" and match the current exact text:\n${head}`
         : "edit-mismatch: re-read the target file and match its current exact text before editing.");
     }
-
     if (fired.includes("missing-path")) {
       const near = nearEntries(event.input?.path);
-      return appendNote(event, near.length
+      notes.push(near.length
         ? `missing-path: nearby entries: ${near.join(", ")}`
         : "missing-path: list the parent directory before reading.");
     }
-
     if (fired.includes("recover-truncated-write")) {
       const why = truncatedReason(event.input?.path);
-      if (why) return appendNote(event, `recover-truncated-write: ${basename(String(event.input.path))} looks incomplete (${why}). Read it back and finish the write.`);
-    }
-
-    if (fired.includes("offload-large-output")) {
-      const offloaded = offload(text, tool);
-      if (offloaded) return replaceText(event, offloaded);
-    }
-    if (fired.includes("shell-output-compact")) {
-      return replaceText(event, compact(text));
+      if (why) notes.push(`recover-truncated-write: ${basename(String(event.input.path))} looks incomplete (${why}). Read it back and finish the write.`);
     }
     if (state.guardBudgetWarned) {
       state.guardBudgetWarned = false;
-      return appendNote(event, `bash-style: style-refusal budget reached (${MAX_TOOL_REFUSALS}/session); style corrections paused. Safety denials and the owner gate still block.`);
+      notes.push(`bash-style: style-refusal budget reached (${MAX_TOOL_REFUSALS}/session); style corrections paused. Safety denials and the owner gate still block.`);
     }
     if (cmd && !event.isError && enabledRules.has("use-edit-tools") && shellSourceWrite(cmd)) {
-      return appendNote(event, "use-edit-tools: shell rewrote a source file. Use native edit/write tools so edit detection and checks stay accurate.");
+      notes.push("use-edit-tools: shell rewrote a source file. Use native edit/write tools so edit detection and checks stay accurate.");
     }
-    return undefined;
+    let result: ToolResultEventResult | undefined;
+    if (fired.includes("offload-large-output")) {
+      const offloaded = offload(text, tool);
+      if (offloaded) result = replaceText(event, offloaded);
+    }
+    if (fired.includes("shell-output-compact")) {
+      result = replaceText(event, compact(text));
+    }
+    for (const note of notes) result = appendNote(result ?? event, note);
+    return result;
   });
 
   if (silent) return;
@@ -519,7 +532,7 @@ export default function (pi: ExtensionAPI) {
     return {
       message: {
         customType: "rig",
-        content: "Rig active (Pi). For code changes: verify on the current revision and include the interface cone in review. Bounded finish holds apply; no workload caps. For Q&A or research, answer directly without looking for a project.",
+        content: "Rig active (Pi). For code changes: load routed playbooks from framework/playbooks/README.md. Write a short plan. Track it. Verify on the current revision. Include the interface cone in review. Bounded finish holds apply. No workload caps. For Q&A or research, answer directly without looking for a project.",
         display: true,
       },
     };

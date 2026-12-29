@@ -16,6 +16,8 @@ Do not set a fixed cap on turns, minutes, changed lines, delegated assignments, 
 | Workflow | Plan review | Conditional | Review the plan only for a trust boundary, a public contract change, or an owner request. |
 | Workflow | Diff split for review | Never by line count | Split only when separate ownership or a distinct concern needs its own verdict. |
 | Workflow | Delegation reason | 1 line | State why a step uses more than one agent. |
+| Workflow | Research lanes | 2 to 3 | Read-only lanes in one message for multi-area work; 1 sweeps directly in the main session. See [playbooks/research.md](playbooks/research.md). |
+| Workflow | Reviewer playbooks | At most 1 per reviewer | One role card plus one routed domain playbook; avoids loading several playbooks per reviewer. See [playbooks/review.md](playbooks/review.md) and [decision-18](../backlog/decisions/decision-18 - Compile-role-contexts-script-plan-and-build-review-workflows-and-cut-the-run-graph-to-six-stages.md). |
 | Workflow | Plateau signal | Same exit check keeps failing after approved fixes | Name the plateau and stop. |
 | Runtime | Finish-gate refusal | 1 hold per unresolved state | A runtime gate bounds its own refusals; task effort is not capped. See [harness.md](harness.md). |
 | Runtime | Recovery reminder | Apply before any billed review | Edit-mismatch, missing-path, and large-output trims cost no model call. |
@@ -39,6 +41,7 @@ See [Early compaction](compaction.md) for apply, freshness, fallback, and stop r
 ## Evidence limits
 
 - Controlled cross-harness optimization is UNVERIFIED.
+- Live speed and token savings from narrow conditional fan-out with the current model are UNVERIFIED; measure one multi-area task against a baseline.
 - Live speedup from leaner workflow effort is UNVERIFIED.
 - Live latency and token cost for background summaries are UNVERIFIED.
 - Actual assignment counts require accurate task records.

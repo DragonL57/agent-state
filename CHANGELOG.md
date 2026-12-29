@@ -1,6 +1,25 @@
 # Changelog
 
 ## [Unreleased]
+- Replaced `framework/context.md` → "Load progressively" with a link to `framework/writing.md` → "Disclose progressively".
+- Converted `agentic-system-design` and `instruction-craft` to thin pointers.
+- Retired their duplicated `references/` templates.
+- Added the host surface inventory to `framework/harness-engineering.md`.
+- Removed the standalone `grilling` skill and orphan `tools/__pycache__`.
+- Tracked all 8 Pi skills and 9 role cards in `skills/` and `agents/`.
+- Added `host-manifest.json` and `tools/sync-host.mjs` for checked host sync with mandatory backup.
+- Recorded the ownership change in `decision-25`.
+- Added `plan-before-edit` to `extensions/agent-rig/hooks.ts`.
+- Aligned the `before_agent_start` banner with routed playbooks and the plan and tracker step.
+- Extended `check.mjs` to 25 groups, including redaction checks on chained notes.
+- Aligned `framework/harness.md` with `green-checkpoint` participating in the finish hold.
+- Added watched staging patterns and the colon reveal from humanizer issue #399 to `framework/writing.md` → "Use plain human writing".
+- Cited [blader/humanizer](https://github.com/blader/humanizer) and installed `humanizer` as a thin skill.
+- Added `framework/harness-engineering.md` with five harness subsystems, four context operations, skills hosting, agent coordination, and the Modulator enforcement ladder.
+- Added `agents/harness-designer.md` and the `harness-designer` role charter in `framework/roles.md`.
+- Added the fit-check pointer to `~/.pi/agent/AGENTS.md`.
+- Added `framework/playbooks/` with a trigger router and seven sourced domain and workflow playbooks.
+- Wired progressive playbook loading into `framework/README.md`, `workflow.md`, `roles.md`, `heuristics.md`, and root `README.md`; recorded the narrow conditional fan-out trial in `backlog/decisions/decision-24`.
 
 - Indexed `agent-rig` and all 15 needed upstream packages in `extensions/index.json`, with pinned versions, licenses, roles, and replication mode; recorded the index-only choice in `backlog/decisions/decision-23`.
 - Removed `https://github.com/5omeOtherGuy/pi-mistral-subscription` from `settings.json` `packages` and `extensions/index.json` at the owner's request; 14 packages remain (9 install-by-source, 5 host-runtime).

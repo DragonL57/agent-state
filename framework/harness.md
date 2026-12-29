@@ -77,12 +77,12 @@ Each row is a behavior a static contract cannot enforce. Cite the Modulator pack
 
 ### Verify on the current revision
 
-- `verify-after-edit` (`finish`, off by default): refuse the first build finish when source files changed after the last command that could check them (`packs/universal/pack.json`).
-- `green-checkpoint` (`tool_result`): remind on the second failure of a check that passed earlier, once per session. The referenced pack also holds the finish while that check stays failing; only the reminder is ported here, while finish holds come from `verify-after-edit` and blocked-check handling.
-- `diff-hygiene` (`tool_result`): refuse a finish with merge-conflict markers, focused test markers, or `.orig`/`.rej`/`.bak` files.
+- `verify-after-edit` (`agent_before_settle`, on by default): refuse the first build finish when source files changed after the last command that could check them (`packs/universal/pack.json`).
+- `green-checkpoint` (`tool_result`, `agent_before_settle`): remind on the second failure of a check that passed earlier, once per session, and participate in that finish hold (`extensions/agent-rig/hooks.ts` `hasFinishRule`).
+- `diff-hygiene` (`agent_before_settle`): refuse a finish with merge-conflict markers, focused test markers, or `.orig`/`.rej`/`.bak` files.
 - `blocked-check-finish` (`research/interventions/blocked-check-finish/README.md`): a proposed rule, not shipped in `packs/universal/pack.json`; its one offline replay gave a hold verdict. In saved Mistral 5 Nano builds of one private Elixir task, 24 of 31 failures were compile errors the model never saw because a blocked test command let it fall back to a weaker check.
 
-Generalize it as a rule: **a check counts only when it ran on the current revision; a blocked, skipped, or substituted check is not a pass.** A host can detect this only at `tool_result` and `finish`.
+Generalize it as a rule: **a check counts only when it ran on the current revision; a blocked, skipped, or substituted check is not a pass.** A host can detect this only at `tool_result` and `agent_before_settle`.
 
 ### Review the interface, not only the diff
 
@@ -112,6 +112,7 @@ These remove a wasted turn at zero model calls (`packs/universal/pack.json`):
 - `recover-truncated-write`: flag a written file that is cut off.
 - `offload-large-output` / `shell-output-compact`: store a large log outside the checkout, keep errors and the exit code.
 - `limit-command-time` (covers `limit-root-search-time` and `limit-test-time`): stop a hanging command that set no timeout.
+- `plan-before-edit` (`tool_result`, `tell`, local to this rig): once per session on the first edit tool result, including bash source writes, when no `todo` call occurred. Reminds about [workflow.md](workflow.md) → Plan.
 - `bash-guard` / `bash-style` / `block-root-traversal` (`tool_call`, `refuse_call`): `bash -n` decides syntax and refuses malformed commands before side effects with a one-turn correction reason. One zero-dependency parser drives destructive, root-traversal, and source-write policy; its ceiling (aliases and dynamic command names) is recorded in `extensions/agent-rig/README.md`. Style refusals use the 5/session and 1-per-unresolved-state caps; owner-gate safety denials always block.
 
 Local addition outside the pack: `RIG_SHELLCHECK=1` opts into a semantic ShellCheck `--severity=error` gate; it fails closed if ShellCheck is missing.
@@ -123,6 +124,8 @@ Local addition outside the pack: `RIG_SHELLCHECK=1` opts into a semantic ShellCh
 Modulator excludes "frontier" model families from workhorse-only rules and self-review (`docs/roles-and-reviews.md`, "Frontier model exclusions"), and keeps per-model reminder profiles (`research/trials/model-profiles.md`). The 86-rule screen above shows the same wording can gain on one model and lose on another.
 
 Port: record which model a rule was validated on, and re-validate before defaulting it. A rule that helped one route is `UNVERIFIED` on another. See [heuristics.md](heuristics.md).
+
+When the model drifts from the workflow, apply the cheapest enforcement layer in [harness-engineering.md](harness-engineering.md) → "When an agent does not follow the workflow".
 
 ## Measure before defaulting a rule
 

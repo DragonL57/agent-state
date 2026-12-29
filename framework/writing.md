@@ -69,6 +69,8 @@ Use [Context](context.md) for sweeps, batched reads, external state, and handoff
 
 ## Use plain human writing
 
+Follow [blader/humanizer](https://github.com/blader/humanizer) (MIT, `SKILL.md` v5.0.2) for the full list of watched AI-writing patterns. The colon reveal below comes from [issue #399](https://github.com/blader/humanizer/issues/399), which is not yet in v5.0.2.
+
 - Name the reader.
 - Put the bottom line first.
 - Use short sentences in active voice.
@@ -80,6 +82,24 @@ Use [Context](context.md) for sweeps, batched reads, external state, and handoff
 - Say each fact once.
 - For content that is not a list, use prose.
 - Beside each claim, mark judgment calls and unverified evidence.
+
+### Watch the staging patterns
+
+- Cut a staged run-up before the point: "Here's what you need to know", "the part worth sharing", "The part nobody tells you about?". Name the thing a vague "the part" points to. Keep a real comparison, a literal part of a whole, and a warning the reader needs.
+- Cut a noun phrase and colon that set up a dramatic reveal. "The detail that makes it work: a separate agent grades it. The best part: it learns." becomes "A separate agent does the grading, which is what makes it work. It also learns as it goes." Keep ordinary labels such as "Deadline: Friday."
+- Cut "not X but Y" when the denial invents a position nobody took. Keep a real correction where both halves tell the reader something.
+- Cut a one-line verdict that repeats the paragraph, such as "That's the real win".
+- Cut forced triads and dashes used as a universal connector. Preserve a writer's established rhythm when the context or a writing sample calls for it.
+- Merge repeated sentence openings unless the repetition carries a deliberate rhythm.
+- Do not re-explain what the reader already knows in a reply.
+- Write about the subject, not about the document.
+
+### Protect the writer's meaning
+
+- Copy direct quotations exactly, including punctuation and quote marks. No style rule applies inside a quotation.
+- Keep claims, attributions, citations, names, dates, numbers, comparisons, limits, exceptions, and the writer's conclusion and its strength. Do not turn a cause into a correlation or a plan into a promise.
+- Match register to the piece. A release note can stop at the time saved; a personal note can keep the reaction behind it. Leave writing that already works alone.
+- Do not add facts the draft does not contain. Require a source for every claim; do not invent details to make prose sound concrete.
 
 ## Maintain one rule home
 

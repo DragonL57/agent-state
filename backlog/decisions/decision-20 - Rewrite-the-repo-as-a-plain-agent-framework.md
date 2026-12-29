@@ -16,6 +16,7 @@ The agent-state repository rendered one owner's rig into hardcoded pi and Mistra
 - **The hardcoded product surface is removed from this branch.** The tracked pi and Vibe trees, old playbooks and docs, extensions, manager tools, package manifests, CI, IDE metadata, and tests are removed. `LICENSE`, Backlog, observations, and untracked owner state remain.
 - **Decision-19 is superseded as a whole.** Earlier decisions remain historical records. Any earlier clause that requires the removed renderer, host trees, manager, saved workflows, or mandatory test suite is superseded by this decision. Personal practices worth keeping are rewritten as framework guidance rather than host enforcement.
 - **Verification changes shape with the product.** Read-back, link and ownership checks, real tasks, clean-room replication exercises, and independent spec and security reviews replace the removed suite for this documentation rewrite. The owner explicitly directed post-rewrite review; no pre-implementation plan review is claimed.
+- **Superseded in part by `decision-25`:** "No automated sync script is supplied or required" and "Rendered homes are not edited or synced" remain true for reader replication and framework Markdown, but are superseded for this owner's `skills/` and `agents/`, which are tracked in the repository and synced to `~/.pi/agent/` by `host-manifest.json` and `tools/sync-host.mjs`.
 
 ## Alternatives
 

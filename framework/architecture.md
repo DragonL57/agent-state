@@ -49,6 +49,8 @@ Modulator's four event points are `start`, `tool_call`, `tool_result`, and `fini
 
 The order is the logic. Contract sets intent. Reflexes remove friction. Context economy keeps evidence fresh. Gates hold the finish until a check runs on the current revision. Reviewers judge the whole diff. The owner authorizes irreversible steps.
 
+[harness-engineering.md](harness-engineering.md) maps these seven layers onto the five harness subsystems (Instructions, State, Verification, Scope, Lifecycle) and names the enforcement ladder when an agent drifts from the workflow: zero-token hook recovery, held finish gates, then measured rule changes.
+
 ## Portability and evidence boundary
 
 Modulator's stack packs, opinion packs, `isolated_review`, `cancel_observation`, isolated interface-cone review sessions, executable-witness probes, and full event record and replay are **not ported**. The local `/rig-review-brief` builds a cone and `observe` logs opportunities, but neither starts a review session or replays events. See `extensions/agent-rig/README.md` and `extensions/agent-rig/hooks.ts` for the exact ported rules and live install. Modulator's own static-instruction screen found no consistent workhorse gain from more wording, and its timing hypothesis is still open. This architecture is a coherent design, not a measured speedup. Live turn savings, quality parity, and latency remain `UNVERIFIED`.

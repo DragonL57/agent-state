@@ -1,0 +1,617 @@
+{
+  "version": 1,
+  "managed": [
+    {
+      "source": "skills/agent-state/SKILL.md",
+      "target": ".pi/agent/skills/agent-state/SKILL.md"
+    },
+    {
+      "source": "skills/agentic-system-design/SKILL.md",
+      "target": ".pi/agent/skills/agentic-system-design/SKILL.md"
+    },
+    {
+      "source": "skills/apple-design/.cursorrules",
+      "target": ".pi/agent/skills/apple-design/.cursorrules"
+    },
+    {
+      "source": "skills/apple-design/.gitignore",
+      "target": ".pi/agent/skills/apple-design/.gitignore"
+    },
+    {
+      "source": "skills/apple-design/AGENTS.md",
+      "target": ".pi/agent/skills/apple-design/AGENTS.md"
+    },
+    {
+      "source": "skills/apple-design/GEMINI.md",
+      "target": ".pi/agent/skills/apple-design/GEMINI.md"
+    },
+    {
+      "source": "skills/apple-design/README.md",
+      "target": ".pi/agent/skills/apple-design/README.md"
+    },
+    {
+      "source": "skills/apple-design/SKILL.md",
+      "target": ".pi/agent/skills/apple-design/SKILL.md"
+    },
+    {
+      "source": "skills/apple-design/references/code-audit.md",
+      "target": ".pi/agent/skills/apple-design/references/code-audit.md"
+    },
+    {
+      "source": "skills/apple-design/references/cross-platform.md",
+      "target": ".pi/agent/skills/apple-design/references/cross-platform.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig-lookup.md",
+      "target": ".pi/agent/skills/apple-design/references/hig-lookup.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/accessibility.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/accessibility.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/action-sheets.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/action-sheets.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/activity-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/activity-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/airplay.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/airplay.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/alerts.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/alerts.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/app-clips.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/app-clips.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/app-icons.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/app-icons.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/app-shortcuts.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/app-shortcuts.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/apple-in-app-purchase.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/apple-in-app-purchase.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/apple-pay.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/apple-pay.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/apple-pencil-and-scribble.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/apple-pencil-and-scribble.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/augmented-reality.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/augmented-reality.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/boxes.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/boxes.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/branding.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/branding.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/buttons.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/buttons.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/charting-data.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/charting-data.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/charts.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/charts.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/collaboration-and-sharing.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/collaboration-and-sharing.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/collections.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/collections.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/color-wells.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/color-wells.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/color.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/color.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/column-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/column-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/combo-boxes.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/combo-boxes.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/context-menus.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/context-menus.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/controls.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/controls.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/dark-mode.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/dark-mode.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/design-principles.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/design-principles.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/designing-for-games.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/designing-for-games.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/designing-for-ios.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/designing-for-ios.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/designing-for-ipados.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/designing-for-ipados.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/designing-for-iphone-duo.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/designing-for-iphone-duo.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/designing-for-macos.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/designing-for-macos.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/disclosure-controls.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/disclosure-controls.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/dock-menus.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/dock-menus.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/drag-and-drop.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/drag-and-drop.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/edit-menus.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/edit-menus.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/entering-data.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/entering-data.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/feedback.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/feedback.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/file-management.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/file-management.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/focus-and-selection.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/focus-and-selection.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/game-controls.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/game-controls.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/gauges.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/gauges.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/generative-ai.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/generative-ai.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/gestures.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/gestures.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/going-full-screen.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/going-full-screen.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/gyro-and-accelerometer.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/gyro-and-accelerometer.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/home-screen-quick-actions.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/home-screen-quick-actions.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/icloud.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/icloud.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/icons.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/icons.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/image-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/image-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/image-wells.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/image-wells.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/images.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/images.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/inclusion.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/inclusion.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/keyboards.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/keyboards.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/labels.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/labels.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/launching.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/launching.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/layout.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/layout.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/liquid-glass.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/liquid-glass.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/lists-and-tables.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/lists-and-tables.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/live-activities.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/live-activities.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/live-viewing-apps.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/live-viewing-apps.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/loading.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/loading.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/machine-learning.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/machine-learning.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/managing-accounts.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/managing-accounts.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/managing-notifications.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/managing-notifications.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/maps.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/maps.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/materials.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/materials.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/menus.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/menus.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/modality.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/modality.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/motion.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/motion.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/multitasking.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/multitasking.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/nfc.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/nfc.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/notifications.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/notifications.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/offering-help.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/offering-help.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/onboarding.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/onboarding.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/outline-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/outline-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/page-controls.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/page-controls.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/panels.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/panels.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/path-controls.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/path-controls.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/pickers.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/pickers.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/playing-audio.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/playing-audio.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/playing-haptics.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/playing-haptics.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/playing-video.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/playing-video.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/pointing-devices.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/pointing-devices.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/pop-up-buttons.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/pop-up-buttons.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/popovers.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/popovers.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/printing.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/printing.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/privacy.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/privacy.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/progress-indicators.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/progress-indicators.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/pull-down-buttons.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/pull-down-buttons.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/rating-indicators.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/rating-indicators.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/ratings-and-reviews.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/ratings-and-reviews.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/right-to-left.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/right-to-left.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/scroll-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/scroll-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/search-fields.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/search-fields.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/searching.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/searching.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/segmented-controls.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/segmented-controls.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/settings.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/settings.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/sf-symbols.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/sf-symbols.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/sheets.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/sheets.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/sidebars.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/sidebars.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/sign-in-with-apple.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/sign-in-with-apple.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/siri.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/siri.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/sliders.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/sliders.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/snippets.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/snippets.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/split-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/split-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/status-bars.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/status-bars.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/steppers.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/steppers.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/tab-bars.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/tab-bars.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/tab-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/tab-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/text-fields.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/text-fields.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/text-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/text-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/the-menu-bar.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/the-menu-bar.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/toggles.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/toggles.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/token-fields.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/token-fields.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/toolbars.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/toolbars.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/typography.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/typography.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/undo-and-redo.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/undo-and-redo.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/virtual-keyboards.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/virtual-keyboards.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/voiceover.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/voiceover.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/web-views.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/web-views.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/widgets.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/widgets.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/windows.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/windows.md"
+    },
+    {
+      "source": "skills/apple-design/references/hig/writing.md",
+      "target": ".pi/agent/skills/apple-design/references/hig/writing.md"
+    },
+    {
+      "source": "skills/apple-design/scripts/pull-hig.mjs",
+      "target": ".pi/agent/skills/apple-design/scripts/pull-hig.mjs"
+    },
+    {
+      "source": "skills/browser-sessions/SKILL.md",
+      "target": ".pi/agent/skills/browser-sessions/SKILL.md"
+    },
+    {
+      "source": "skills/browser-sessions/assets/chrome-devtools-mcp.mjs",
+      "target": ".pi/agent/skills/browser-sessions/assets/chrome-devtools-mcp.mjs"
+    },
+    {
+      "source": "skills/humanizer/SKILL.md",
+      "target": ".pi/agent/skills/humanizer/SKILL.md"
+    },
+    {
+      "source": "skills/instruction-craft/SKILL.md",
+      "target": ".pi/agent/skills/instruction-craft/SKILL.md"
+    },
+    {
+      "source": "skills/instruction-craft/references/skills.md",
+      "target": ".pi/agent/skills/instruction-craft/references/skills.md"
+    },
+    {
+      "source": "skills/project-knowledge/SKILL.md",
+      "target": ".pi/agent/skills/project-knowledge/SKILL.md"
+    },
+    {
+      "source": "skills/verify-app/SKILL.md",
+      "target": ".pi/agent/skills/verify-app/SKILL.md"
+    },
+    {
+      "source": "skills/verify-app/assets/drive.py",
+      "target": ".pi/agent/skills/verify-app/assets/drive.py"
+    },
+    {
+      "source": "agents/docs-reviewer.md",
+      "target": ".pi/agent/agents/docs-reviewer.md"
+    },
+    {
+      "source": "agents/harness-designer.md",
+      "target": ".pi/agent/agents/harness-designer.md"
+    },
+    {
+      "source": "agents/implementer.md",
+      "target": ".pi/agent/agents/implementer.md"
+    },
+    {
+      "source": "agents/performance-reviewer.md",
+      "target": ".pi/agent/agents/performance-reviewer.md"
+    },
+    {
+      "source": "agents/security-reviewer.md",
+      "target": ".pi/agent/agents/security-reviewer.md"
+    },
+    {
+      "source": "agents/spec-reviewer.md",
+      "target": ".pi/agent/agents/spec-reviewer.md"
+    },
+    {
+      "source": "agents/taste-reviewer.md",
+      "target": ".pi/agent/agents/taste-reviewer.md"
+    },
+    {
+      "source": "agents/test-reviewer.md",
+      "target": ".pi/agent/agents/test-reviewer.md"
+    },
+    {
+      "source": "agents/uiux-reviewer.md",
+      "target": ".pi/agent/agents/uiux-reviewer.md"
+    }
+  ]
+}

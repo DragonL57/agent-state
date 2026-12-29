@@ -12,6 +12,7 @@ The routing triggers below are judgment calls from one owner's experience. Adjus
 - Earns its assignment: always. The main session holds this role.
 - Talk to the user. Decide what lands.
 - Write the change itself. Delegate only when the scope splits into parts that independent owners finish in parallel.
+- For multi-area work, use [playbooks/research.md](playbooks/research.md) and [playbooks/plan.md](playbooks/plan.md).
 - Never review its own change in place of a reviewer.
 
 ## Implementer
@@ -22,6 +23,12 @@ The routing triggers below are judgment calls from one owner's experience. Adjus
 - Run no commit or push unless the brief allows it.
 - Stop and report when the brief contradicts the real code.
 - End the reply with the diff, the check result, the criteria, and the risks.
+
+## Harness designer
+
+- Charter: audit and change the five harness subsystems so instructions, state, verification, scope, lifecycle, workflow nodes, and Modulator gates fit as one system.
+- Earns its assignment: on any change to the rig contract, role cards, playbooks, skills, hooks, or run graph.
+- Follow the fit check in [harness-engineering.md](harness-engineering.md). Route trust-boundary changes to the security reviewer; never review its own design change in place of a reviewer.
 
 ## Reviewers
 

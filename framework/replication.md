@@ -1,6 +1,6 @@
 # Replicate the framework
 
-Use this guide when a reader agent adapts the framework to its own harness. The reader performs the mapping and writes the approved files itself. No renderer or sync script is part of this path.
+Use this guide when a reader agent adapts the framework to its own harness. The reader performs the mapping and writes the approved files itself. No renderer is part of this path. For this owner's Pi home, [host-manifest.json](../host-manifest.json) and `tools/sync-host.mjs` track and sync skills and role cards.
 
 ## 1. Identify the host
 
@@ -25,6 +25,7 @@ Record what the host actually supports:
 Read existing configuration only when the owner has approved that read. Do not open credential files to complete the inventory.
 
 When replicating this owner's Pi home, [extensions/index.json](../extensions/index.json) inventories the custom extension plus every needed package with its source, pinned version, license, and role. `install-by-source` entries install from npm or Git; `host-runtime` entries ride with the PI WEB locked release and are not vendored into this repository.
+This repository's `skills/` and `agents/` are the canonical homes for the Pi skills and role cards listed in [host-manifest.json](../host-manifest.json).
 
 ## 3. Fill the mapping worksheet
 
@@ -66,6 +67,7 @@ Give the owner the completed worksheet, exact target files, backup location, ver
 6. Reload or restart using the host's official procedure.
 
 A clean target needs no backup copy, but it still needs the install record and owner-approved target list.
+For this owner's Pi home, when tracked `skills/` or `agents/` changed, run `node tools/sync-host.mjs --apply --backup <dir>`, then `node tools/sync-host.mjs --check` to confirm zero missing and zero stale entries.
 
 ## 6. Verify the installation
 
