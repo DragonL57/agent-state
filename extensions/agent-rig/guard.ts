@@ -9,7 +9,7 @@ const MAX_POLICY_DEPTH = 8;
 
 const SHELL_INTERPRETERS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
 const INTERPRETERS = new Set([...SHELL_INTERPRETERS, "python", "python3", "node", "perl", "ruby", "php"]);
-const WRAPPERS = new Set(["sudo", "env", "command", "nice", "time", "nohup"]);
+const WRAPPERS = new Set(["sudo", "env", "command", "nice", "time", "nohup", "exec", "builtin"]);
 const SOURCE_EXT = /\.(?:ts|tsx|js|mjs|cjs|py|go|rs|json|md)$/;
 
 type GuardResult = { ok: true } | { ok: false; rule: string; reason: string; safety: boolean };
@@ -431,6 +431,166 @@ export function writesBacklogConfig(command: string): boolean {
   });
 }
 
+export const COMPLEX_MAX_LINES = 10;
+export const COMPLEX_MAX_BYTES = 4096;
+export const COMPLEX_MAX_SEGMENTS = 8;
+export const COMPLEX_MAX_OPERATORS = 8;
+export const COMPLEX_MAX_HEREDOC_LINES = 6;
+const LOOP_OR_FUNCTION = new Set(["for", "while", "until", "case", "select", "function"]);
+const CONTROL_WORDS = new Set(["if", "then", "elif", "else", "fi", ...LOOP_OR_FUNCTION, "do", "done", "esac"]);
+
+function meaningfulLines(text: string): number {
+  return text.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith("#")).length;
+}
+
+function chainOperators(text: string): number {
+  let count = 0;
+  let quote = "";
+  let escaped = false;
+  let lineStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\n") { lineStart = true; escaped = false; quote = ""; continue; }
+    if (escaped) { escaped = false; lineStart = false; continue; }
+    if (quote) { if (ch === quote) quote = ""; continue; }
+    if (ch === "#" && lineStart) { while (i < text.length && text[i] !== "\n") i++; continue; }
+    lineStart = false;
+    if (ch === "\\") { escaped = true; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (ch === ";") { count++; continue; }
+    if (ch === "&") {
+      if (text[i - 1] === ">" || text[i - 1] === "<" || text[i + 1] === ">") continue;
+      count++;
+      if (text[i + 1] === "&" || text[i + 1] === "|") i++;
+      continue;
+    }
+    if (ch === "|") {
+      count++;
+      if (text[i + 1] === "|" || text[i + 1] === "&") i++;
+    }
+  }
+  return count;
+}
+
+function leadingWord(seg: Segment): string | undefined {
+  let i = 0;
+  while (i < seg.words.length && (GROUPING.has(seg.words[i].text) || WRAPPERS.has(seg.words[i].text))) {
+    i++;
+    while (i < seg.words.length && seg.words[i].text.startsWith("-")) i++;
+  }
+  return seg.words[i]?.text;
+}
+
+function commandIndex(seg: Segment): number {
+  let i = 0;
+  while (i < seg.words.length && (GROUPING.has(seg.words[i].text) || WRAPPERS.has(seg.words[i].text))) {
+    i++;
+    while (i < seg.words.length && seg.words[i].text.startsWith("-")) {
+      const flag = seg.words[i].text;
+      i += WRAPPER_VALUE_FLAGS.has(flag) ? 2 : 1;
+    }
+  }
+  return i;
+}
+
+function scriptFlag(name: string, word: string): string | undefined {
+  if (SHELL_INTERPRETERS.has(name) && FLAG_C.test(word)) return "c";
+  if ((name === "python" || name === "python3") && (word === "-c" || /^-c\S/.test(word))) return "c";
+  if ((name === "node" || name === "perl" || name === "ruby") && (word === "-e" || /^-e\S/.test(word))) return "e";
+  if (name === "php" && (word === "-r" || /^-r\S/.test(word))) return "r";
+  return undefined;
+}
+
+function interpreterScript(seg: Segment, i: number): string | undefined {
+  const word = seg.words[i]?.text ?? "";
+  if (word === "eval" || word === "." || word === "source") {
+    return seg.words.slice(i + 1).map((w) => w.text).join(" ") || undefined;
+  }
+  const name = basename(word);
+  if (!INTERPRETERS.has(name)) return undefined;
+  const c = seg.words.findIndex((w, k) => k > i && scriptFlag(name, w.text));
+  if (c < 0) return undefined;
+  const flag = scriptFlag(name, seg.words[c].text)!;
+  const token = seg.words[c].text;
+  const attached = token === `-${flag}` ? "" : token.slice(token.indexOf(flag) + 1);
+  const rest = seg.words.slice(c + 1).map((w) => w.text).join(" ");
+  return [attached, rest].filter(Boolean).join(" ").trim() || undefined;
+}
+
+const POSIX_FUNC_RE = /^\s*[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{/m;
+const PROC_SUB_INTERPRETER_RE = /(?:^|\s)(?:bash|sh|dash|zsh|ksh|python3?|node|perl|ruby|php|source|\.)\s+(?:<\s*)?<\(/;
+const ENV_SPLIT_RE = /\benv\b.{0,80}(?:-[A-Za-z]*S\b|--split-string)/;
+
+function complexityReason(command: string, depth = 0): string | undefined {
+  if (depth > MAX_POLICY_DEPTH) return "nested script depth exceeds 8";
+  if (Buffer.byteLength(command, "utf8") > COMPLEX_MAX_BYTES) return `script larger than ${COMPLEX_MAX_BYTES / 1024} KiB`;
+  const lines = meaningfulLines(command);
+  if (lines > COMPLEX_MAX_LINES) return `${lines}-line script`;
+  const heredocs = extractHeredocs(command);
+  const stripped = stripHeredocs(command, heredocs);
+  if (POSIX_FUNC_RE.test(stripped)) return "shell function definition";
+  if (PROC_SUB_INTERPRETER_RE.test(stripped)) return "process-substitution interpreter script";
+  if (ENV_SPLIT_RE.test(stripped)) return "env split-string command";
+  for (const match of stripped.matchAll(/<<<\s*(?:'([^']*)'|"([^"]*)"|\$'((?:[^'\\]|\\.)*)'|(\S+))/g)) {
+    const body = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? "").replace(/\\n/g, "\n");
+    const nested = complexityReason(body, depth + 1);
+    if (nested) return `here-string script (${nested})`;
+  }
+  const segments = parseShell(stripped, 0);
+  if (segments.length > COMPLEX_MAX_SEGMENTS) return `more than ${COMPLEX_MAX_SEGMENTS} chained commands`;
+  const operators = chainOperators(stripped);
+  if (operators > (depth > 0 ? 4 : COMPLEX_MAX_OPERATORS)) return `chain of ${operators} shell operators`;
+  let controlCount = 0;
+  let hasIf = false;
+  let hasLoop = false;
+  for (const seg of segments) {
+    const first = leadingWord(seg);
+    if (!first || !CONTROL_WORDS.has(first)) continue;
+    controlCount++;
+    if (first === "if") hasIf = true;
+    if (LOOP_OR_FUNCTION.has(first)) hasLoop = true;
+  }
+  if (hasLoop) return "loop or function control flow";
+  if (controlCount >= 4) return "multi-branch conditional script";
+  if (hasIf && meaningfulLines(stripped) >= 2) return "multi-line conditional script";
+  for (const seg of segments) {
+    const script = interpreterScript(seg, commandIndex(seg));
+    if (!script) continue;
+    const nested = complexityReason(script, depth + 1);
+    if (nested) return `embedded interpreter script (${nested})`;
+  }
+  const segmentsByLine = new Map<number, Segment[]>();
+  for (const seg of segments) {
+    const at = segmentsByLine.get(seg.line);
+    if (at) at.push(seg); else segmentsByLine.set(seg.line, [seg]);
+  }
+  for (const h of heredocs) {
+    const nested = complexityReason(h.body, depth + 1);
+    if (nested) return `heredoc script (${nested})`;
+    const onLine = segmentsByLine.get(h.line) ?? [];
+    const lastIdx = onLine.length ? segments.indexOf(onLine[onLine.length - 1]) : -1;
+    const owner = lastIdx >= 0 ? segments[lastIdx] : undefined;
+    const prev = owner?.operatorBefore === "|" && lastIdx > 0 ? segments[lastIdx - 1] : undefined;
+    const next = lastIdx >= 0 ? segments[lastIdx + 1] : undefined;
+    const interpreterSeg = (seg: Segment | undefined) => {
+      if (!seg) return false;
+      const name = commandName(seg);
+      const lead = leadingWord(seg);
+      return SHELL_INTERPRETERS.has(name ?? "")
+        || INTERPRETERS.has(name ?? "")
+        || lead === "source" || lead === "." || lead === "eval"
+        || seg.words.some((w) => /\/dev\/stdin|^\d*<<$/.test(w.text));
+    };
+    const fed = interpreterSeg(owner) || interpreterSeg(prev)
+      || (next?.operatorBefore === "|" && INTERPRETERS.has(commandName(next) ?? ""));
+    if (fed) {
+      const bodyLines = meaningfulLines(h.body);
+      if (bodyLines > COMPLEX_MAX_HEREDOC_LINES) return `heredoc with ${bodyLines} script lines`;
+    }
+  }
+  return undefined;
+}
+
 function syntaxFailure(command: string): string | undefined {
   try {
     execFileSync("bash", ["-n"], { input: command, timeout: SYNTAX_TIMEOUT_MS, maxBuffer: SYNTAX_MAX_BYTES, stdio: ["pipe", "ignore", "pipe"] });
@@ -456,13 +616,22 @@ export function validateBash(command: string): GuardResult {
   if (syntax) {
     return { ok: false, safety: false, rule: "bash-syntax", reason: `bash -n rejected the command before execution: ${syntax}. Fix the quotes, pipes, or braces and retry.` };
   }
-  if (/^\s*cd\s+\S+\s*;/.test(command)) {
-    return { ok: false, safety: false, rule: "bash-cd-semicolon", reason: "Use 'cd <dir> && <cmd>' or an absolute path; a leading 'cd dir;' does not persist between calls." };
-  }
   const reason = policyReason(command);
   if (reason) {
     const isRoot = reason.includes("filesystem-root");
     return { ok: false, safety: true, rule: isRoot ? "block-root-traversal" : "bash-destructive", reason };
+  }
+  const complex = complexityReason(command);
+  if (complex) {
+    return {
+      ok: false,
+      safety: true,
+      rule: "bash-complex",
+      reason: `Blocked (complex bash script: ${complex}). Do not execute complex dangerous scripts inline. Write a script file with the write tool, review it before running, then execute that file as one short command.`,
+    };
+  }
+  if (/^\s*cd\s+\S+\s*;/.test(command)) {
+    return { ok: false, safety: false, rule: "bash-cd-semicolon", reason: "Use 'cd <dir> && <cmd>' or an absolute path; a leading 'cd dir;' does not persist between calls." };
   }
   return { ok: true };
 }

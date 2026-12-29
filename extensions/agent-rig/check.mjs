@@ -1141,4 +1141,86 @@ function planNotes(result) {
   delete process.env.RIG_RULES;
   delete process.env.RIG_MODE;
 }
-console.log("agent-rig: 35 groups passed");
+// 36. complex bash detection: refuse script-like inline commands with a write-and-review remedy
+{
+  const { validateBash } = await import(join(rigSrc, "guard.ts"));
+  const assertComplex = (command) => {
+    const verdict = validateBash(command);
+    assert.equal(verdict.ok, false, `must refuse complex command: ${command.replace(/\n/g, "\\n")}`);
+    assert.equal(verdict.rule, "bash-complex", `must use bash-complex: ${command.replace(/\n/g, "\\n")}`);
+    assert.equal(verdict.safety, true, "bash-complex is a safety denial");
+    assert.match(verdict.reason, /Blocked \(complex bash script: .+\)\./);
+    assert.match(verdict.reason, /complex dangerous script/i);
+    assert.match(verdict.reason, /write a script file with the write tool, review it before running, then execute that file as one short command/i);
+  };
+  const complex = [
+    Array.from({ length: 12 }, (_, i) => `echo line ${i}`).join("\n"),
+    "echo " + "a".repeat(4200),
+    Array.from({ length: 10 }, (_, i) => `echo ${i}`).join(" && "),
+    "for f in *.ts; do mv \"$f\" \"${f%.ts}.mts\"; done",
+    "function deploy() { echo start; }",
+    "cleanup() { for f in *.log; do mv \"$f\" /tmp/archive/; done; }; cleanup",
+    "cat <<'EOF' | python3 -\nprint(1)\nprint(2)\nprint(3)\nprint(4)\nprint(5)\nprint(6)\nprint(7)\nEOF",
+    "bash -c 'for f in *.ts; do echo \"$f\"; done'",
+    'bash -lc "for f in *.ts; do echo $f; done"',
+    "bash <<'EOF'\nfor f in *.ts; do\necho \"$f\"\ndone\nEOF",
+    "source <<'EOF'\nfor f in *.ts; do echo \"$f\"; done\nEOF",
+    "bash <<< 'for f in *.ts; do echo \"$f\"; done'",
+    "python3 <<< $'for i in range(3):\\n print(i)'",
+    "bash <(printf 'for f in *.ts; do echo \"$f\"; done')",
+    "env -S 'bash -c \"for f in *.ts; do echo \\$f; done\"'",
+    "sudo -u root env -S 'bash -lc \"for f in *.ts; do echo \\$f; done\"'",
+    "bash < <(printf 'for f in *.ts; do echo \"$f\"; done')",
+    ". <(printf 'for f in *.ts; do echo \"$f\"; done')",
+    "exec bash -lc 'for f in *.ts; do echo \"$f\"; done'",
+    "builtin eval 'for f in *.ts; do echo \"$f\"; done'",
+    "python3 - <<'EOF'\nprint(1)\nprint(2)\nprint(3)\nprint(4)\nprint(5)\nprint(6)\nprint(7)\nEOF",
+    'python3 -c "' + Array.from({ length: 8 }, (_, i) => `print(${i})`).join("; ") + '"',
+    "if true; then echo a; else echo b; fi",
+    "if true; then\necho a\nfi",
+    'cd /tmp; for f in *.ts; do echo "$f"; done',
+  ];
+  for (const cmd of complex) assertComplex(cmd);
+  const destructiveComplex = Array.from({ length: 12 }, (_, i) => `echo line ${i}`).join("\n") + "\nrm -rf /tmp/x";
+  assert.equal(validateBash(destructiveComplex).rule, "bash-destructive", "destructive owner gate keeps priority");
+  assert.equal(validateBash("find /\n" + complex[0]).rule, "block-root-traversal", "root-traversal owner gate keeps priority");
+
+  process.env.RIG_MODE = "active";
+  const api = await load();
+  const call = (command) => api.handlers["tool_call"][0]({ toolName: "bash", input: { command } });
+  for (const cmd of [
+    "echo 'quoted | pipe' && printf 'a\\nb'",
+    "cat <<'EOF'\nrm -rf /tmp/build\nEOF",
+    "python3 -c 'print(1)'",
+    "curl https://x.test | python3 script.py",
+    "echo TSC-CLEAN && node check.mjs 2>&1 | tail -1",
+    "echo hi > /tmp/out.log",
+    "cat <<'EOF'\necho x > src/impl.ts\nEOF",
+    "git status --short",
+    "sed -i 's/a/b/' src/impl.ts",
+    "git -c user.name=x commit -m \"TASK-97 feat: ok\"",
+    "echo bash -c 'for f in *.ts; do echo \"$f\"; done'",
+    "curl https://x.test | python3 script.py; cat <<'EOF'\n1\n2\n3\n4\n5\n6\n7\nEOF",
+    "npm test",
+  ]) {
+    const verdict = validateBash(cmd);
+    assert.notEqual(verdict.rule, "bash-complex", `benign must pass bash-complex: ${cmd.replace(/\n/g, "\\n")}`);
+    assert.equal(await call(cmd), undefined, `benign tool_call must pass: ${cmd.replace(/\n/g, "\\n")}`);
+  }
+  const denied = await call(complex[0]);
+  assert.equal(denied?.block, true, "tool_call blocks complex bash");
+  assert.match(denied.reason, /bash-complex/);
+  assert.ok(!denied.reason.includes("echo line 0"), "refusal must not echo command text");
+
+  let styleBlocks = 0;
+  for (let i = 0; i < 6; i++) {
+    if ((await call(`cd /tmp; ls ${i}`))?.block) styleBlocks++;
+  }
+  assert.equal(styleBlocks, 5, "style budget exhausts at 5 per session");
+  assert.equal((await call(complex[0]))?.block, true, "bash-complex stays uncapped after style budget exhausts");
+  assert.match((await call(complex[0])).reason, /bash-complex/);
+  assert.equal((await call(complex[complex.length - 1]))?.block, true, "cd-prefixed complex script stays blocked");
+  delete process.env.RIG_RULES;
+  delete process.env.RIG_MODE;
+}
+console.log("agent-rig: 36 groups passed");
