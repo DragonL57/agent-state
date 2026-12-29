@@ -14,7 +14,7 @@ Follow [verification.md](framework/verification.md) for evidence and [roles.md](
 
 ## Write the change record
 
-Use a short subject starting with the task code from [framework/workflow.md](framework/workflow.md) → "Backlog owns the work". Explain why the change exists, what changed, and what remains unverified. Keep the description proportional to the diff. Follow [writing.md](framework/writing.md) for document wording.
+Use a short subject starting with the task code derived under [framework/workflow.md](framework/workflow.md) → "Backlog owns the work" (prefix from `backlog/config.yml`, number from `backlog/tasks/` and git history). Explain why the change exists, what changed, and what remains unverified. Keep the description proportional to the diff. Follow [writing.md](framework/writing.md) for document wording.
 
 ## Protect private material
 

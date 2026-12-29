@@ -15,7 +15,7 @@ description: "The owner's personal agent framework: canonical Markdown docs, the
 - `skills/` and `agents/`: canonical Pi skills and role cards, synced to `~/.pi/agent/skills/` and `~/.pi/agent/agents/`.
 - `extensions/agent-rig/index.ts`: single tracked Pi extension, composing runtime hooks, early compaction, Bash guard, `/rig-workflow`, `/rig-compact`, `/rig-status`, `/rig-review-brief`, and `/rig-task-code`.
 - `host-manifest.json` and `tools/sync-host.mjs`: owned host file list and `--check|--apply` sync with mandatory backup.
-- `backlog/`: task and decision authority under [framework/workflow.md](../../framework/workflow.md) → "Backlog owns the work"; `observations/`: optional lesson history, not a canonical rule source.
+- `backlog/`: task and decision authority under [framework/workflow.md](/home/thelong/Projects/agent-state/framework/workflow.md) → "Backlog owns the work"; `observations/`: optional lesson history, not a canonical rule source.
 - `CHANGELOG.md`: current rewrite record under `[Unreleased]`.
 
 ## Install and update

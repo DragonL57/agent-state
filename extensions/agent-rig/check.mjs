@@ -1061,11 +1061,15 @@ function planNotes(result) {
   assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /acceptance criteria/);
   writeFileSync(join(tasksDir, "task-98 - Sample.md"), "---\nid: TASK-97\nstatus: In Progress\n---\n\n## Acceptance Criteria\n\n- [x] #1 done\n");
   assert.match(backlog.validateTaskFile(project, "TASK-98").reason, /expected TASK-98/);
+  await assert.rejects(() => backlog.deriveNextTaskCode(project, gitLog), /does not match filename number/, "mismatched frontmatter id fails closed");
   rmSync(join(tasksDir, "task-98 - Sample.md"));
   assert.equal(backlog.validateTaskFile(project, "TASK-97").ok, true);
   assert.equal(backlog.validateTaskFile(project, "TASK-98").ok, false, "ghost task must fail");
 
   assert.equal(backlog.evaluateBacklogCommit('git commit -m "TASK-97 feat: ok"', project).ok, true);
+  for (const read of ["cat backlog/config.yml", "git diff backlog/config.yml", "rg config backlog/", "echo hi # backlog config", 'git commit -m "TASK-97 feat: align backlog config docs"']) {
+    assert.equal(backlog.evaluateBacklogCommit(read, project).ok, true, `read or valid commit must pass: ${read}`);
+  }
   const noCode = backlog.evaluateBacklogCommit('git commit -m "feat: no code with api_key=SUPERSECRET123"', project);
   assert.equal(noCode.ok, false);
   assert.ok(!noCode.reason.includes("SUPERSECRET123"), "refusal must redact secrets");
@@ -1090,6 +1094,22 @@ function planNotes(result) {
     "bash <<EOF\nrm backlog/config.yml\nEOF",
     'python3 - <<EOF\nimport os\nos.unlink("backlog/" + "config.yml")\nEOF',
     "FOO='!echo ALIAS_RAN' git --config-env=alias.x=FOO x",
+    "cd backlog && rm config.yml",
+    "cd backlog && echo x > config.yml",
+    "cd backlog && rm -f *.yml",
+    'cd backlog && python3 -c "import os; os.unlink(\'config.yml\')"',
+    "cd -- backlog && rm config.yml",
+    "cd backlog && (cd ..) && rm config.yml",
+    "cd backlog && perl -pi -e 's/a/b/' config.yml",
+    "cd backlog && ruby -pi -e 'gsub(/a/,\"b\")' config.yml",
+    "cd backlog && awk -i inplace '{print}' config.yml",
+    'timeout 5 git commit -m "feat: no code"',
+    'setsid git commit -m "feat: no code"',
+    'doas git commit -m "feat: no code"',
+    'parallel git commit -m "feat: no code" ::: x',
+    'timeout 5 "git" commit -m "feat: no code"',
+    'parallel "git commit -m \'feat: no code\'" ::: x',
+    'ssh host "git" commit -m "feat: no code"',
   ]) {
     assert.equal(backlog.evaluateBacklogCommit(cmd, project).ok, false, `must refuse: ${cmd.replace(/\n/g, "\\n")}`);
   }
@@ -1125,6 +1145,7 @@ function planNotes(result) {
   process.chdir(savedCwd);
   rmSync(join(project, "extensions"), { recursive: true, force: true });
 
+  const savedExecResult = execResult;
   execResult = { code: 0, stdout: "TASK-96 feat: b\n", stderr: "" };
   backlogApi.exec = async (cmd, args) => {
     assert.equal(cmd, "git");
@@ -1134,6 +1155,7 @@ function planNotes(result) {
   const notices = [];
   await backlogApi.commands["rig-task-code"].handler("", { ui: { notify: (m) => notices.push(m) } });
   assert.deepEqual(notices, ["TASK-98"], "derivation wired to pi.exec");
+  execResult = savedExecResult;
 
   rmSync(fixture, { recursive: true, force: true });
   assert.equal(await call('git commit -m "feat: no code"'), undefined, "repos without backlog/config.yml are out of scope");
@@ -1149,9 +1171,9 @@ function planNotes(result) {
     assert.equal(verdict.ok, false, `must refuse complex command: ${command.replace(/\n/g, "\\n")}`);
     assert.equal(verdict.rule, "bash-complex", `must use bash-complex: ${command.replace(/\n/g, "\\n")}`);
     assert.equal(verdict.safety, true, "bash-complex is a safety denial");
-    assert.match(verdict.reason, /Blocked \(complex bash script: .+\)\./);
-    assert.match(verdict.reason, /complex dangerous script/i);
-    assert.match(verdict.reason, /write a script file with the write tool, review it before running, then execute that file as one short command/i);
+    assert.match(verdict.reason, /^Blocked \(.+\)\. The bash tool refuses a complex dangerous script\./);
+    assert.match(verdict.reason, /bash tool/);
+    assert.match(verdict.reason, /write a script file with the write tool, review it, then run that file as one short command/i);
   };
   const complex = [
     Array.from({ length: 12 }, (_, i) => `echo line ${i}`).join("\n"),
@@ -1179,9 +1201,27 @@ function planNotes(result) {
     "if true; then echo a; else echo b; fi",
     "if true; then\necho a\nfi",
     'cd /tmp; for f in *.ts; do echo "$f"; done',
+    "if true; then echo a; fi",
+    "xargs bash -c 'for f in *.ts; do echo \"$f\"; done'",
+    "find . -exec bash -c 'for f in *.ts; do echo \"$f\"; done' \\;",
+    "bash /dev/fd/3 3< <(printf 'for f in *.ts; do echo $f; done\\n')",
+    "bash -s < <(printf 'for f in *.ts; do echo $f; done\\n')",
+    "python3 - < <(printf 'for i in range(3):\\n print(i)\\n')",
+    "printf 'for f in *.ts; do echo $f; done\\n' | source /dev/stdin",
+    "env \\\n -S 'bash -c \"for f in *.ts; do echo \\$f; done\"'",
+    'bash -c "$(printf \'for f in *.ts; do echo $f; done\')"',
+    'node -e "a; b; c; d; e; f"',
+    'perl -e "a; b; c; d; e; f"',
+    'ruby -e "a; b; c; d; e; f"',
+    'php -r "a; b; c; d; e; f"',
+    "strace bash -c 'for f in *.ts; do echo \"$f\"; done'",
+    "printf 'for f in *.ts; do echo \"$f\"; done' > >(bash)",
   ];
   for (const cmd of complex) assertComplex(cmd);
   const destructiveComplex = Array.from({ length: 12 }, (_, i) => `echo line ${i}`).join("\n") + "\nrm -rf /tmp/x";
+  for (const nested of ["stdbuf -oL bash -c 'rm -rf /tmp/x'", "echo bash -c 'rm -rf /tmp/x'"]) {
+    assert.equal(validateBash(nested).rule, "bash-destructive", `nested destructive script stays blocked: ${nested}`);
+  }
   assert.equal(validateBash(destructiveComplex).rule, "bash-destructive", "destructive owner gate keeps priority");
   assert.equal(validateBash("find /\n" + complex[0]).rule, "block-root-traversal", "root-traversal owner gate keeps priority");
 
@@ -1202,6 +1242,7 @@ function planNotes(result) {
     "echo bash -c 'for f in *.ts; do echo \"$f\"; done'",
     "curl https://x.test | python3 script.py; cat <<'EOF'\n1\n2\n3\n4\n5\n6\n7\nEOF",
     "npm test",
+    "# note: a; b; c; d; e; f; g; h; i; j\necho hi",
   ]) {
     const verdict = validateBash(cmd);
     assert.notEqual(verdict.rule, "bash-complex", `benign must pass bash-complex: ${cmd.replace(/\n/g, "\\n")}`);
@@ -1219,7 +1260,14 @@ function planNotes(result) {
   assert.equal(styleBlocks, 5, "style budget exhausts at 5 per session");
   assert.equal((await call(complex[0]))?.block, true, "bash-complex stays uncapped after style budget exhausts");
   assert.match((await call(complex[0])).reason, /bash-complex/);
-  assert.equal((await call(complex[complex.length - 1]))?.block, true, "cd-prefixed complex script stays blocked");
+  assert.equal((await call('cd /tmp; for f in *.ts; do echo "$f"; done'))?.block, true, "cd-prefixed complex script stays blocked");
+  const { evaluateBacklogCommit } = await import(join(rigSrc, "backlog.ts"));
+  const wordHeavy = "echo " + "a ".repeat(131000);
+  const started = performance.now();
+  assert.equal(validateBash(wordHeavy).rule, "bash-complex");
+  assert.equal(evaluateBacklogCommit(wordHeavy, process.cwd()).ok, true);
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1500, `hot-path parsing stays linear on 256 KiB input (${Math.round(elapsed)} ms)`);
   delete process.env.RIG_RULES;
   delete process.env.RIG_MODE;
 }

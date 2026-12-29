@@ -3,6 +3,7 @@
 ## [Unreleased]
 - TASK-97 restored strict backlog-driven work: `framework/workflow.md` → "Backlog owns the work" is the single rule home, `~/.pi/agent/AGENTS.md` dropped the skip-commit fallback, and `extensions/agent-rig/backlog.ts` + `backlog-guard` derive and enforce task codes on commits (35 check groups).
 - TASK-98 added the `bash-complex` safety verdict (under `bash-guard`) in `extensions/agent-rig/guard.ts`: refuses script-like inline bash before execution with a write-file-and-review remedy; extended `check.mjs` to 36 groups and aligned docs.
+- TASK-97 / TASK-98 review fixes landed under the same tasks: linear nested-script extraction, mutation-only config owner gate with `cd` tracking, external-wrapper and process-substitution coverage, single-home link repair, and 36-group regression checks.
 - Replaced `framework/context.md` → "Load progressively" with a link to `framework/writing.md` → "Disclose progressively".
 - Converted `agentic-system-design` and `instruction-craft` to thin pointers.
 - Retired their duplicated `references/` templates.

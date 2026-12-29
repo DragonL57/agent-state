@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { commitSubjects, firstReason, writesBacklogConfig } from "./guard.ts";
 import { redactText } from "./redact.ts";
@@ -47,6 +47,10 @@ function frontmatter(text: string): Record<string, string> {
 
 function taskFiles(root: string): string[] {
   const dir = join(root, "backlog", "tasks");
+  const dirStat = lstatSync(dir);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    throw new Error(`${dir} must be a real directory, not a symlink`);
+  }
   let entries: string[];
   try {
     entries = readdirSync(dir);
@@ -60,7 +64,16 @@ function taskFiles(root: string): string[] {
 export function findBacklogRoot(start: string): string | undefined {
   let current = start;
   for (let depth = 0; depth < 32; depth++) {
-    const file = join(current, "backlog", "config.yml");
+    const backlogDir = join(current, "backlog");
+    try {
+      const dirStat = lstatSync(backlogDir);
+      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+        throw new Error(`${backlogDir} must be a real directory, not a symlink`);
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("must be a real directory")) throw error;
+    }
+    const file = join(backlogDir, "config.yml");
     let stat;
     try {
       stat = lstatSync(file);
@@ -75,6 +88,9 @@ export function findBacklogRoot(start: string): string | undefined {
       }
       return current;
     }
+    let isRepoRoot = false;
+    try { isRepoRoot = existsSync(join(current, ".git")); } catch { /* keep walking */ }
+    if (isRepoRoot) return undefined;
     const parent = join(current, "..");
     if (parent === current) return undefined;
     current = parent;
@@ -178,7 +194,7 @@ export function evaluateBacklogCommit(command: string, root: string): BacklogVer
   if (writesBacklogConfig(command)) {
     return {
       ok: false,
-      reason: "Owner gate: backlog/config.yml activates backlog-guard. Ask the owner before modifying it.",
+      reason: "Owner gate: modifying backlog/config.yml is blocked. Ask the owner first.",
     };
   }
   const parsed = commitSubjects(command);
@@ -194,7 +210,7 @@ export function evaluateBacklogCommit(command: string, root: string): BacklogVer
     if (!id) {
       return {
         ok: false,
-        reason: redactText(`Commit subject "${subject.slice(0, 120)}" has no ${config.prefix}-<n> task code. Create or open the Backlog task and start the subject with its code.`),
+        reason: redactText(`Commit subject has no ${config.prefix}-<n> task code. Create or open the Backlog task and start the subject with its code.`),
       };
     }
     const verdict = validateTaskFile(config.root, `${config.prefix}-${id[1]}`);

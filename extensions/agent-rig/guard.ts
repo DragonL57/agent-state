@@ -14,7 +14,7 @@ const SOURCE_EXT = /\.(?:ts|tsx|js|mjs|cjs|py|go|rs|json|md)$/;
 
 type GuardResult = { ok: true } | { ok: false; rule: string; reason: string; safety: boolean };
 
-interface Word { text: string }
+interface Word { text: string; quoted: boolean }
 interface Redirect { writesFile: boolean; target: Word | undefined }
 interface Segment { words: Word[]; redirects: Redirect[]; operatorBefore: string | undefined; line: number }
 
@@ -44,12 +44,13 @@ function parseShell(command: string, baseLine = 0): Segment[] {
   let words: Word[] = [];
   let redirects: Redirect[] = [];
   let word = "";
+  let wordQuoted = false;
   let quote = "";
   let escaped = false;
   let operator: string | undefined;
   let line = baseLine;
 
-  const flushWord = () => { if (word) { words.push({ text: word }); word = ""; } };
+  const flushWord = () => { if (word) { words.push({ text: word, quoted: wordQuoted }); word = ""; wordQuoted = false; } };
   const endSegment = () => {
     flushWord();
     if (words.length || redirects.length) {
@@ -69,7 +70,7 @@ function parseShell(command: string, baseLine = 0): Segment[] {
       continue;
     }
     if (ch === "\n") { endSegment(); line++; continue; }
-    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; wordQuoted = true; continue; }
     if (ch === ">" || ch === "<") {
       flushWord();
       const pair = command.slice(i, i + 2);
@@ -90,7 +91,7 @@ function parseShell(command: string, baseLine = 0): Segment[] {
           else tword += c;
           j++;
         }
-        if (tword) target = { text: tword };
+        if (tword) target = { text: tword, quoted: false };
       }
       redirects.push({ writesFile, target });
       i += op.length - 1;
@@ -167,8 +168,11 @@ function commandName(seg: Segment): string | undefined {
   let i = 0;
   while (i < seg.words.length && (GROUPING.has(seg.words[i].text) || WRAPPERS.has(seg.words[i].text))) {
     i++;
-    while (i < seg.words.length && seg.words[i].text.startsWith("-")) i++;
-  }
+    while (i < seg.words.length && seg.words[i].text.startsWith("-")) {
+      const flag = seg.words[i].text;
+      i += WRAPPER_VALUE_FLAGS.has(flag) ? 2 : 1;
+    }
+    }
   const w = seg.words[i];
   return w ? basename(w.text) : undefined;
 }
@@ -181,20 +185,93 @@ function scriptFrom(words: Word[], c: number): string | undefined {
   return script || undefined;
 }
 
-function inlineScript(seg: Segment, i: number): string | undefined {
+
+// note: one pass per segment keeps nested-script extraction linear on large commands.
+function scriptFlagWord(name: string, word: string): boolean {
+  if (SHELL_INTERPRETERS.has(name)) return FLAG_C.test(word);
+  if (name === "python" || name === "python3") return word === "-c" || /^-c\S/.test(word);
+  if (name === "node" || name === "perl" || name === "ruby") return word === "-e" || /^-e\S/.test(word);
+  return name === "php" && (word === "-r" || /^-r\S/.test(word));
+}
+
+// note: suffix flag indices keep nested-script extraction linear on large commands.
+function allInlineScripts(seg: Segment): string[] {
   const words = seg.words;
-  if (words[i]?.text === "eval" || words[i]?.text === "." || words[i]?.text === "source") {
-    return words.slice(i + 1).map((w) => w.text).join(" ") || undefined;
+  const nextC = new Array<number>(words.length + 1).fill(-1);
+  const nextE = new Array<number>(words.length + 1).fill(-1);
+  const nextR = new Array<number>(words.length + 1).fill(-1);
+  for (let i = words.length - 2; i >= 0; i--) {
+    const w = words[i + 1].text;
+    nextC[i] = /^-[A-Za-z]*c[A-Za-z]*/.test(w) ? i + 1 : nextC[i + 1];
+    nextE[i] = (w === "-e" || /^-e\S/.test(w)) ? i + 1 : nextE[i + 1];
+    nextR[i] = (w === "-r" || /^-r\S/.test(w)) ? i + 1 : nextR[i + 1];
   }
-  if (INTERPRETERS.has(basename(words[i]?.text ?? ""))) {
-    const c = words.findIndex((w, k) => k > i && FLAG_C.test(w.text));
-    return c >= 0 ? scriptFrom(words, c) : undefined;
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const text = words[i].text;
+    if (text === "eval" || text === "." || text === "source") {
+      const script = words.slice(i + 1).map((w) => w.text).join(" ");
+      if (script) out.push(script);
+      continue;
+    }
+    const name = basename(text);
+    if (!INTERPRETERS.has(name)) continue;
+    const c = SHELL_INTERPRETERS.has(name) ? nextC[i]
+      : (name === "python" || name === "python3") ? nextC[i]
+      : (name === "node" || name === "perl" || name === "ruby") ? nextE[i]
+      : nextR[i];
+    if (c >= 0) {
+      const script = scriptFrom(words, c);
+      if (script) out.push(script);
+    }
   }
-  if (words.some((w) => w.text === "-exec" || w.text === "-execdir")) {
-    const c = words.findIndex((w, k) => FLAG_C.test(w.text) && k > 0 && SHELL_INTERPRETERS.has(basename(words[k - 1].text)));
-    return c >= 0 ? scriptFrom(words, c) : undefined;
+  const execAt = words.findIndex((w) => w.text === "-exec" || w.text === "-execdir");
+  if (execAt >= 0) {
+    const execC = words.findIndex((w, k) => k > execAt && FLAG_C.test(w.text) && SHELL_INTERPRETERS.has(basename(words[k - 1].text)));
+    if (execC >= 0) {
+      const script = scriptFrom(words, execC);
+      if (script) out.push(script);
+    }
   }
-  return undefined;
+  return out;
+}
+
+function commandScripts(seg: Segment): string[] {
+  const words = seg.words;
+  const name = commandName(seg);
+  const out: string[] = [];
+  if (name === "eval" || name === "." || name === "source") {
+    const start = words.findIndex((w) => basename(w.text) === name);
+    const script = words.slice(start + 1).map((w) => w.text).join(" ");
+    if (script) out.push(script);
+    return out;
+  }
+  if (INTERPRETERS.has(name ?? "")) {
+    const start = words.findIndex((w) => basename(w.text) === name);
+    const c = words.findIndex((w, k) => k > start && scriptFlagWord(name!, w.text));
+    if (c >= 0) {
+      const script = scriptFrom(words, c);
+      if (script) out.push(script);
+    }
+  }
+  if (name === "xargs" || WRAPPERS.has(name ?? "") || name === "timeout" || name === "setsid" || name === "doas" || name === "parallel" || name === "strace") {
+    for (let i = 0; i < words.length - 1; i++) {
+      const inner = basename(words[i].text);
+      if (INTERPRETERS.has(inner) && scriptFlagWord(inner, words[i + 1].text)) {
+        const script = scriptFrom(words, i + 1);
+        if (script) out.push(script);
+      }
+    }
+  }
+  const execAt = words.findIndex((w) => w.text === "-exec" || w.text === "-execdir");
+  if (execAt >= 0) {
+    const execC = words.findIndex((w, k) => k > execAt && FLAG_C.test(w.text) && SHELL_INTERPRETERS.has(basename(words[k - 1].text)));
+    if (execC >= 0) {
+      const script = scriptFrom(words, execC);
+      if (script) out.push(script);
+    }
+  }
+  return out;
 }
 
 function readsStdinAsCode(seg: Segment): boolean {
@@ -258,13 +335,11 @@ function stripHeredocs(command: string, heredocs: Array<{ line: number; end: num
 }
 
 function policyReason(command: string, baseLine = 0, depth = 0): string | undefined {
-  if (depth > MAX_POLICY_DEPTH) return "Blocked (nested shell or heredoc depth exceeds 8). Split the command into smaller steps.";
+  if (depth > MAX_POLICY_DEPTH) return `Blocked (nested shell or heredoc depth exceeds ${MAX_POLICY_DEPTH}). Split the command into smaller steps.`;
   const heredocs = extractHeredocs(command, baseLine);
   const segments = parseShell(stripHeredocs(command, heredocs), baseLine);
-  for (let i = 0; i < segments.length; i++) {
-    for (let w = 0; w < segments[i].words.length; w++) {
-      const script = inlineScript(segments[i], w);
-      if (!script) continue;
+  for (const seg of segments) {
+    for (const script of allInlineScripts(seg)) {
       const nested = policyReason(script, 0, depth + 1);
       if (nested) return nested;
     }
@@ -343,7 +418,6 @@ export function commitSubjects(command: string): { subjects: string[]; blocked?:
       while (i < words.length && words[i].text.startsWith("-")) {
         const flag = words[i].text;
         if (WRAPPER_VALUE_FLAGS.has(flag)) {
-          if (flag === "-S") return { subjects: [], blocked: "env -S wraps a command string and is not resolved." };
           i += 2;
         } else i++;
       }
@@ -361,16 +435,10 @@ export function commitSubjects(command: string): { subjects: string[]; blocked?:
           k += flag.includes("=") ? 1 : 2;
         } else k++;
       }
-      if (rest.some((w) => /^--config-env=.*alias\./i.test(w))) {
+      if (rest.some((w) => /^--config-env=.*alias\./i.test(w))
+        || rest.some((w, j) => j < rest.length - 1 && (w === "-c" || w === "--config-env") && /^alias\./i.test(rest[j + 1]))
+        || words.some((w) => /^GIT_CONFIG_/i.test(w.text) && /alias\./i.test(w.text))) {
         return { subjects: [], blocked: "git alias override is not resolved." };
-      }
-      for (let j = 0; j < rest.length - 1; j++) {
-        if ((rest[j] === "-c" || rest[j] === "--config-env") && /^alias\./i.test(rest[j + 1])) {
-          return { subjects: [], blocked: "git alias override is not resolved." };
-        }
-      }
-      if (words.some((w) => /^GIT_CONFIG_/i.test(w.text) && /alias\./i.test(w.text))) {
-        return { subjects: [], blocked: "git alias environment override is not resolved." };
       }
       if (rest[k] !== "commit") continue;
       const args = rest.slice(k + 1);
@@ -403,8 +471,12 @@ export function commitSubjects(command: string): { subjects: string[]; blocked?:
       continue;
     }
     const nearby = [name, ...rest, ...(segments[s - 1]?.words.map((w) => w.text) ?? [])].join(" ");
-    const inline = words.some((w, k) => inlineScript(seg, k));
-    if (GIT_WORD_RE.test(nearby) && (inline || dynamic || SHELL_INTERPRETERS.has(name) || WRAPPERS.has(name) || WRAPPERS.has(words[0]?.text ?? "") || name === "xargs" || name === "alias")) {
+    const inline = allInlineScripts(seg).length > 0;
+    const unquoted = words.filter((w) => !w.quoted).map((w) => w.text);
+    const hiddenUnderWrapper = words.some((w) => /\bgit\b/.test(w.text)) && words.some((w) => /\bcommit\b/.test(w.text))
+      && !SAFE_TEXT_COMMANDS.has(name ?? "");
+    if (GIT_WORD_RE.test(nearby) && (inline || dynamic || (unquoted.includes("git") && unquoted.includes("commit")) || hiddenUnderWrapper
+      || SHELL_INTERPRETERS.has(name) || WRAPPERS.has(name) || WRAPPERS.has(words[0]?.text ?? "") || name === "xargs" || name === "alias")) {
       return { subjects: [], blocked: `${name || "shell"} wrapping git is not resolved.` };
     }
   }
@@ -414,21 +486,49 @@ export function commitSubjects(command: string): { subjects: string[]; blocked?:
   return { subjects };
 }
 
+const SAFE_TEXT_COMMANDS = new Set(["echo", "printf", "cat", "sed", "grep", "rg", "true", "false"]);
+const CONFIG_WRITE_CMDS = new Set(["rm", "mv", "cp", "chmod", "chown", "tee", "sed", "truncate", "install", "ln", "unlink", "touch", "shred"]);
 
 export function writesBacklogConfig(command: string): boolean {
-  // note: broad segment and heredoc-body match closes glob, split-string, wrapper-flag, and find -delete bypasses.
+  // note: track cd across segments and flag only mutations of backlog/config.yml, not reads or commit prose.
   const heredocs = extractHeredocs(command);
-  if (heredocs.some((h) => /backlog\b/i.test(h.body) && /config/i.test(h.body))) return true;
-  const segments = parseShell(stripHeredocs(command, heredocs));
-  return segments.some((seg) => {
-    const joined = seg.words.map((w) => w.text).join(" ");
-    if (/backlog\b/i.test(joined) && /config/i.test(joined)) return true;
-    if (seg.redirects.some((r) => r.writesFile && /backlog\b/i.test(r.target?.text ?? "") && /config/i.test(r.target?.text ?? ""))) return true;
-    return seg.words.some((w, k) => {
-      const script = inlineScript(seg, k);
-      return script !== undefined && /backlog\b/i.test(script) && /config/i.test(script);
-    });
-  });
+  const raw = stripHeredocs(command, heredocs);
+  const subshell = /[()]/.test(raw);
+  const segments = parseShell(raw);
+  let cwd = "";
+  const target = (rawTarget: string) => {
+    const path = rawTarget.replace(/^["']|["']$/g, "");
+    const joined = cwd ? `${cwd}/${path}` : path;
+    const base = joined.split("/").pop() ?? "";
+    const configFile = /^config\.ya?ml$/.test(base) || /^config[?*]*\.[\w?*]{2,5}$/.test(base)
+      || ((cwd === "backlog" || /(?:^|\/)backlog$/.test(joined)) && /[?*]/.test(path) && /\.ya?ml$/.test(path.replace(/[?*]/g, "a")));
+    return /(?:^|\/)backlog\/config\.ya?ml$/.test(joined)
+      || ((cwd === "backlog" || /(?:^|\/)backlog\//.test(joined)) && configFile);
+  };
+  for (const seg of segments) {
+    const words = seg.words.map((w) => w.text);
+    const name = commandName(seg);
+    if (name === "cd") {
+      const dest = words.slice(1).filter((w) => w !== "--" && !w.startsWith("-"))[0];
+      if (dest) cwd = dest === ".." ? cwd.split("/").slice(0, -1).join("/") : cwd ? `${cwd}/${dest}` : dest;
+      continue;
+    }
+    if (seg.redirects.some((r) => r.writesFile && r.target && target(r.target.text))) return true;
+    const scripts = allInlineScripts(seg);
+    const mutator = CONFIG_WRITE_CMDS.has(name ?? "")
+      || ((INTERPRETERS.has(name ?? "") || name === "awk") && (scripts.length > 0 || (name === "awk" && words.some((w) => /inplace/.test(w)))));
+    if (mutator) {
+      const args = words.slice(words.findIndex((w) => w === name) + 1).filter((w) => !w.startsWith("-"));
+      if (args.some((w) => target(w) || (cwd === "backlog" && /^config[?*]*\.ya?ml$/.test(w))
+        || (subshell && /config/i.test(w)))) return true;
+    }
+    if (name === "find" && words.includes("-delete")) {
+      const root = words.find((w, i) => i > 0 && !w.startsWith("-") && w !== name) ?? ".";
+      if (/^(?:\.?\/)?backlog(?:\/|$)/.test(root) || (cwd === "backlog" && root === ".")) return true;
+    }
+    if (scripts.some((script) => /config\.ya?ml|['"]config['"]\s*\+/.test(script) && /backlog|unlink|os\.remove|>/.test(script))) return true;
+  }
+  return heredocs.some((h) => /backlog\b/i.test(h.body) && /config\.ya?ml/i.test(h.body) && /(?:rm|unlink|os\.remove|>)/.test(h.body));
 }
 
 export const COMPLEX_MAX_LINES = 10;
@@ -481,64 +581,34 @@ function leadingWord(seg: Segment): string | undefined {
   return seg.words[i]?.text;
 }
 
-function commandIndex(seg: Segment): number {
-  let i = 0;
-  while (i < seg.words.length && (GROUPING.has(seg.words[i].text) || WRAPPERS.has(seg.words[i].text))) {
-    i++;
-    while (i < seg.words.length && seg.words[i].text.startsWith("-")) {
-      const flag = seg.words[i].text;
-      i += WRAPPER_VALUE_FLAGS.has(flag) ? 2 : 1;
-    }
-  }
-  return i;
-}
 
-function scriptFlag(name: string, word: string): string | undefined {
-  if (SHELL_INTERPRETERS.has(name) && FLAG_C.test(word)) return "c";
-  if ((name === "python" || name === "python3") && (word === "-c" || /^-c\S/.test(word))) return "c";
-  if ((name === "node" || name === "perl" || name === "ruby") && (word === "-e" || /^-e\S/.test(word))) return "e";
-  if (name === "php" && (word === "-r" || /^-r\S/.test(word))) return "r";
-  return undefined;
-}
-
-function interpreterScript(seg: Segment, i: number): string | undefined {
-  const word = seg.words[i]?.text ?? "";
-  if (word === "eval" || word === "." || word === "source") {
-    return seg.words.slice(i + 1).map((w) => w.text).join(" ") || undefined;
-  }
-  const name = basename(word);
-  if (!INTERPRETERS.has(name)) return undefined;
-  const c = seg.words.findIndex((w, k) => k > i && scriptFlag(name, w.text));
-  if (c < 0) return undefined;
-  const flag = scriptFlag(name, seg.words[c].text)!;
-  const token = seg.words[c].text;
-  const attached = token === `-${flag}` ? "" : token.slice(token.indexOf(flag) + 1);
-  const rest = seg.words.slice(c + 1).map((w) => w.text).join(" ");
-  return [attached, rest].filter(Boolean).join(" ").trim() || undefined;
-}
 
 const POSIX_FUNC_RE = /^\s*[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{/m;
 const PROC_SUB_INTERPRETER_RE = /(?:^|\s)(?:bash|sh|dash|zsh|ksh|python3?|node|perl|ruby|php|source|\.)\s+(?:<\s*)?<\(/;
-const ENV_SPLIT_RE = /\benv\b.{0,80}(?:-[A-Za-z]*S\b|--split-string)/;
+const PROC_SUB_STDIN_RE = /\d*<\s*<\(/;
+const ENV_SPLIT_RE = /\benv\b.{0,80}(?:-[A-Za-z]*S\b|--split-string)/s;
 
 function complexityReason(command: string, depth = 0): string | undefined {
-  if (depth > MAX_POLICY_DEPTH) return "nested script depth exceeds 8";
+  if (depth > MAX_POLICY_DEPTH) return `nested script depth exceeds ${MAX_POLICY_DEPTH}`;
   if (Buffer.byteLength(command, "utf8") > COMPLEX_MAX_BYTES) return `script larger than ${COMPLEX_MAX_BYTES / 1024} KiB`;
   const lines = meaningfulLines(command);
   if (lines > COMPLEX_MAX_LINES) return `${lines}-line script`;
   const heredocs = extractHeredocs(command);
   const stripped = stripHeredocs(command, heredocs);
-  if (POSIX_FUNC_RE.test(stripped)) return "shell function definition";
-  if (PROC_SUB_INTERPRETER_RE.test(stripped)) return "process-substitution interpreter script";
-  if (ENV_SPLIT_RE.test(stripped)) return "env split-string command";
-  for (const match of stripped.matchAll(/<<<\s*(?:'([^']*)'|"([^"]*)"|\$'((?:[^'\\]|\\.)*)'|(\S+))/g)) {
+  const code = stripped.split(/\r?\n/).filter((line) => !line.trimStart().startsWith("#")).join("\n");
+  if (POSIX_FUNC_RE.test(code)) return "shell function definition";
+  for (const match of code.matchAll(/<<<\s*(?:'([^']*)'|"([^"]*)"|\$'((?:[^'\\]|\\.)*)'|(\S+))/g)) {
     const body = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? "").replace(/\\n/g, "\n");
     const nested = complexityReason(body, depth + 1);
     if (nested) return `here-string script (${nested})`;
   }
-  const segments = parseShell(stripped, 0);
+  if (PROC_SUB_INTERPRETER_RE.test(code)) return "process-substitution interpreter script";
+  if (PROC_SUB_STDIN_RE.test(code) && parseShell(code).some((seg) => INTERPRETERS.has(commandName(seg) ?? "") || leadingWord(seg) === "source" || leadingWord(seg) === ".")) return "process-substitution interpreter script";
+  if (/\d*>\s*>\(\s*(?:bash|sh|dash|zsh|ksh|python3?|node|perl|ruby|php|source|\.)\b/.test(code)) return "process-substitution interpreter script";
+  if (ENV_SPLIT_RE.test(code)) return "env split-string command";
+  const segments = parseShell(code, 0);
   if (segments.length > COMPLEX_MAX_SEGMENTS) return `more than ${COMPLEX_MAX_SEGMENTS} chained commands`;
-  const operators = chainOperators(stripped);
+  const operators = chainOperators(code);
   if (operators > (depth > 0 ? 4 : COMPLEX_MAX_OPERATORS)) return `chain of ${operators} shell operators`;
   let controlCount = 0;
   let hasIf = false;
@@ -552,12 +622,15 @@ function complexityReason(command: string, depth = 0): string | undefined {
   }
   if (hasLoop) return "loop or function control flow";
   if (controlCount >= 4) return "multi-branch conditional script";
-  if (hasIf && meaningfulLines(stripped) >= 2) return "multi-line conditional script";
+  if (hasIf && (meaningfulLines(code) >= 2 || operators >= 2)) return "chained conditional script";
   for (const seg of segments) {
-    const script = interpreterScript(seg, commandIndex(seg));
-    if (!script) continue;
-    const nested = complexityReason(script, depth + 1);
-    if (nested) return `embedded interpreter script (${nested})`;
+    if (seg.operatorBefore === "|" && (leadingWord(seg) === "source" || leadingWord(seg) === ".")
+      && seg.words.some((w) => /\/dev\/stdin$/.test(w.text))) return "stdin source script";
+    for (const script of commandScripts(seg)) {
+      if (DYNAMIC_RE.test(script)) return "embedded dynamic interpreter script";
+      const nested = complexityReason(script, depth + 1);
+      if (nested) return `embedded interpreter script (${nested})`;
+    }
   }
   const segmentsByLine = new Map<number, Segment[]>();
   for (const seg of segments) {
@@ -627,7 +700,7 @@ export function validateBash(command: string): GuardResult {
       ok: false,
       safety: true,
       rule: "bash-complex",
-      reason: `Blocked (complex bash script: ${complex}). Do not execute complex dangerous scripts inline. Write a script file with the write tool, review it before running, then execute that file as one short command.`,
+      reason: `Blocked (${complex}). The bash tool refuses a complex dangerous script. Do not execute script-like commands inline: write a script file with the write tool, review it, then run that file as one short command.`,
     };
   }
   if (/^\s*cd\s+\S+\s*;/.test(command)) {
