@@ -23,6 +23,7 @@ Delete a rule that cannot name all four. Link to its canonical home instead of c
 | Scope | [roles.md](roles.md), [security.md](security.md) | Owned files per delegate, stop conditions, owner gates | `bash-guard`, `block-root-traversal`, owner approval on sensitive actions |
 | Lifecycle | [workflow.md](workflow.md), [harness.md](harness.md) | Six nodes, `bg_run`, `/rig-compact`, `/rig-status` | Node checks, failure branches, terminal task notification, `RIG_MODE` fail-closed activation |
 
+The five jobs in [architecture.md](architecture.md) cut across these subsystems: planning spans Instructions and Lifecycle, execution Scope, reflection Verification, memory State, and control Lifecycle and Verification.
 Keep the root contract short: routing and invariants, not a manual. Put project facts in project docs, not in skills. Make verification commands explicit and runnable. See [verification.md](verification.md) → "Record the evidence" for the evidence requirement.
 
 ## Manage context with four operations

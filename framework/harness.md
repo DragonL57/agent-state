@@ -139,6 +139,21 @@ Port: record which model a rule was validated on, and re-validate before default
 
 When the model drifts from the workflow, apply the cheapest enforcement layer in [harness-engineering.md](harness-engineering.md) → "When an agent does not follow the workflow".
 
+## Control-loop enforcement on Pi
+
+[workflow.md](workflow.md) → "Control the loop" owns the state table, replan triggers, start values, event log, and lease policy. This section maps that policy onto Pi's hook events and names the host limits.
+
+| Policy | Host event | Capability | Live enforcement |
+| --- | --- | --- | --- |
+| State transition and state-scoped tool permission | `tool_call` | `refuse_call` | `extensions/agent-rig/control.ts` refuses a call when its tool or state move is not legal from the inferred state |
+| Stall detection from check signatures | `tool_result` | `tell` | Bounded `control-replan` and `control-wait` notes when a check result repeats with intervening work |
+| Append-only event log and lease | `before_agent_start`, `tool_call`, `tool_result` | `tell`, `refuse_call` | Redacted JSONL lines appended under `RIG_STATE_DIR` (resume state with `RIG_RESUME=1`); a lock-protected lease with expiry blocks external-world mutations from a second live worker |
+| Finish gate | `agent_before_settle` | `refuse_finish` | Check, hygiene, and plan holds apply under the existing `MAX_FINISH_REFUSALS` gate bound |
+
+`tool_call` keeps `bash-guard` and `backlog-guard` safety denials first. Control rules are registered in `RULES` and fail closed with `RIG_MODE` and `RIG_RULES`. `RIG_MODE=observe` and `silent` inject zero bytes, block nothing, and record opportunities. `Wait` always permits read-only tools, `todo`, and `/rig-status` so the agent can report what it tried, what it saw, and what it needs.
+
+Host limits: `isolated_review` and `cancel_observation` are `false`, so fresh-context review comes from workflow-level delegation rather than a hook and cancellation is not distinguished in the log. `tool_call` does not cover `user_bash` or command handlers, and Pi's `setActiveTools` ignores hidden as well as `codemode` and deferred tools; state-scoped permissions are therefore enforced in the hook, not by the tool registry. Cross-process lease atomicity and redaction of arbitrary secret shapes are not proven by the stubbed-loader check; see [extensions/agent-rig/README.md](../extensions/agent-rig/README.md) → "Verification".
+
 ## Measure before defaulting a rule
 
 Modulator's own loop for a new rule is the portable part (`docs/team-rules.md`, "Distilling and measuring candidate rules"):

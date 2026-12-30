@@ -11,7 +11,7 @@ This directory is the canonical framework book. Root [AGENTS.md](../AGENTS.md) o
 - Gate: a command or read-back whose result chooses the next edge.
 - Heuristic: an experience-based starting point that a reader can tune and record.
 - Observation: a correction, failed check, or repeated workflow worth learning from.
-- Architecture: how contract, flow, context economy, runtime reflexes, review, trust, and measurement couple into one rig.
+- Five jobs: planning, execution, reflection, memory, and control — how contract, flow, context economy, runtime reflexes, review, trust, and measurement couple into one loop.
 
 Use [replication.md](replication.md) to record host support and portability.
 
@@ -29,14 +29,14 @@ Use [replication.md](replication.md) to record host support and portability.
 | Change a trust boundary | [security.md](security.md) | Root [AGENTS.md](../AGENTS.md) |
 | Build the runtime hook layer | [harness.md](harness.md) | [architecture.md](architecture.md), [replication.md](replication.md), [workflow.md](workflow.md) |
 | Engineer the harness | [harness-engineering.md](harness-engineering.md) | [architecture.md](architecture.md), [harness.md](harness.md), [roles.md](roles.md) |
-| Understand how the whole rig fits together | [architecture.md](architecture.md) | [harness.md](harness.md), [context.md](context.md), [roles.md](roles.md) |
+| Understand the five jobs and how the rig fits together | [architecture.md](architecture.md) | [harness.md](harness.md), [context.md](context.md), [roles.md](roles.md) |
 
 ## Topic ownership
 
 | Topic | Canonical home |
 | --- | --- |
 | System shape and decision routing | [design.md](design.md) |
-| Cross-component concept architecture | [architecture.md](architecture.md) |
+| Five-job concept architecture | [architecture.md](architecture.md) |
 | Run graph and stop conditions | [workflow.md](workflow.md) |
 | Actor charters and handoff briefs | [roles.md](roles.md) |
 | Context spending and durable state | [context.md](context.md) |

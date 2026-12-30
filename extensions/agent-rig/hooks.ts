@@ -5,6 +5,7 @@ import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
+import { ControlLoop, EDIT_TOOLS, CHECK_RE } from "./control.ts";
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
 
 const SYNTAX_TIMEOUT_MS = 2000;
@@ -44,6 +45,9 @@ const RULES: Record<string, Capability[]> = {
   "plan-turn-nudge": ["tell", "refuse_finish"],
   "plan-finish-hold": ["refuse_finish"],
   "plan-before-edit": ["tell"],
+  "control-guard": ["refuse_call"],
+  "control-stall": ["tell"],
+  "control-event-log": ["tell"],
 };
 
 const MAX_FINISH_REFUSALS = 3;
@@ -113,8 +117,6 @@ for (const id of requested) {
 }
 const enabledRules = new Set(requested.length ? requested : Object.keys(RULES).filter((id) => !unsupportedRules.includes(id)));
 
-const EDIT_TOOLS = new Set(["write", "edit", "replace", "replace_match", "insert", "copy", "move"]);
-const CHECK_RE = /\b(test|tests|pytest|jest|vitest|mocha|go test|cargo test|mix test|rake|gradle|mvn|tsc|mypy|ruff|eslint|lint|typecheck|check|build|compile)\b/i;
 const SETUP_ERROR_RE = /not available|unchecked dependencies|command not found|enoent|eacces|permission denied|could not find|module not found|no such file|cannot find|missing dependency|failed to fetch|timed out|connection refused/i;
 const ERROR_LINE_RE = /error|fail|exception|denied|cannot|not found|timeout/i;
 const MISMATCH_RE = /mismatch|not found|does not match|anchor|target text/i;
@@ -304,6 +306,23 @@ function evaluatePlan(state: State, event: ToolResultEvent): PlanVerdict[] {
   return verdicts;
 }
 const states = new WeakMap<ExtensionAPI, State>();
+const controls = new WeakMap<ExtensionAPI, ControlLoop>();
+
+function getControl(pi: ExtensionAPI): ControlLoop {
+  let control = controls.get(pi);
+  if (!control) {
+    control = new ControlLoop({ stateDir });
+    controls.set(pi, control);
+  }
+  return control;
+}
+
+export function controlStatus(pi: ExtensionAPI): ReturnType<ControlLoop["status"]> {
+  if (observe || mode === "off") {
+    return { state: "plan", eventCount: 0, logPath: join(stateDir, "events.jsonl"), leaseHolder: "none", replans: 0, waiting: false };
+  }
+  return getControl(pi).status();
+}
 
 function realOrResolved(path: string): string {
   try { return realpathSync(path); } catch { return resolve(path); }
@@ -560,7 +579,7 @@ export default function (pi: ExtensionAPI) {
   states.set(pi, freshState());
   const getState = () => states.get(pi)!;
 
-  pi.on("session_start", () => { states.set(pi, freshState()); });
+  pi.on("session_start", () => { states.set(pi, freshState()); controls.delete(pi); });
 
   function shouldRefuse(state: State, cmd: string): string | undefined {
     if (!enabledRules.has("bash-guard") && !enabledRules.has("bash-style") && !enabledRules.has("block-root-traversal")) return undefined;
@@ -584,23 +603,29 @@ export default function (pi: ExtensionAPI) {
   if (!silent) {
     pi.on("tool_call", (event) => {
       const state = getState();
-      if (event.toolName !== "bash") return;
-      const input = event.input as { command?: unknown; timeout?: unknown };
-      if (typeof input.command !== "string") return;
-      const cmd = input.command;
-      const reason = shouldRefuse(state, cmd);
-      if (reason) return { block: true, reason };
-      if (enabledRules.has("backlog-guard")) {
-        const verdict = evaluateBacklogCommit(cmd, process.cwd());
-        if (!verdict.ok) return { block: true, reason: redactText(`[rig] backlog-guard: ${verdict.reason}`) };
+      const bashInput = event.toolName === "bash" ? event.input as { command?: unknown; timeout?: unknown } : undefined;
+      const cmd = typeof bashInput?.command === "string" ? bashInput.command : undefined;
+      if (cmd) {
+        const reason = shouldRefuse(state, cmd);
+        if (reason) return { block: true, reason };
+        if (enabledRules.has("backlog-guard")) {
+          const verdict = evaluateBacklogCommit(cmd, process.cwd());
+          if (!verdict.ok) return { block: true, reason: redactText(`[rig] backlog-guard: ${verdict.reason}`) };
+        }
       }
-      if (!event.parentToolCallId && typeof input.timeout !== "number" && enabledRules.has("limit-command-time")) {
-        input.timeout = ROOT_SEARCH_RE.test(cmd) ? ROOT_SEARCH_SECONDS
-          : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
+      if (enabledRules.has("control-guard")) {
+        const verdict = getControl(pi).checkCall(event.toolName, event.input);
+        if (verdict.block) return { block: true, reason: verdict.block };
       }
-      if (process.env.RIG_SHELLCHECK === "1" && enabledRules.has("bash-guard")) {
-        const semantic = shellcheckError(cmd);
-        if (semantic) return { block: true, reason: `[rig] shellcheck: ${semantic}` };
+      if (cmd && bashInput) {
+        if (!event.parentToolCallId && typeof bashInput.timeout !== "number" && enabledRules.has("limit-command-time")) {
+          bashInput.timeout = ROOT_SEARCH_RE.test(cmd) ? ROOT_SEARCH_SECONDS
+            : CHECK_RE.test(cmd) ? CHECK_SECONDS : COMMAND_SECONDS;
+        }
+        if (process.env.RIG_SHELLCHECK === "1" && enabledRules.has("bash-guard")) {
+          const semantic = shellcheckError(cmd);
+          if (semantic) return { block: true, reason: `[rig] shellcheck: ${semantic}` };
+        }
       }
       return undefined;
     });
@@ -612,6 +637,9 @@ export default function (pi: ExtensionAPI) {
     const { bytes, lines } = measure(event);
     const tool = event.toolName;
     const cmd = typeof event.input?.command === "string" ? event.input.command : undefined;
+    const controlVerdict = observe
+      ? {}
+      : getControl(pi).recordResult(tool, event.input, textOf(event), event.isError, enabledRules.has("control-event-log"));
 
     if (!event.isError && /todo/i.test(tool)) state.trackerActive = true;
     if (EDIT_TOOLS.has(tool) && !event.isError) {
@@ -691,6 +719,7 @@ export default function (pi: ExtensionAPI) {
     }
     for (const v of planVerdicts) notes.push(v.note);
     let result: ToolResultEventResult | undefined;
+    if (controlVerdict.note && !silent && enabledRules.has("control-stall")) notes.push(controlVerdict.note);
     if (fired.includes("offload-large-output")) {
       const offloaded = offload(text, tool);
       if (offloaded) result = replaceText(event, offloaded);
@@ -736,6 +765,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", (event) => {
     const state = getState();
+    if (event.messageType === "user" && !observe) getControl(pi).ownerAnswer(enabledRules.has("control-event-log"));
     if (event.messageType !== "user" || state.startInjected) return undefined;
     state.startInjected = true;
     return {

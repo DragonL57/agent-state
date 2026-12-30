@@ -33,6 +33,7 @@ The routing triggers below are judgment calls from one owner's experience. Adjus
 ## Reviewers
 
 Every reviewer is read-only. Every reviewer owns one lens. Launch a reviewer only when the change touches what that role protects. Judge findings against the change, not the author. The brief carries the whole diff plus the affected call sites, wrappers, and signature headers outside the diff. See [harness.md](harness.md).
+The reflection ladder in [verification.md](verification.md) → "The reflection ladder" owns check strength; use a fresh-context reviewer above same-context self-review.
 
 ### Spec reviewer
 

@@ -11,6 +11,6 @@ Canonical rule homes in `/home/thelong/Projects/agent-state/framework/`:
 - `design.md`: flow shapes, decision tables, one home per rule, and the design review checklist.
 - `workflow.md`: six nodes, gates, failure branches, and stop conditions.
 - `roles.md`: role charters, delegation, and fresh-agent briefs.
-- `harness.md` and `architecture.md`: runtime events, hook rules, finish gates, and the concept model.
+- `harness.md` and `architecture.md`: runtime events, hook rules, finish gates, and the five-job concept model.
 - `heuristics.md`: starting points and tuning records.
 

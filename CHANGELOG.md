@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- TASK-99 revised the rig around the five agent jobs (planning, execution, reflection, memory, control): `framework/architecture.md` owns the five-job concept model, canonical homes carry the step graph, execution tiers, reflection ladder, memory rules, and state machine, and `extensions/agent-rig/control.ts` enforces state transitions, state-scoped tool permissions, stall→replan→wait detection, an append-only redacted JSONL event log, and a job lease; `check.mjs` extended to 37 groups. Live gains remain UNVERIFIED.
 - TASK-97 restored strict backlog-driven work: `framework/workflow.md` → "Backlog owns the work" is the single rule home, `~/.pi/agent/AGENTS.md` dropped the skip-commit fallback, and `extensions/agent-rig/backlog.ts` + `backlog-guard` derive and enforce task codes on commits (35 check groups).
 - TASK-98 added the `bash-complex` safety verdict (under `bash-guard`) in `extensions/agent-rig/guard.ts`: refuses script-like inline bash before execution with a write-file-and-review remedy; extended `check.mjs` to 36 groups and aligned docs.
 - TASK-97 / TASK-98 review fixes landed under the same tasks: linear nested-script extraction, mutation-only config owner gate with `cd` tracking, external-wrapper and process-substitution coverage, single-home link repair, and 36-group regression checks.
