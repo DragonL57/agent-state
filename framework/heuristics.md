@@ -17,6 +17,7 @@ Do not set a fixed cap on turns, minutes, changed lines, delegated assignments, 
 | Workflow | Diff split for review | Never by line count | Split only when separate ownership or a distinct concern needs its own verdict. |
 | Workflow | Delegation reason | 1 line | State why a step uses more than one agent. |
 | Workflow | Research lanes | 2 to 3 | Read-only lanes in one message for multi-area work; 1 sweeps directly in the main session. See [playbooks/research.md](playbooks/research.md). |
+| Workflow | Parallel lanes | Smallest wait-free set | Batch independent lanes in one message so wall time is the longest lane, not the sum; a lane earns its place only if it shortens the critical path without a new sequential round. This is a critical-path filter, not a workload cap. See [workflow.md](workflow.md) → "Keep the default lean" and [playbooks/README.md](playbooks/README.md) → "Fan-out bounds". |
 | Workflow | Reviewer playbooks | At most 1 per reviewer | One role card plus one routed domain playbook; avoids loading several playbooks per reviewer. See [playbooks/review.md](playbooks/review.md) and [decision-18](../backlog/decisions/decision-18 - Compile-role-contexts-script-plan-and-build-review-workflows-and-cut-the-run-graph-to-six-stages.md). |
 | Workflow | Plateau signal | Same exit check keeps failing after approved fixes | Name the plateau and stop. |
 | Runtime | Finish-gate refusal | 1 hold per unresolved state | A runtime gate bounds its own refusals; task effort is not capped. See [harness.md](harness.md). |
@@ -46,6 +47,7 @@ See [Early compaction](compaction.md) for apply, freshness, fallback, and stop r
 
 - Controlled cross-harness optimization is UNVERIFIED.
 - Live speed and token savings from narrow conditional fan-out with the current model are UNVERIFIED; measure one multi-area task against a baseline.
+- Live wall-clock gain from parallel plan review, parallel implementers on disjoint files, and batched checks beyond the decision-24 narrow fan-out is UNVERIFIED; measure a representative task against the decision-24 baseline and record in "Tuning record", or apply the decision-24 revert clause in `backlog/decisions/decision-24 - Try-narrow-conditional-fan-out-with-the-current-model.md`.
 - Live speedup from leaner workflow effort is UNVERIFIED.
 - Live latency and token cost for background summaries are UNVERIFIED.
 - Actual assignment counts require accurate task records.

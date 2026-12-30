@@ -70,6 +70,17 @@ Canonical files live in this repository's `skills/` and `agents/`; [host-manifes
 - Filter each worker's tools to its role. Read-only research lanes cannot write.
 - Delegation is single-level. See [playbooks/README.md](playbooks/README.md) → "Fan-out bounds" and [decision-21](../backlog/decisions/decision-21 - Run-the-rig-lean-one-writer-one-review-no-workload-caps.md).
 
+## Parallelism and latency ceiling
+
+Parallel lanes shorten wall time only when the work splits cleanly; these are code-verified structural limits in one checkout, not measured speedups. Guard mechanics and host capability flags live in [harness.md](harness.md); this section owns their implications for parallel work.
+
+- `isolated_review: false`: no frozen-copy review isolation, so parallel reviewers and implementers share the main checkout.
+- Whole-tree `diff-hygiene`: `git status` and `git diff` are unscoped at finish, so uncommitted artifacts from one lane can hold another lane's finish; see [harness.md](harness.md) → "Hook-backed behaviors".
+- Shared `RIG_STATE_DIR`: every subagent constructs its own `ControlLoop` on one `events.jsonl`, `lease.json`, and non-retry `lease.lock`; `isForeignLiveLease` checks `pid !== process.pid` and cwd, so in-process lanes avoid foreign-lease blocks while separate Pi processes in one cwd conflict. Every append rereads the whole `events.jsonl` under the lock (`syncSeqFromLog`), so parallel tool-result volume raises lock contention and event-write errors.
+- Synchronous `bash -n` (and optional ShellCheck) on the bash guard hot path and the static `before_agent_start` instruction injected once per `ExtensionAPI` instance add fixed cost to parallel lanes.
+
+Future upgrade path, unimplemented here: lane-scoped control and hygiene state, retrying lease lock contention, and async guard validation. Until those land, keep lanes narrow as [workflow.md](workflow.md) → "Keep the default lean" requires.
+
 ## When an agent does not follow the workflow
 
 The workflow defines the intended graph. The Modulator-derived runtime in [harness.md](harness.md) and `extensions/agent-rig/hooks.ts` acts at host events when the model drifts. Use the cheapest layer that fixes the observed failure, in order:

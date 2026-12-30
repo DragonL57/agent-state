@@ -24,7 +24,7 @@ The five jobs depend on each other, so the place where a failure shows up is oft
 
 ## How the jobs couple
 
-- **Planning sets intent.** A real step names a goal, its input, its tool, and a done condition. Ready steps in a dependency graph can run together. A plan is data, so code can validate it before anything runs. See [design.md](design.md) → "Plan as a graph".
+- **Planning sets intent.** A real step names a goal, its input, its tool, and a done condition. Ready steps in a dependency graph can run together; [workflow.md](workflow.md) → "Keep the default lean" owns the wall-clock filter on launching parallel lanes. A plan is data, so code can validate it before anything runs. See [design.md](design.md) → "Plan as a graph".
 - **Execution bounds side effects.** Sort tools into read-only, reversible, and irreversible tiers; move agent-facing actions down the scale where possible, and keep the eventual irreversible step behind an owner check. See [security.md](security.md) → "Classify the action".
 - **Reflection checks truth with evidence.** Use the strongest check you can afford: run it, look it up, ask a fresh reviewer, then same-context self-review as the weakest rung. See [verification.md](verification.md) → "The reflection ladder".
 - **Memory carries facts across length and runs.** Put goal and rules at the top of the context, repeat the current step at the bottom, compact the middle with a pointer to the full record, and give every cross-run note a source, date, and scope. See [context.md](context.md).

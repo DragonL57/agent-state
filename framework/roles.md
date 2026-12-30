@@ -75,6 +75,7 @@ The reflection ladder in [verification.md](verification.md) → "The reflection 
 - Give each delegate its own files. Two delegates never write one file.
 - Give each delegate its own check.
 - Name the delegate each one waits for. Run wait-free delegates in parallel.
+- Launch wait-free implementers in one message when separate lanes shorten the critical path; name each owned path, its check, and a link to [security.md](security.md) → "Sort tools into three execution tiers" for the up-front partial-failure policy.
 - Put shared foundations in a first delegate that the others wait for.
 - When two delegates would write one file, run them one after the other.
 - When the work does not split into parallel parts, the main session writes it.

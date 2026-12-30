@@ -21,11 +21,16 @@ Load playbooks progressively by trigger. Do not read this directory as a whole. 
 
 ## Fan-out bounds
 
-- The lean flow in [workflow.md](../workflow.md) and [decision-21](../../backlog/decisions/decision-21 - Run-the-rig-lean-one-writer-one-review-no-workload-caps.md) stays.
-- Use conditional narrow fan-out as defined in [research.md](research.md) and [heuristics.md](../heuristics.md).
-- Launch parallel implementers only when the work splits into disjoint files with separate checks. See [roles.md](../roles.md) → "Give a delegate its own files".
-- The orchestrator is the only plan author and finding judge. Do not restore the scout, planner, plan-critic, or review-coordinator roles.
-- For approval boundaries, follow [design.md](../design.md) → "Design review checklist".
+| Parallel moment | Owning home |
+| --- | --- |
+| Research lanes | [research.md](research.md) → "Decide whether to fan out" |
+| Plan review lenses | [plan.md](plan.md) → "Parallel plan review" (trigger in [workflow.md](../workflow.md) → Plan) |
+| Implementers on disjoint files | [roles.md](../roles.md) → "Give a delegate its own files" |
+| Reviewers on the whole diff | [workflow.md](../workflow.md) → Review and [review.md](review.md) → "Choose reviewers by trigger" |
+| Independent checks | [workflow.md](../workflow.md) → Verify |
+
+Wall-clock filter: [workflow.md](../workflow.md) → "Keep the default lean"; narrowness starting points: [heuristics.md](../heuristics.md) → "Workflow effort"; authority and evidence limits: [decision-21](../../backlog/decisions/decision-21 - Run-the-rig-lean-one-writer-one-review-no-workload-caps.md) and [decision-24](../../backlog/decisions/decision-24 - Try-narrow-conditional-fan-out-with-the-current-model.md).
+- Role-restoration ban and approval boundaries remain in force: [decision-21](../../backlog/decisions/decision-21 - Run-the-rig-lean-one-writer-one-review-no-workload-caps.md), [decision-24](../../backlog/decisions/decision-24 - Try-narrow-conditional-fan-out-with-the-current-model.md), and [design.md](../design.md) → "Design review checklist".
 
 ## Authoring stability
 

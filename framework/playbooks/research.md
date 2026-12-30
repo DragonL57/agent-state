@@ -6,7 +6,7 @@ Use when 2 or more distinct areas need investigation before planning.
 
 1. Name the facts needed before reading anything. See [context.md](../context.md) → "Sweep for information".
 2. When one area or one file set holds the answer, sweep directly in the main session. Do not spawn agents for a single-area task.
-3. When areas are distinct and independent, launch read-only agents in one message. Each lane owns one question and one source class. Use the smallest lane count that covers the areas, following [heuristics.md](../heuristics.md) → "Workflow effort" ("Research lanes" row).
+3. When areas are distinct and independent, launch read-only agents in one message. Each lane owns one question and one source class. Use the smallest lane count that covers the areas, following [heuristics.md](../heuristics.md) → "Workflow effort" ("Research lanes" row), and fan out only when the slowest lane is expected to finish before a single sequential sweep; a lane that waits on another stays sequential.
 
 ## Typical lanes
 

@@ -9,6 +9,10 @@ Use at the Plan node on every task.
 3. For security or UI areas, follow [security.md](../security.md) and [roles.md](../roles.md) → "UI/UX reviewer". No domain playbook owns those areas.
 4. Resolve any unknown a repository read or command can settle before drafting. See [context.md](../context.md) → "Sweep for information".
 
+## Parallel plan review
+
+When [workflow.md](../workflow.md) → Plan triggers a plan review (trust boundary, public contract change, or owner request only), launch the triggered read-only lenses in one message with the same short plan and the affected files: spec reviewer on every triggered review, security reviewer on a trust boundary, docs reviewer on a public contract change or a documented rule, contract, or procedure change. This is one plan-review round inside the Plan node, not a new control state and not the whole-diff Review round in [workflow.md](../workflow.md) → Review. Lenses return findings only; the orchestrator stays the sole plan author, judges every finding in one pass, and no plan-critic role is restored ([decision-21](../../backlog/decisions/decision-21 - Run-the-rig-lean-one-writer-one-review-no-workload-caps.md), [decision-24](../../backlog/decisions/decision-24 - Try-narrow-conditional-fan-out-with-the-current-model.md)).
+
 ## Draft and check the plan
 
 1. Follow the flow map and decision table in [design.md](../design.md) → "Model the flow first" and "Write decisions as rows".

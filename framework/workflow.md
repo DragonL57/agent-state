@@ -21,6 +21,7 @@ Draw the graph before you run it. Name each node, edge, gate, loop, and stop.
 - Prefer the fewest agents and model calls that clear the exit check. Each delegate, reviewer, and correction adds one more call and one more read ramp.
 - Finish in as few passes as the evidence allows: one short plan, one build, one review round on the whole diff, one fix pass, one verify, one hand off.
 - Split the work only when separate ownership makes progress faster or safer. Do not split a change or a review because it looks large; diff size is not a gate.
+- Batch wait-free work in one message so wall time is the longest lane, not the sum of sequential rounds. A lane earns its place only when it shortens that critical path without adding a sequential round; the fixed per-agent start cost and read ramp make unnecessary lanes slower. [playbooks/README.md](playbooks/README.md) → "Fan-out bounds" indexes the parallel moments and their owning homes, and the narrowness limits in [decision-21](../backlog/decisions/decision-21 - Run-the-rig-lean-one-writer-one-review-no-workload-caps.md) and [decision-24](../backlog/decisions/decision-24 - Try-narrow-conditional-fan-out-with-the-current-model.md) stay in force.
 - When a step uses more than one agent, say why in one line.
 - Stop at a named stop condition, not at a number. When the work plateaus, name it and stop.
 
@@ -45,7 +46,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 - Load the playbooks whose trigger fires from [playbooks/README.md](playbooks/README.md) before drafting, and name them in the plan. See [playbooks/plan.md](playbooks/plan.md).
 - Name the check that proves the task done before the implementation.
 - Write decisions as rows in the decision table, each with a recommended default. See [design.md](design.md).
-- Send the plan to a reviewer only when the change touches a trust boundary, changes a public contract, or the owner asks for a plan review. Otherwise build from the plan without a plan-review round.
+- Send the plan to a reviewer only when the change touches a trust boundary, changes a public contract, or the owner asks for a plan review. Otherwise build from the plan without a plan-review round. When the trigger fires, launch the triggered lenses in one message; [playbooks/plan.md](playbooks/plan.md) → "Parallel plan review" owns that procedure.
 - Check: every acceptance criterion maps to a command or read-back.
 - Failure branch: return to Resume when the task record is wrong.
 
@@ -74,7 +75,7 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 
 - Input: the reviewed diff.
 - Output: the check evidence and a met-or-unmet line per criterion.
-- Run the checks the plan names. Report the real output, including failures.
+- Run the checks the plan names; batch independent checks in one message when they do not depend on one another, and do not repeat an expensive check in the same round without a code change. Report the real output, including failures.
 - A check counts only when it ran on the current revision. A blocked, skipped, or substituted check is not a pass; name the blocked command and its remedy. See [harness.md](harness.md).
 - Check: the plan's exit check passes.
 - Failure branch: a plan defect returns to Plan. A build defect returns to Build.
@@ -118,7 +119,7 @@ Name a number that should go down before you start: failing tests, open question
 
 ### Approval, event log, and lease
 
-Approval is one more row in the table: `Wait` → `Resume` when the owner answers. Durable approval across processes needs the job to live outside the process in the event log: append one line whenever something happens — a model answer, a tool result, an owner approval — and never change old lines. A new process started on the job's `RIG_STATE_DIR` with `RIG_RESUME=1` reads the log and resumes at the last complete step; in the current Pi session `ownerAnswer()` releases `Wait` on a `before_agent_start` user turn, which is not a verified owner-answer signal. Before repeating any action that changes the outside world, check whether it already happened: running tests twice is fine, opening the same pull request twice is not.
+Approval is one more row in the table: `Wait` → `Resume` when the owner answers. Durable approval across processes needs the job to live outside the process in the event log: append one line whenever something happens — a model answer, a tool result, an owner approval — and never change old lines. A new process started on the job's `RIG_STATE_DIR` with `RIG_RESUME=1` reads the log and resumes at the last complete step; in the current Pi session `ownerAnswer()` releases `Wait` on a `before_agent_start` user turn, which is not a verified owner-answer signal. Before repeating any action that changes the outside world, check whether it already happened: this is external-world idempotency, not a license to duplicate expensive checks in the same round; opening the same pull request twice is not fine.
 The append-only `events.jsonl` in `RIG_STATE_DIR` uses five line types: `model_input` (character counts of the input text and system prompt plus a SHA-256 prefix of the input text — never prompt text), `model_output` (bounded redacted asks, provider, model, turn duration, and token/cost usage when Pi supplies it), `tool_result` (tool name, error flag, byte count, redacted command or path, and duration/usage when supplied), `tool_duration` (Pi's `tool_execution_end` timing), and `owner_approval` (a `Wait` release). `control.ts` creates the file `0600`, tightens pre-existing permissive files, and appends under the `lease.lock` mutex, re-syncing `seq` from the last line so sequence numbers stay unique across concurrent processes; a busy lock raises an explicit error. Full prompt replay stays in Pi's session trace, not this log. Full prompt replay, cross-process lease atomicity beyond the directory mutex, and arbitrary-secret redaction in bounded asks remain `UNVERIFIED` (TASK-100).
 
 One process owns a job at a time through a lease with an expiry time that the active worker renews; a second worker that sees a live lease leaves the job alone. A job's budget is shared across its helpers, not granted fresh to each one. `extensions/agent-rig/control.ts` implements the live event log, lease, and check-signature stall detector; [harness.md](harness.md) maps them to host events. [verification.md](verification.md) → "Evaluate the five jobs" owns the scoring rubric.
