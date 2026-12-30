@@ -1,7 +1,7 @@
 ---
 id: TASK-100
 title: Extend the control event log for five-part evaluation
-status: Completed
+status: Done
 assignee: []
 created_date: '2026-12-30T15:00:00Z'
 updated_date: '2026-12-30T15:00:00Z'
