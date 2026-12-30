@@ -23,7 +23,7 @@ Before handing off a documentation change:
 - Follow each changed relative link and read its target.
 - Check that each rule has one canonical home and each stored fact has one owner.
 - Check that conditions, failure branches, and stop conditions name an action.
-- Check that numbers live in [heuristics.md](heuristics.md) and carry an evidence label.
+- Check that owner-experience numbers live in [heuristics.md](heuristics.md) with an evidence label, and that second-hand course or benchmark figures live in [architecture.md](architecture.md) → "Course methods and second-hand results" marked UNVERIFIED.
 - Check that safety constraints are not presented as tunable heuristics.
 - Check that compatibility, performance, and compaction claims match their evidence.
 - Run `git diff --check` when Git is available and report the actual result.
@@ -36,7 +36,7 @@ Use the strongest check you can afford:
 1. **Run it.** Tests, typecheck, build, or one real task. Pass or fail is evidence from outside the model.
 2. **Look it up.** A database, migration guide, or original document.
 3. **Ask a separate reviewer with a fresh context.** See [roles.md](roles.md) → "Reviewers" and the interface cone in "Review the whole diff" below. A reviewer who never saw the conversation that produced the code sees what it did, not what it meant to do.
-4. **Same-context self-review.** The weakest rung for truth, and never a substitute for the independent review [roles.md](roles.md) → "Orchestrator" requires. It can improve taste — clarity, tone, length — but models reviewing their own reasoning with no outside evidence sometimes produce a worse second answer.
+4. **Same-context self-review.** The weakest rung for truth, and never a substitute for the independent review [roles.md](roles.md) → "Orchestrator" requires. Huang et al. found that models reviewing their own reasoning with no outside information struggle and sometimes produce a worse second answer, while Madaan et al.'s Self-Refine showed self-feedback can improve drafts where the criterion is taste — clarity, tone, length — rather than truth. Cognition reports that a fresh-context review agent finds defects the writer missed. Second-hand figures for these results live in [architecture.md](architecture.md) → "Course methods and second-hand results" and remain UNVERIFIED here.
 
 After a failed fix attempt, hand the next attempt the diffs tried and the exact failure output, without the prior diagnosis, so it re-reads the requirement. See [context.md](context.md) → "Hand off to a fresh agent". When an attempt leaves a lesson worth keeping, record one short sentence in the task notes or an observation record.
 

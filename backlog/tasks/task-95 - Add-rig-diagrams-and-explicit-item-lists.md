@@ -28,3 +28,5 @@ Add three SVG diagrams under framework/diagrams/ and embed them in framework/arc
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 Three SVG diagrams embedded, all grouped rules and seven-layer order listed explicitly, docs and CHANGELOG aligned; tsc, 23 check groups, SVG XML, link, ASCII, and diff checks pass.
 <!-- SECTION:FINAL_SUMMARY:END -->
+
+TASK-101 retirement note (2026-12-30): TASK-99 replaced the seven-layer model with five jobs, leaving `framework/diagrams/rig-layers.svg` unembedded; TASK-101 removed the orphan file. This record and the CHANGELOG entries keep their original wording as history.

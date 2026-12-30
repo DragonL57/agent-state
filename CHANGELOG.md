@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- TASK-101 revised the documentation and concepts from the full five-job course: `framework/architecture.md` owns the sole table of second-hand course/benchmark figures (all UNVERIFIED), architecture archetypes, A2A vs MCP, and a build-order pointer; canonical homes gained named planning methods, vault+proxy and container vs microVM isolation, the output truncation recipe, the Huang et al. vs Self-Refine framing, named memory designs, and the explicit two-stall to Wait progression; `framework/harness-engineering.md` owns production deployment and build order; retired the orphan `framework/diagrams/rig-layers.svg` (TASK-95/TASK-88 notes below). Live gains remain UNVERIFIED.
 - TASK-100 extended the append-only control event log for five-part evaluation: `model_input` (fail-closed length/hash metadata only, no prompt text), `model_output` (bounded redacted asks, duration, token/cost usage), `tool_duration`, and `tool_result` usage; `events.jsonl` is 0600 and every append runs under the `lease.lock` mutex with monotonic `seq` resync; field and redaction rules live in [workflow.md](framework/workflow.md) → "Approval, event log, and lease" (including `owner_approval`); `check.mjs` extended to 38 groups. Full prompt replay, cross-process lease atomicity, and arbitrary-secret redaction remain UNVERIFIED.
 - TASK-99 revised the rig around the five agent jobs (planning, execution, reflection, memory, control): `framework/architecture.md` owns the five-job concept model, canonical homes carry the step graph, execution tiers, reflection ladder, memory rules, and state machine, and `extensions/agent-rig/control.ts` enforces state transitions, state-scoped tool permissions, stall→replan→wait detection, an append-only redacted JSONL event log, and a job lease; `check.mjs` extended to 37 groups. Live gains remain UNVERIFIED.
 - TASK-97 restored strict backlog-driven work: `framework/workflow.md` → "Backlog owns the work" is the single rule home, `~/.pi/agent/AGENTS.md` dropped the skip-commit fallback, and `extensions/agent-rig/backlog.ts` + `backlog-guard` derive and enforce task codes on commits (35 check groups).
@@ -34,6 +35,7 @@
 ### TASK-95 diagrams and explicit item lists
 
 - Added three SVG diagrams (`framework/diagrams/rig-layers.svg`, `rig-events.svg`, `rig-bash-guard.svg`) embedded in `framework/architecture.md` and `framework/harness.md`.
+- TASK-101 retirement note (2026-12-30): `rig-layers.svg` was orphaned when TASK-99 replaced the seven-layer model with five jobs and was removed from the tree; its historical addition remains recorded here.
 - Spelled out every grouped rule and the seven-layer order as explicit numbered or bulleted items.
 
 - Indexed `agent-rig` and all 15 needed upstream packages in `extensions/index.json`, with pinned versions, licenses, roles, and replication mode; recorded the index-only choice in `backlog/decisions/decision-23`.
@@ -74,6 +76,7 @@
 ### TASK-88 Map Modulator concepts into a holistic rig architecture
 
 - Added `framework/architecture.md`: seven layers (contract, flow, context economy, runtime reflexes, independent judgment, trust, measurement), a concept-to-component coupling table, and an explicit portability and evidence boundary.
+- TASK-101 retirement note (2026-12-30): the seven-layer model was superseded by the five-job model in TASK-99; see [architecture.md](framework/architecture.md).
 - Adapted Modulator concepts at `434cb8b` (stable prefix, bounded gates, source-level context hygiene, fail-closed capabilities, cheap reflexes, checkable findings, measurement loop) without porting its exact packs or evaluation machinery. Live speedup and quality parity remain `UNVERIFIED`.
 
 ### TASK-87 Consolidate custom Pi extensions into one tracked agent-rig extension

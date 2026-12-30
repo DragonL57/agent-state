@@ -21,6 +21,7 @@ Do not set a fixed cap on turns, minutes, changed lines, delegated assignments, 
 | Workflow | Plateau signal | Same exit check keeps failing after approved fixes | Name the plateau and stop. |
 | Runtime | Finish-gate refusal | 1 hold per unresolved state | A runtime gate bounds its own refusals; task effort is not capped. See [harness.md](harness.md). |
 | Runtime | Stall signal | 3 identical checks with intervening work | Return to Plan with what was learned, not a fourth attempt at the same fix; a signal, not a workload cap. See [workflow.md](workflow.md) → "Progress metric and stuck state". |
+| Runtime | Stall-to-wait attempts | 2 | After one replan, a second identical check stall ends in `Wait` for an owner answer; `MAX_REPLANS = 2` in `control.ts` is a stall signal and gate bound, not a workload cap. See [workflow.md](workflow.md) → "Progress metric and stuck state". |
 | Verification | Reviewer calibration sample | 20 finished jobs with known truth | Count real problems missed and problems invented before trusting a reviewer; a starting point, not a workload cap. See [verification.md](verification.md) → "Check the checker". |
 | Runtime | Shared helper budget | One budget per job | A cost bound shared by a job and its helpers, like `MAX_FINISH_REFUSALS`, not a task effort cap; not enforced by this extension. See [workflow.md](workflow.md) → "Approval, event log, and lease". |
 | Runtime | Recovery reminder | Apply before any billed review | Edit-mismatch, missing-path, and large-output trims cost no model call. |

@@ -34,11 +34,46 @@ The five jobs depend on each other, so the place where a failure shows up is oft
 
 Every added agent brings its own five jobs. Add one only for a clean review context, parallel independent reads, or an agent that belongs to another owner. Keep a single writer inside one system. See [roles.md](roles.md) → "Give a delegate its own files" and [design.md](design.md) → "Pick the simplest flow shape".
 
-## Portability and evidence boundary
+Across owners, A2A connects agents sideways through capability cards and task handoffs, while MCP connects an agent down to its tools. Treat what comes back from another agent as external input; [security.md](security.md) → "Protect secrets and private state" owns that rule.
+
+## Architecture archetypes
+
+Name the archetype by which of the five jobs carries the weight, then check that it fits the job. Selection rules and the rig's six-node flow live in [design.md](design.md) → "Pick the simplest flow shape" and [workflow.md](workflow.md) → "Control the loop"; this section names the course taxonomy only.
+
+| Archetype | Job carrying the weight | Fits | Breaks when |
+| --- | --- | --- | --- |
+| Single loop | Control | A first version that is cheap to build and easy to debug | The job gets long enough to lose its goal |
+| Planner and executor | Planning | Long jobs with clear, separable pieces | The first plan is wrong and nobody checks it |
+| Writer and critic | Reflection | Work whose quality can be judged: code, reports, translations | The critic has no outside evidence and two models agree politely |
+| Supervisor | Planning plus parallel execution | Research with many independent reads | Helpers need to know about each other's work, or cost grows unchecked |
+| Event driven | Control | Work that arrives on its own: a ticket, a failed build, a changed price | One agent's result wakes another in a cycle; attach an event counter as a stop signal, not a workload cap |
+
+The course's migration example is a planner and executor with a critic at the end, and event driven when started from a ticket. Real systems mix archetypes; the diagnostic question is always which job carries the weight and whether that job is the one this task needs. For the sequence in which to build these parts, see [harness-engineering.md](harness-engineering.md) → "Build order".
+
+## Course methods and second-hand results
+
+This is the sole canonical home for numerical results quoted from the owner-supplied course and the papers it cites. Every figure below is **second-hand and UNVERIFIED in this rig**; they are design context, not owner-experience starting points (those live in [heuristics.md](heuristics.md)) and not measured gains. Sources are listed in [Sources](#sources).
+
+| Job | Method or finding | Second-hand result (UNVERIFIED) |
+| --- | --- | --- |
+| Planning | Two-agent simulation: sequential reads versus one planned parallel read with the same scripted model | 5 s / 28,500 tokens versus 1.4 s / 9,100 tokens |
+| Planning | LLMCompiler: tool calls planned as a dependency graph | Up to 3.7× faster and 6.7× cheaper on its own benchmarks |
+| Planning | ReWOO: plan with placeholders filled as results arrive | About one fifth of the tokens on a question-answering test |
+| Planning | ReAct: think, act, look, think again | Adapts to newest evidence; short sighted, with no check on where steps lead |
+| Planning | Tree of Thoughts: propose, score, backtrack | Game of 24 with GPT-4: 4% to 74%; only valid where attempts are free and easy to score |
+| Execution | CodeAct: short code actions instead of structured tool calls | Up to 20% higher success across 17 models |
+| Reflection | Huang et al., "Large Language Models Cannot Self-Correct Reasoning Yet" | Self-review with no outside evidence struggled, and sometimes made the second answer worse |
+| Reflection | Madaan et al., "Self-Refine" | About 20% average improvement across seven tasks |
+| Reflection | Shinn et al., "Reflexion" | GPT-4 80% to 91% on a coding benchmark with written failure lessons |
+| Reflection | Cognition fresh-context review of its own coding agent's work | About two bugs per pull request (vendor report) |
+| Memory | Liu et al., "Lost in the Middle" | Information at the beginning and end of an input is used better than information in the middle |
+| Memory | Packer et al., "MemGPT"; Wang et al., "Voyager"; Park et al., "Generative Agents" | Prompt as fast memory with disk paging; saved reusable skills; relevance, recency, and importance scoring |
+| Production | Gateway between agents and systems | Illustrative 50 × 30 connections reduced to 80; rules enforced outside agent code |
+| Multi-agent | Cognition single-writer conclusion | Extra agents help with clean contexts and parallel reads; concurrent writers cause trouble |
 
 Modulator's stack packs, opinion packs, `isolated_review`, `cancel_observation`, isolated interface-cone review sessions, executable-witness probes, and full event record and replay are **not ported**. The local `/rig-review-brief` builds a cone and `RIG_MODE=observe` logs opportunities, but neither starts a review session or replays events. Pi's runtime hooks are enforced at `tool_call`, `tool_result`, `turn_end`, and `agent_before_settle`; see `extensions/agent-rig/README.md` for exact host limits.
 
-The owner-supplied course reports a two-agent simulation (28,500 vs 9,100 tokens) and cites benchmark results from third-party papers. Those numbers are second-hand in this repository and remain UNVERIFIED here. Live turn savings, quality parity, latency, and token cost for this rig remain UNVERIFIED until a controlled comparison is recorded in [heuristics.md](heuristics.md) → "Tuning record". This architecture is a coherent design, not a measured speedup.
+The owner-supplied course reports a simulation and third-party benchmark results; those figures are second-hand in this repository and remain UNVERIFIED here — see "Course methods and second-hand results" for the sole table. Live turn savings, quality parity, latency, and token cost for this rig remain UNVERIFIED until a controlled comparison is recorded in [heuristics.md](heuristics.md) → "Tuning record". This architecture is a coherent design, not a measured speedup.
 
 ## Sources
 

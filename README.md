@@ -59,7 +59,7 @@ flowchart LR
 | [workflow.md](framework/workflow.md) | Computation-graph nodes, gates, failure branches, and stops |
 | [roles.md](framework/roles.md) | Role charters, delegation, reviewers, and fresh-agent briefs |
 | [playbooks/README.md](framework/playbooks/README.md) | Trigger-loaded domain and workflow playbooks |
-| [harness-engineering.md](framework/harness-engineering.md) | Five harness subsystems, skills hosting, context operations, and workflow enforcement |
+| [harness-engineering.md](framework/harness-engineering.md) | Five harness subsystems, four context operations, skills hosting, workflow enforcement, production deployment, and build order |
 | [context.md](framework/context.md) | Context use, information sweeps, and handoffs |
 | [compaction.md](framework/compaction.md) | The owner's preferred early-compaction concept |
 | [heuristics.md](framework/heuristics.md) | Experience-based starting points and tuning records |
@@ -68,11 +68,11 @@ flowchart LR
 | [verification.md](framework/verification.md) | Observable evidence and judgment rubrics |
 | [security.md](framework/security.md) | Secrets, sensitive actions, guards, and recovery |
 | [harness.md](framework/harness.md) | Runtime events, host capabilities, finish gates, and hook-backed rules |
-| [architecture.md](framework/architecture.md) | Five-job concept model: planning, execution, reflection, memory, and control |
+| [architecture.md](framework/architecture.md) | Five-job concept model, archetypes, second-hand course results (UNVERIFIED), and how contract, flow, context, hooks, review, trust, and measurement couple |
 
 ## Evidence boundary
 
-The framework comes from one owner's sessions and uncontrolled records. The numbers are starting points, not universal optima. Cross-harness compatibility, live speedup, and compaction gains remain `UNVERIFIED` until a reader records evidence in its own environment.
+The framework comes from one owner's sessions and uncontrolled records. Owner-experience numbers in [heuristics.md](framework/heuristics.md) are starting points, not universal optima; second-hand course and benchmark figures in [architecture.md](framework/architecture.md) → "Course methods and second-hand results" are UNVERIFIED design context. Cross-harness compatibility, live speedup, and compaction gains remain `UNVERIFIED` until a reader records evidence in its own environment.
 
 Where `backlog/config.yml` exists, `backlog/` is the task and decision authority under [framework/workflow.md](framework/workflow.md) → "Backlog owns the work". `observations/` retains optional lesson history and is not a canonical rule source.
 

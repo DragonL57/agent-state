@@ -80,6 +80,26 @@ The workflow defines the intended graph. The Modulator-derived runtime in [harne
 
 Activation fails closed with `RIG_MODE` and `RIG_SHELLCHECK=1`; hook trust is all-or-nothing (`extensions/agent-rig/hooks.ts`, `~/.pi/agent/trust.json`). Owner approval boundaries live in [security.md](security.md). Never weaken a guard to make a task pass.
 
+## Production deployment
+
+Use this index when taking an agent system to production. Rules that already have a canonical home are linked, not copied; course figures are second-hand and UNVERIFIED in [architecture.md](architecture.md) → "Course methods and second-hand results".
+
+- **Gateway.** Put one gateway between many agents and many systems. It shrinks credential and connection sprawl and enforces rules outside the agent's code so a bug in the agent cannot skip them. [security.md](security.md) owns the narrow entry point, secret proxy, and owner gates.
+- **Versioning.** Treat the model, prompt, tools, and rules as one versioned agent. Change one part and you have a different agent: send a small share of new jobs to the new version, let running jobs finish on the old one, and record the evidence in [heuristics.md](heuristics.md) → "Tuning record".
+- **Evaluation.** Score each of the five jobs, not only the final result, using the rubric in [verification.md](verification.md) → "Evaluate the five jobs" and the trace fields in [workflow.md](workflow.md) → "Approval, event log, and lease".
+- **Model tiering and cost.** Give planning and hard decisions the strongest model, and route shortening, sorting, and simple form filling to smaller ones; route choices must be validated per model in [harness.md](harness.md) → "Route by model, not by wish". For prompt-prefix caching, see [harness.md](harness.md) → "The seven host capabilities" (`tell`). Measure cost per finished job, not per call; a cheap model that needs three attempts is not cheap. Model tiering never downgrades security, approval, or verification gates, and cost measurement is not a budget cap on turns, review rounds, or replans.
+- **Bad-day behavior.** On a provider outage, the job can wait on its event log state ([workflow.md](workflow.md) → "Approval, event log, and lease"); automatic mid-job model switching is UNVERIFIED and risks prompts tested on a different model. When memory or retrieval is unavailable, continue only as an explicit, logged degradation that names missing facts `UNVERIFIED`, never as a silent substitution or a pass on skipped retrieval ([design.md](design.md) → "Design review checklist", [security.md](security.md) → "Handle failure explicitly"). When the check on dangerous actions is down, those actions stop. No bad-day path skips checks, hygiene, or independent review.
+
+## Build order
+
+Build this sequence when creating an agent system from scratch; it is the course's build order, UNVERIFIED as a measured optimum here:
+
+1. **Control first:** a simple loop with gate bounds, an event log, and the state table in [workflow.md](workflow.md) → "Control the loop".
+2. **One real check:** an agent that can test its work improves every job after it; see [verification.md](verification.md) → "The reflection ladder".
+3. **Planning:** when jobs grow long enough to need a graph; see [design.md](design.md) → "Plan as a graph".
+4. **Memory:** when jobs begin to repeat; see [context.md](context.md) → "Remember inside a run and across runs".
+5. **More agents last:** only for a clean context, parallel independent reads, or another owner; see [architecture.md](architecture.md) → "Multi-agent fit" and [roles.md](roles.md) → "Give a delegate its own files".
+
 ## Gotchas this rig must guard
 
 From the walkinglabs Gotchas reference, the failure modes that apply here:
@@ -107,3 +127,4 @@ The remaining three walkinglabs gotchas cover background auto-memory extraction,
 - Anthropic, "Skill authoring best practices": https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices
 - Pi documentation, `docs/skills.md` (installed with Pi; see [replication.md](replication.md) → "2. Inventory the native surfaces"): `/skill:name` force-load and `/reload` refresh.
 - PathGuided, `modulator` (Apache-2.0, commit `434cb8b`, cited in [harness.md](harness.md)): runtime event points and static-instruction findings.
+- Owner-supplied course on the five agent jobs (second-hand here, UNVERIFIED): production gateway, versioning, model tiering, cost per finished job, bad-day behavior, and build order. Second-hand figures live in [architecture.md](architecture.md) → "Course methods and second-hand results".

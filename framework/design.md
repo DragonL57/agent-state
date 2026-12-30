@@ -2,7 +2,7 @@
 
 Use this document to design or change an agentic system: its workflow, routing, roles, handoffs, and checks. The run flow is in [workflow.md](workflow.md). The role charters are in [roles.md](roles.md).
 
-Treat every number in this framework as a starting point from one owner's experience, not a constant. See [heuristics.md](heuristics.md). Use the fewest agents and model calls that clear the exit check; do not cap work by diff size, turns, minutes, or assignments.
+Treat every owner-experience starting point in this framework as a starting point, not a constant. Second-hand course and benchmark figures are sole-homed and marked UNVERIFIED in [architecture.md](architecture.md) → "Course methods and second-hand results". See [heuristics.md](heuristics.md). Use the fewest agents and model calls that clear the exit check; do not cap work by diff size, turns, minutes, or assignments.
 
 ## Model the flow first
 
@@ -52,12 +52,12 @@ Order the steps as a dependency graph rather than a list. Steps whose inputs are
 
 Choose the planning shape by what you know:
 
-- While still discovering the problem, use the think-act-look loop. It adapts to new evidence but takes the next step that looks good.
-- When the pieces and their dependencies are known, write the graph up front and run ready steps together.
-- When attempts are free, reversible, and easy to score, search several options and backtrack. Do not search over sent emails or irreversible actions.
+- While still discovering the problem, use the ReAct think-act-look loop. It adapts to new evidence but takes the next step that looks good.
+- When the pieces and their dependencies are known, write the graph up front and run ready steps together: LLMCompiler plans tool calls as a graph, while ReWOO writes a plan with placeholders filled as results arrive.
+- When attempts are free, reversible, and easy to score, use Tree of Thoughts style search: propose several options, score them, and backtrack. Do not search over sent emails or irreversible actions.
 - For a long job, plan in two levels: a few milestones for the whole job, and detailed steps only for the milestone you are in. Details for later are guesses that go out of date.
+Replan on the named triggers in [workflow.md](workflow.md) → "Replan triggers". Keep the finished steps and rewrite only what is left. Sources and second-hand UNVERIFIED figures for these shapes are in [architecture.md](architecture.md) → "Course methods and second-hand results" and "Sources".
 
-Replan on the named triggers in [workflow.md](workflow.md) → "Replan triggers". Keep the finished steps and rewrite only what is left. Sources for these shapes are listed in [architecture.md](architecture.md) → "Sources".
 ## Write decisions as rows
 
 Put each decision in a decision table. One row per decision.

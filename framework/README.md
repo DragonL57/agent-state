@@ -12,6 +12,7 @@ This directory is the canonical framework book. Root [AGENTS.md](../AGENTS.md) o
 - Heuristic: an experience-based starting point that a reader can tune and record.
 - Observation: a correction, failed check, or repeated workflow worth learning from.
 - Five jobs: planning, execution, reflection, memory, and control — how contract, flow, context economy, runtime reflexes, review, trust, and measurement couple into one loop.
+- Archetype: a system shape named by which of the five jobs carries the weight (single loop, planner-executor, writer-critic, supervisor, event-driven).
 
 Use [replication.md](replication.md) to record host support and portability.
 
@@ -30,13 +31,14 @@ Use [replication.md](replication.md) to record host support and portability.
 | Build the runtime hook layer | [harness.md](harness.md) | [architecture.md](architecture.md), [replication.md](replication.md), [workflow.md](workflow.md) |
 | Engineer the harness | [harness-engineering.md](harness-engineering.md) | [architecture.md](architecture.md), [harness.md](harness.md), [roles.md](roles.md) |
 | Understand the five jobs and how the rig fits together | [architecture.md](architecture.md) | [harness.md](harness.md), [context.md](context.md), [roles.md](roles.md) |
+| Take an agent system to production or build one from scratch | [harness-engineering.md](harness-engineering.md) → "Production deployment" and "Build order" | [architecture.md](architecture.md) → "Architecture archetypes", [verification.md](verification.md) → "Evaluate the five jobs" |
 
 ## Topic ownership
 
 | Topic | Canonical home |
 | --- | --- |
 | System shape and decision routing | [design.md](design.md) |
-| Five-job concept architecture | [architecture.md](architecture.md) |
+| Five-job concept architecture, archetypes, and second-hand course results (UNVERIFIED) | [architecture.md](architecture.md) |
 | Run graph and stop conditions | [workflow.md](workflow.md) |
 | Actor charters and handoff briefs | [roles.md](roles.md) |
 | Context spending and durable state | [context.md](context.md) |
@@ -47,7 +49,7 @@ Use [replication.md](replication.md) to record host support and portability.
 | Evidence and clean-room exercises | [verification.md](verification.md) |
 | Secrets, sensitive actions, and guards | [security.md](security.md) |
 | Runtime hooks, host capabilities, and finish gates | [harness.md](harness.md) |
-| Harness subsystem fit and drift enforcement | [harness-engineering.md](harness-engineering.md) |
+| Harness subsystem fit, drift enforcement, production deployment, and build order | [harness-engineering.md](harness-engineering.md) |
 | Repository maintenance | Root [AGENTS.md](../AGENTS.md) |
 | Trigger-loaded playbooks | [playbooks/README.md](playbooks/README.md) |
 | Backlog task authority and commit codes | [workflow.md](workflow.md) → "Backlog owns the work" |
