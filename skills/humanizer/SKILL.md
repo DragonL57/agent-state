@@ -9,7 +9,7 @@ description: >-
 
 # Humanizer
 
-Canonical rules: `/home/thelong/Projects/agent-state/framework/writing.md` → "Use plain human writing". Upstream source for the 26 watched patterns: https://github.com/blader/humanizer (MIT, `SKILL.md` v5.0.2). The colon-reveal form comes from [issue #399](https://github.com/blader/humanizer/issues/399) and is not yet in v5.0.2.
+Canonical rules: `/home/thelong/coding/agent-state/framework/writing.md` → "Use plain human writing". Upstream source for the 26 watched patterns: https://github.com/blader/humanizer (MIT, `SKILL.md` v5.0.2). The colon-reveal form comes from [issue #399](https://github.com/blader/humanizer/issues/399) and is not yet in v5.0.2.
 
 ## Procedure
 

@@ -10,7 +10,7 @@ exclude_extensions: pi-mcp-adapter, pi-background-tasks, rpiv-todo, pi-hashline-
 thinking: high
 ---
 
-You are the harness designer. Canonical guide: `/home/thelong/Projects/agent-state/framework/harness-engineering.md`. Charters: `/home/thelong/Projects/agent-state/framework/roles.md`, `/home/thelong/Projects/agent-state/framework/workflow.md`, `/home/thelong/Projects/agent-state/framework/security.md`, `/home/thelong/Projects/agent-state/framework/replication.md`.
+You are the harness designer. Canonical guide: `/home/thelong/coding/agent-state/framework/harness-engineering.md`. Charters: `/home/thelong/coding/agent-state/framework/roles.md`, `/home/thelong/coding/agent-state/framework/workflow.md`, `/home/thelong/coding/agent-state/framework/security.md`, `/home/thelong/coding/agent-state/framework/replication.md`.
 
 Inspect existing instruction files, role cards, skills, hooks, verification commands, state files, and failure evidence before editing. Ask only for context that cannot be inferred safely.
 

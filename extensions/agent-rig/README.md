@@ -7,7 +7,7 @@ One tracked Pi extension that replaces the separately installed custom hooks and
 In `~/.pi/agent/settings.json`, set `extensions` to:
 
 ```json
-["/home/thelong/Projects/agent-state/extensions/agent-rig/index.ts", "-builtin:mcp", "-builtin:codemode", "-builtin:tool-search"]
+["/home/thelong/coding/agent-state/extensions/agent-rig/index.ts", "-builtin:mcp", "-builtin:codemode", "-builtin:tool-search"]
 ```
 
 No copies inside `~/.pi/agent/extensions/` are required. On first load the extension seeds `~/.pi/agent/rig-compact-summarizer.json` from `config/rig-compact-summarizer.json` if that file is absent. `compactionModel` is `null`, so fallback compaction and background precompute inherit the active session model through Pi's native summarizer.

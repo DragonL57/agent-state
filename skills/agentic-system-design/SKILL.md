@@ -5,9 +5,9 @@ description: "Designs, audits, or revises an agentic system: its workflow, decis
 
 # Agentic system design
 
-Canonical rule homes in `/home/thelong/Projects/agent-state/framework/`:
+Canonical rule homes in `/home/thelong/coding/agent-state/framework/`:
 
-- `harness-engineering.md`: five harness subsystems, four context operations, skills hosting, agent coordination, Modulator enforcement ladder, and the four-part fit check. Start here.
+- `harness-engineering.md`: start here — "Five subsystems in this rig", "Production deployment", "Build order", and "When an agent does not follow the workflow".
 - `design.md`: flow shapes, decision tables, one home per rule, and the design review checklist.
 - `workflow.md`: six nodes, gates, failure branches, and stop conditions.
 - `roles.md`: role charters, delegation, and fresh-agent briefs.

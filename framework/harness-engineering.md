@@ -40,7 +40,7 @@ Memoize expensive context builders and invalidate at each mutation point. `agent
 - Progressive disclosure has three tiers: YAML frontmatter `name` and `description` load at startup, `SKILL.md` loads on match, and `references/`, `templates/`, and `evals/` load on demand. Front-load distinctive trigger language in `description` ([writing.md](writing.md) → "Describe and route skills").
 - Put reusable workflows, domain decision procedures, checklists, and stable helper scripts in skills. Keep project facts, secrets, large always-read manuals, and hidden destructive commands out of them.
 - Canonical rule text stays in [framework/](README.md). `agentic-system-design`, `instruction-craft`, and `humanizer` are thin pointers; `instruction-craft/references/skills.md` carries on-demand skill-authoring detail, with canonical rules taking precedence.
-- Validate a skill: valid frontmatter, every referenced bundled file exists, safe templates, tested installation, and no private local paths in a portable copy. This owner's tracked skills and role cards use absolute canonical paths as an accepted exception. On Pi, `/skill:name` force-loads and `/reload` refreshes.
+- Validate a skill: valid frontmatter, every referenced bundled file exists, safe templates, tested installation, and no private local paths in a portable copy. This owner's tracked skills and role cards use absolute canonical paths under `/home/thelong/coding/agent-state` as an accepted exception. On Pi, `/skill:name` force-loads and `/reload` refreshes.
 
 ## Host surface inventory
 

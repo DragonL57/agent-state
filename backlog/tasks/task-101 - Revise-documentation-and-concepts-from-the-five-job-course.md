@@ -64,4 +64,6 @@ Criteria met: #1, #2, #3, #4, #5.
 Criteria unmet or UNVERIFIED: all quoted course and benchmark figures remain second-hand and UNVERIFIED in this rig; live gains, process-exit on `Wait`, and the full truncation recipe are not implemented or measured here. Tracked `skills/` and `agents/` keep stale `/home/thelong/Projects/agent-state` paths and are deferred to an owner-approved host-sync task. The five security blockers found in pulled TASK-100 `control.ts` remain a separate task.
 
 Next action: obtain owner approval for a separate host-sync task to fix stale absolute paths across tracked skills/role cards, and resolve the separate `control.ts` security blockers before treating the live control loop as fail closed.
+
+TASK-102 dated note (2026-12-30): the stale-path sentence in "Criteria unmet or UNVERIFIED" above and the first clause of "Next action" are superseded — TASK-102 fixed the stale absolute paths in all 15 active files and installed the synced copies into local Pi. The five `control.ts` blockers remain open as a separate task.
 <!-- SECTION:FINAL_SUMMARY:END -->

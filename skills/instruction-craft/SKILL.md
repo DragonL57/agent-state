@@ -5,7 +5,7 @@ description: Write a prompt, instruction, context file, or skill that a model ca
 
 # Instruction craft
 
-Canonical homes in `/home/thelong/Projects/agent-state/framework/`:
+Canonical homes in `/home/thelong/coding/agent-state/framework/`:
 
 - `writing.md`: checkable constraints, condition before action, document modes, one rule home, and plain human writing.
 - `context.md` and `compaction.md`: progressive loading, information sweeps, handoffs, and early compaction.

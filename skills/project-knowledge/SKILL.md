@@ -26,7 +26,7 @@ Short sections, one entry per line:
 
 ## Read before the plan
 
-Read the file before writing the plan (`/home/thelong/Projects/agent-state/framework/workflow.md`, Plan). Say which line decided a plan choice. When a line contradicts the code, fix it in this change.
+Read the file before writing the plan (`/home/thelong/coding/agent-state/framework/workflow.md`, Plan). Say which line decided a plan choice. When a line contradicts the code, fix it in this change.
 
 ## Update in the same commit
 
