@@ -28,6 +28,7 @@ Before compacting, state what the summary must preserve. Include:
 - Owning documents for rules needed next.
 
 Keep the recent tail outside the summary. Exclude full tool output, repeated file contents, and settled digressions. Mark unknowns and unverified claims plainly.
+Keep the full record outside the prompt and leave a pointer in the summary to any detail a later step may need; put the goal and rules at the top and repeat the current step at the bottom. See [context.md](context.md) → "Remember inside a run and across runs".
 
 ## Apply at safe boundaries
 

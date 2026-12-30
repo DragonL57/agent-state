@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import registerHooks from "./hooks.ts";
+import registerHooks, { controlStatus } from "./hooks.ts";
 import registerCompactAt from "./compact/index.ts";
 import { buildReviewBrief } from "./cone.ts";
 import registerWebSearch from "./web-search.ts";
@@ -44,6 +44,7 @@ export default function (pi: ExtensionAPI) {
         `native threshold state: ${existsSync(nativeState) ? nativeState : "none"}`,
         "commands: /rig-workflow, /rig-compact status, /rig-status, /rig-review-brief, /rig-task-code",
         "tools: web_search",
+        `control: state=${controlStatus(pi).state} events=${controlStatus(pi).eventCount} log=${controlStatus(pi).logPath}`,
       ];
       ctx.ui.notify(lines.join("\n"), "info");
     },

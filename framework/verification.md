@@ -29,6 +29,35 @@ Before handing off a documentation change:
 - Run `git diff --check` when Git is available and report the actual result.
 - Ask an independent reviewer to check material changes. Use the routing in [roles.md](roles.md).
 
+## The reflection ladder
+
+Use the strongest check you can afford:
+
+1. **Run it.** Tests, typecheck, build, or one real task. Pass or fail is evidence from outside the model.
+2. **Look it up.** A database, migration guide, or original document.
+3. **Ask a separate reviewer with a fresh context.** See [roles.md](roles.md) → "Reviewers" and the interface cone in "Review the whole diff" below. A reviewer who never saw the conversation that produced the code sees what it did, not what it meant to do.
+4. **Same-context self-review.** The weakest rung for truth, and never a substitute for the independent review [roles.md](roles.md) → "Orchestrator" requires. It can improve taste — clarity, tone, length — but models reviewing their own reasoning with no outside evidence sometimes produce a worse second answer.
+
+After a failed fix attempt, hand the next attempt the diffs tried and the exact failure output, without the prior diagnosis, so it re-reads the requirement. See [context.md](context.md) → "Hand off to a fresh agent". When an attempt leaves a lesson worth keeping, record one short sentence in the task notes or an observation record.
+
+### Check the checker
+
+Calibrate a reviewer on finished jobs where the truth is already known. Count the real problems it missed and the problems it invented. If it invents more than it finds, fix the reviewer before changing the agent. Every complaint must point at something checkable — this line, this test, this requirement. "Could be more robust" is not a finding. Stop a review round when it cannot point at anything new; another round only makes the text longer. Starting values for calibration live in [heuristics.md](heuristics.md).
+
+## Evaluate the five jobs
+
+Do not score only the final result. Score each job from the per-step trace in the event log; [workflow.md](workflow.md) → "Approval, event log, and lease" owns its fields, redaction ceiling, and `UNVERIFIED` gaps (TASK-100):
+
+| Job | Measure |
+| --- | --- |
+| Planning | How many steps of the plan were actually needed |
+| Execution | How often tools return errors |
+| Reflection | How many reviewer complaints were real |
+| Memory | Whether retrieval brought back the right note |
+| Control | Whether the loop stopped for the right reason, or only hit a limit |
+
+One success rate says something is wrong; five numbers say where. To test a fix against a real run, change one thing and continue from the same recorded step rather than rerunning from scratch. Compare memory on against memory off before keeping a store. Record results and `UNVERIFIED` gaps in [heuristics.md](heuristics.md) → "Tuning record". Sources for the reflection ladder are in [architecture.md](architecture.md) → "Sources".
+
 ## Review the whole diff
 
 - One review round covers the whole diff at any line count. Do not split the diff by line count.

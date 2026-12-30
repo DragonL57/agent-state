@@ -47,6 +47,7 @@ flowchart LR
 - Treat context as finite. Compact early with a focused summary and a safe fallback.
 - Keep safety constraints separate from numerical starting points.
 - Use the fewest agents and model calls that clear the exit check. Write in the main session; review the whole diff in one round at any size; never cap work by diff lines, turns, minutes, or assignments.
+- Decide, do, check, remember, and know when to stop: each of the five jobs has one canonical home in [architecture.md](framework/architecture.md), and a failure is fixed at the first job that got it wrong.
 - Verify with read-back, host-native loading where available, a real task, and independent review.
 - A static contract cannot react to a live tool error. Add runtime hooks at start, tool call, tool result, and finish; activation fails closed when a host lacks a capability. See [harness.md](framework/harness.md).
 
@@ -67,7 +68,7 @@ flowchart LR
 | [verification.md](framework/verification.md) | Observable evidence and judgment rubrics |
 | [security.md](framework/security.md) | Secrets, sensitive actions, guards, and recovery |
 | [harness.md](framework/harness.md) | Runtime events, host capabilities, finish gates, and hook-backed rules |
-| [architecture.md](framework/architecture.md) | Holistic concept model: how contract, flow, context, hooks, review, trust, and measurement couple |
+| [architecture.md](framework/architecture.md) | Five-job concept model: planning, execution, reflection, memory, and control |
 
 ## Evidence boundary
 

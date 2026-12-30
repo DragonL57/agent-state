@@ -20,6 +20,9 @@ Do not set a fixed cap on turns, minutes, changed lines, delegated assignments, 
 | Workflow | Reviewer playbooks | At most 1 per reviewer | One role card plus one routed domain playbook; avoids loading several playbooks per reviewer. See [playbooks/review.md](playbooks/review.md) and [decision-18](../backlog/decisions/decision-18 - Compile-role-contexts-script-plan-and-build-review-workflows-and-cut-the-run-graph-to-six-stages.md). |
 | Workflow | Plateau signal | Same exit check keeps failing after approved fixes | Name the plateau and stop. |
 | Runtime | Finish-gate refusal | 1 hold per unresolved state | A runtime gate bounds its own refusals; task effort is not capped. See [harness.md](harness.md). |
+| Runtime | Stall signal | 3 identical checks with intervening work | Return to Plan with what was learned, not a fourth attempt at the same fix; a signal, not a workload cap. See [workflow.md](workflow.md) → "Progress metric and stuck state". |
+| Verification | Reviewer calibration sample | 20 finished jobs with known truth | Count real problems missed and problems invented before trusting a reviewer; a starting point, not a workload cap. See [verification.md](verification.md) → "Check the checker". |
+| Runtime | Shared helper budget | One budget per job | A cost bound shared by a job and its helpers, like `MAX_FINISH_REFUSALS`, not a task effort cap; not enforced by this extension. See [workflow.md](workflow.md) → "Approval, event log, and lease". |
 | Runtime | Recovery reminder | Apply before any billed review | Edit-mismatch, missing-path, and large-output trims cost no model call. |
 
 ## Observations and compaction
@@ -46,6 +49,7 @@ See [Early compaction](compaction.md) for apply, freshness, fallback, and stop r
 - Live latency and token cost for background summaries are UNVERIFIED.
 - Actual assignment counts require accurate task records.
 - Live effect of `plan-continuous`, `plan-turn-nudge`, and `plan-finish-hold` on the current model is UNVERIFIED; screen with `RIG_MODE=observe` and record a paired comparison before treating the nudges as proven.
+- The owner-supplied five-job architecture course reports a two-agent simulation and third-party benchmark numbers; those figures are second-hand here and UNVERIFIED. Live gains from the five-job control loop, state-scoped tool permissions, event log, and lease are UNVERIFIED; screen with `RIG_MODE=observe` and record a paired comparison before treating them as proven.
 
 ## Tuning record
 

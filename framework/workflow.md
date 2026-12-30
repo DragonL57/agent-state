@@ -86,6 +86,43 @@ Run these nodes in order: Resume, Plan, Build, Review, Verify, Hand off. Each no
 - Write the record where the next session will find it.
 - Check: a fresh reader can resume from the record alone.
 
+## Control the loop
+
+The six nodes in [The flow](#the-flow) are the job's state machine. `Wait` is a parked control state for an owner answer or a lease hold, not a seventh workflow node. The table below is the whole policy on one screen: the model suggests a move, and the table decides. A missing arrow works every time where an instruction in the prompt works most of the time.
+
+| From | Allowed next states |
+| --- | --- |
+| Resume | Plan, Wait |
+| Plan | Build, Wait |
+| Build | Verify, Plan, Wait |
+| Review | Build, Verify, Wait |
+| Verify | Review, Plan, Hand off, Wait |
+| Hand off | Terminal for this job |
+| Wait | Resume when the answer arrives |
+
+In each state, the model gets only the tools that fit: read-only tools for discovery, the editor and check runner while building, no editor while checking so a test cannot be changed to make it pass, and read-only tools plus the task tracker while waiting. Publishing has no arrow out of `Build` or `Review` until a check passes. [roles.md](roles.md) → "Give a delegate its own files" applies the same boundary to helpers. [harness.md](harness.md) maps the live `tool_call` enforcement to host events and names what the host cannot restrict.
+
+### Replan triggers
+
+Return to Plan, keeping finished steps and rewriting only what is left, when:
+
+- a step fails twice,
+- a tool result contradicts an assumption the plan made, or
+- the owner changes the goal.
+
+Do not replan after every step; that is the loop again with more paperwork.
+
+### Progress metric and stuck state
+
+Name a number that should go down before you start: failing tests, open questions, or missing facts. A limit on turns, time, or money protects the budget but says nothing about the work; a progress metric says whether the work is moving. When three consecutive checks report the same number with intervening work, treat the job as stuck: return to Plan with everything learned instead of trying the same fix a fourth time. Two honest attempts that stall the same way end in `Wait`: ask the owner what you tried, what you saw, and what you need. "Tests fail" is a bad question; "five tests fail in the refund file, I tried these two fixes, and I need the staging key" is a good one. While in `Wait`, save the state and run nothing that changes files or reaches outside; read-only tools and the task tracker stay available so the agent can report what it tried, what it saw, and what it needs. Starting values for stall detection live in [heuristics.md](heuristics.md) as signals, not workload caps.
+
+### Approval, event log, and lease
+
+Approval is one more row in the table: `Wait` → `Resume` when the owner answers. That works only if the job lives outside the process. Append one line to the event log whenever something happens — a model answer, a tool result, an owner approval — and never change old lines. A new process started on the job's `RIG_STATE_DIR` with `RIG_RESUME=1` reads the log and resumes at the last complete step. Before repeating any action that changes the outside world, check whether it already happened: running tests twice is fine, opening the same pull request twice is not.
+The append-only `events.jsonl` in `RIG_STATE_DIR` uses five line types: `model_input` (character counts of the input text and system prompt plus a SHA-256 prefix of the input text — never prompt text), `model_output` (bounded redacted asks, provider, model, turn duration, and token/cost usage when Pi supplies it), `tool_result` (tool name, error flag, byte count, redacted command or path, and duration/usage when supplied), `tool_duration` (Pi's `tool_execution_end` timing), and `owner_approval` (a `Wait` release). `control.ts` creates the file `0600`, tightens pre-existing permissive files, and appends under the `lease.lock` mutex, re-syncing `seq` from the last line so sequence numbers stay unique across concurrent processes; a busy lock raises an explicit error. Full prompt replay stays in Pi's session trace, not this log. Full prompt replay, cross-process lease atomicity beyond the directory mutex, and arbitrary-secret redaction in bounded asks remain `UNVERIFIED` (TASK-100).
+
+One process owns a job at a time through a lease with an expiry time that the active worker renews; a second worker that sees a live lease leaves the job alone. A job's budget is shared across its helpers, not granted fresh to each one. `extensions/agent-rig/control.ts` implements the live event log, lease, and check-signature stall detector; [harness.md](harness.md) maps them to host events. [verification.md](verification.md) → "Evaluate the five jobs" owns the scoring rubric.
+
 ## Stop conditions
 
 Stop only at a named condition. Name the obstacle, the options, and the exact next action.
