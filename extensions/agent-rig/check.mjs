@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, utimesSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -1364,6 +1364,7 @@ function planNotes(result) {
   assert.equal((await call2("bash", { command: "gh pr create --title wait" }))?.block, true, "wait state blocks publishing");
   await api.handlers["before_agent_start"][0]({ messageType: "user" });
   assert.equal(await call2("replace", { path: join(project, "sub", "huge.ts") }), undefined, "owner answer resumes the same session");
+  assert.ok(readFileSync(join(controlDir, "events.jsonl"), "utf8").includes('"event":"owner_approval"'), "owner approval is logged");
 
   const leasePath = join(controlDir, "lease.json");
   writeFileSync(leasePath, JSON.stringify({
@@ -1410,4 +1411,128 @@ function planNotes(result) {
   assert.equal(existsSync(join(observeControlDir, "lease.json")), false, "observe mode writes no lease");
   delete process.env.RIG_MODE;
 }
-console.log("agent-rig: 37 groups passed");
+// 38. evaluation event log: five-part fields, fail-closed metadata, 0600, locked monotonic appends
+{
+  process.env.RIG_MODE = "active";
+  delete process.env.RIG_RULES;
+  const evalDir = mkdtempSync(join(tmpdir(), "rig-eval-"));
+  process.env.RIG_STATE_DIR = evalDir;
+  let api = await load();
+  const logPath = join(evalDir, "events.jsonl");
+  const lines = () => readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const findEvent = (name) => lines().filter((l) => l.event === name).at(-1);
+
+  await api.handlers["before_agent_start"][0]({
+    messageType: "user", prompt: "Fix api_key=PROMPTSECRET999 in payment.ts", systemPrompt: "S".repeat(5000),
+  });
+  const input = findEvent("model_input");
+  assert.ok(input, "model_input event is recorded");
+  assert.equal(input.promptChars, "Fix api_key=PROMPTSECRET999 in payment.ts".length);
+  assert.equal(input.systemPromptChars, 5000);
+  assert.equal(typeof input.promptHash, "string");
+  assert.equal(input.prompt, undefined, "no raw prompt text in the log");
+  assert.equal(input.promptPrefix, undefined, "no prompt prefix in the log");
+  assert.ok(!readFileSync(logPath, "utf8").includes("PROMPTSECRET999"), "prompt secrets never reach the log");
+  assert.ok(!readFileSync(logPath, "utf8").includes("S".repeat(5000)), "system prompt never reaches the log");
+  assert.equal(statSync(logPath).mode & 0o777, 0o600, "log is created 0600");
+
+  await api.handlers["tool_result"][0](res("bash", { command: "npm test" }, "0 failed", false, {
+    usage: { input: 100, output: 20, totalTokens: 120, cost: { total: 0.003, totalFromProvider: false } },
+  }));
+  const toolLine = findEvent("tool_result");
+  assert.equal(toolLine.usage.totalTokens, 120, "tool usage tokens captured");
+  assert.equal(toolLine.usage.cost.total, 0.003, "tool cost captured");
+
+  await api.handlers["tool_execution_end"][0]({
+    toolCallId: "c1", toolName: "bash", isError: false, durationMs: 42, result: {},
+  });
+  assert.equal(findEvent("tool_duration").durationMs, 42, "tool duration captured");
+  assert.equal(findEvent("tool_duration").toolCallId, "c1");
+
+  for (const handler of api.handlers["turn_end"] ?? []) await handler({
+    turnIndex: 3,
+    message: {
+      role: "assistant", provider: "opencode-go", model: "m1",
+      usage: { input: 200, output: 50, totalTokens: 250, cost: { total: 0.007, totalFromProvider: true } },
+      content: [{ type: "toolCall", name: "bash", arguments: {} }, { type: "text", text: "api_key=ASKSECRET888 done" }],
+    },
+    entries: [], continue: false,
+  }, { getContextUsage: () => null, ui: { notify: () => {} } });
+  const output = findEvent("model_output");
+  assert.equal(output.turnIndex, 3);
+  assert.equal(output.provider, "opencode-go");
+  assert.equal(output.usage.cost.total, 0.007, "turn cost captured");
+  assert.equal(output.asks[0], "bash", "tool ask captured");
+  assert.ok(typeof output.durationMs === "number", "turn duration captured");
+  assert.ok(!readFileSync(logPath, "utf8").includes("ASKSECRET888"), "ask secrets are redacted");
+
+  assert.match(input.promptHash, /^[0-9a-f]{16}$/, "promptHash is a 16-hex SHA-256 prefix");
+  assert.ok(Number.isFinite(output.durationMs) && output.durationMs >= 0, "turn duration is finite");
+  const { ControlLoop } = await import(join(rigCopy, "control.ts"));
+  const a = new ControlLoop({ stateDir: evalDir, workerId: "a" });
+  const b = new ControlLoop({ stateDir: evalDir, workerId: "b" });
+  a.state = "verify";
+  b.state = "wait";
+  for (let i = 0; i < 4; i++) {
+    (i % 2 ? a : b).recordToolDuration("bash", `c${i}`, i + 1, true);
+  }
+  const seqs = lines().map((l) => l.seq);
+  assert.deepEqual(seqs, Array.from({ length: seqs.length }, (_, i) => i + 1), "concurrent loops emit unique monotonic seq");
+  assert.equal(lines().at(-1).state, "verify", "seq resync does not overwrite live state");
+
+  const lock = join(evalDir, "lease.lock");
+  mkdirSync(lock);
+  assert.throws(() => a.recordToolDuration("bash", "locked", 1, true), /lease lock busy/);
+  rmSync(lock, { recursive: true });
+
+  const permDir = mkdtempSync(join(tmpdir(), "rig-eval-perm-"));
+  const permLog = join(permDir, "events.jsonl");
+  writeFileSync(permLog, JSON.stringify({ seq: 7, event: "tool_result", snapshot: { state: "plan" } }) + "\n", { mode: 0o644 });
+  chmodSync(permLog, 0o644);
+  const perm = new ControlLoop({ stateDir: permDir, workerId: "perm" });
+  perm.recordToolDuration("bash", "c9", 9, true);
+  assert.equal(statSync(permLog).mode & 0o777, 0o600, "pre-existing permissive log is tightened");
+  assert.equal(JSON.parse(readFileSync(permLog, "utf8").trim().split("\n").at(-1)).seq, 8, "appended after seq 7");
+
+  process.env.RIG_MODE = "observe";
+  const observeEvalDir = mkdtempSync(join(tmpdir(), "rig-eval-observe-"));
+  process.env.RIG_STATE_DIR = observeEvalDir;
+  api = await load();
+  assert.equal(api.handlers["before_agent_start"], undefined, "observe registers no start hook");
+  assert.equal(existsSync(join(observeEvalDir, "events.jsonl")), false, "observe writes no evaluation log");
+  delete process.env.RIG_MODE;
+  // Bounded fields: ask count, ask text, and tool-result detail.
+  a.recordTurnEnd({ asks: Array.from({ length: 20 }, (_, i) => `ask-${i}-${"x".repeat(500)}`), durationMs: 12 }, true);
+  const bounded = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").at(-1));
+  assert.equal(bounded.asks.length, 12, "ask count is bounded");
+  assert.ok(bounded.asks[0].length <= 200, "ask text is bounded");
+  a.recordResult("bash", { command: "y".repeat(2000) }, "ok", false, true, {});
+  const boundedDetail = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").at(-1));
+  assert.ok(boundedDetail.detail.length <= 1200, "redacted detail is bounded");
+
+  // Torn tail: last complete snapshot and seq survive a truncated line.
+  const tornDir = mkdtempSync(join(tmpdir(), "rig-eval-torn-"));
+  const tornLog = join(tornDir, "events.jsonl");
+  writeFileSync(tornLog, JSON.stringify({ seq: 1, event: "tool_result", snapshot: { state: "wait", waitRaised: true } }) + "\n" + '{"seq":2,"event":"tool_dur', { mode: 0o600 });
+  process.env.RIG_RESUME = "1";
+  const torn = new ControlLoop({ stateDir: tornDir, workerId: "torn" });
+  delete process.env.RIG_RESUME;
+  assert.equal(torn.state, "wait", "torn tail does not weaken resume state");
+  assert.ok(torn.checkCall("write", { path: "x" }).block?.includes("waiting for a person"), "wait still denies writes");
+  torn.recordToolDuration("bash", "c-torn", 5, true);
+  const tornLines = readFileSync(tornLog, "utf8").trim().split("\n").filter((l) => l.trim().endsWith("}")).map((l) => JSON.parse(l));
+  assert.equal(tornLines.at(-1).seq, 2, "seq continues after torn tail");
+
+  // Silent and observe never write the evaluation log.
+  await api.handlers["tool_result"][0](res("bash", { command: "npm test" }, "0 failed", false));
+  assert.equal(existsSync(join(observeEvalDir, "events.jsonl")), false, "observe tool_result writes no evaluation log");
+  process.env.RIG_MODE = "silent";
+  const silentDir = mkdtempSync(join(tmpdir(), "rig-eval-silent-"));
+  process.env.RIG_STATE_DIR = silentDir;
+  api = await load();
+  await api.handlers["tool_result"][0](res("bash", { command: "npm test" }, "0 failed", false, {
+    usage: { input: 10, output: 5, totalTokens: 15, cost: { total: 0.001 } },
+  }));
+  assert.equal(existsSync(join(silentDir, "events.jsonl")), false, "silent tool_result writes no evaluation log");
+}
+console.log("agent-rig: 38 groups passed");

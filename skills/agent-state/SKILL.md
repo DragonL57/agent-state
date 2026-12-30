@@ -27,7 +27,7 @@ description: "The owner's personal agent framework: canonical Markdown docs, the
 
 ## Verify and roll back
 
-- `node --experimental-strip-types check.mjs` in `extensions/agent-rig` (37 groups), `tsc -p tsconfig.json` against Pi 1.12.0 types, and `pi --verbose --list-models` from any working directory.
+- `node --experimental-strip-types check.mjs` in `extensions/agent-rig` (38 groups), `tsc -p tsconfig.json` against Pi 1.12.0 types, and `pi --verbose --list-models` from any working directory.
 - Backups of prior host config live under `/home/thelong/Projects/pi-setup-backups/`. Restore a backup without deleting unknown host files, then reload Pi and repeat the verification.
 
 See `framework/replication.md` for the host-mapping and upgrade/rollback procedure, and `framework/security.md` for approval and trust boundaries.

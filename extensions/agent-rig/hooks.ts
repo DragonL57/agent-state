@@ -5,7 +5,7 @@ import { redactLine, redactText } from "./redact.ts";
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, opendirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
-import { ControlLoop, EDIT_TOOLS, CHECK_RE } from "./control.ts";
+import { ControlLoop, EDIT_TOOLS, CHECK_RE, type UsageMeta } from "./control.ts";
 import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
 
 const SYNTAX_TIMEOUT_MS = 2000;
@@ -639,7 +639,7 @@ export default function (pi: ExtensionAPI) {
     const cmd = typeof event.input?.command === "string" ? event.input.command : undefined;
     const controlVerdict = observe
       ? {}
-      : getControl(pi).recordResult(tool, event.input, textOf(event), event.isError, enabledRules.has("control-event-log"));
+      : getControl(pi).recordResult(tool, event.input, textOf(event), event.isError, enabledRules.has("control-event-log") && !silent, { usage: silent ? undefined : event.usage as UsageMeta | undefined });
 
     if (!event.isError && /todo/i.test(tool)) state.trackerActive = true;
     if (EDIT_TOOLS.has(tool) && !event.isError) {
@@ -762,10 +762,43 @@ export default function (pi: ExtensionAPI) {
     });
   }
   if (silent) return;
+  if (enabledRules.has("control-event-log")) {
+    pi.on("tool_execution_end", (event) => {
+      if (typeof event.durationMs === "number" && typeof event.toolCallId === "string") {
+        getControl(pi).recordToolDuration(event.toolName, event.toolCallId, event.durationMs, true);
+      }
+    });
+    pi.on("turn_end", (event) => {
+      const msg = event.message;
+      if (!msg || msg.role !== "assistant") return;
+      const asks: string[] = [];
+      for (const item of msg.content ?? []) {
+        if (item.type === "toolCall" && typeof item.name === "string") asks.push(item.name);
+        else if (item.type === "text" && typeof item.text === "string") asks.push(item.text);
+      }
+      getControl(pi).recordTurnEnd({
+        turnIndex: event.turnIndex,
+        provider: msg.provider,
+        model: msg.model,
+        usage: msg.usage as UsageMeta | undefined,
+        asks,
+      }, true);
+    });
+  }
+
 
   pi.on("before_agent_start", (event) => {
     const state = getState();
     if (event.messageType === "user" && !observe) getControl(pi).ownerAnswer(enabledRules.has("control-event-log"));
+    if (enabledRules.has("control-event-log")) {
+      const customText = event.messageType === "custom" && typeof event.message?.content === "string"
+        ? event.message.content
+        : undefined;
+      getControl(pi).recordModelInput({
+        prompt: event.messageType === "user" ? event.prompt : customText,
+        systemPrompt: event.systemPrompt,
+      }, true);
+    }
     if (event.messageType !== "user" || state.startInjected) return undefined;
     state.startInjected = true;
     return {

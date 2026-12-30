@@ -46,7 +46,7 @@ Calibrate a reviewer on finished jobs where the truth is already known. Count th
 
 ## Evaluate the five jobs
 
-Do not score only the final result. Score each job from the per-step trace in the event log ([workflow.md](workflow.md) → "Approval, event log, and lease"):
+Do not score only the final result. Score each job from the per-step trace in the event log; [workflow.md](workflow.md) → "Approval, event log, and lease" owns its fields, redaction ceiling, and `UNVERIFIED` gaps (TASK-100):
 
 | Job | Measure |
 | --- | --- |

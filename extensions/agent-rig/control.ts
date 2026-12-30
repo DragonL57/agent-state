@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { shellSourceWrite } from "./guard.ts";
 import { redactText } from "./redact.ts";
@@ -31,6 +31,57 @@ const SHELL_WRITE_RE = /(?:\b(?:sed\s+-i|tee|touch|chmod|chown|cp|mv|mkdir)\b|>>
 const VERIFY_MUTATION_RE = /(?:^|[|;&])\s*(?:cp|mv|mkdir|touch|chmod|chown|tee|sed|perl|python|python3|bash|sh|source|dd)\b|>>?\s*[^\s|;&]+/;
 const FAIL_COUNT_RE = /(\d+)\s+(?:failed|failing|failures?|errors?)|(?:failed|failing|errors?)\s*[:=]?\s*(\d+)/i;
 const MAX_DETAIL_CHARS = 1200;
+const MAX_ASK_ITEMS = 12;
+const MAX_ASK_TEXT = 200;
+
+export interface UsageMeta {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  totalTokens?: number;
+  cost?: { total?: number; totalFromProvider?: boolean };
+}
+
+export interface EventMeta {
+  durationMs?: number;
+  usage?: UsageMeta;
+}
+
+export interface RunInput {
+  prompt?: string;
+  systemPrompt?: string;
+  turnIndex?: number;
+  ts?: number;
+}
+
+export interface TurnOutput {
+  turnIndex?: number;
+  durationMs?: number;
+  provider?: string;
+  model?: string;
+  usage?: UsageMeta;
+  asks?: string[];
+}
+function numeric(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** Keep only known numeric usage fields, so host extensions cannot inject arbitrary strings. */
+function normalizeUsage(usage?: UsageMeta): UsageMeta | undefined {
+  if (!usage || typeof usage !== "object") return undefined;
+  const cost = usage.cost && typeof usage.cost === "object" ? {
+    ...(numeric(usage.cost.total) !== undefined ? { total: numeric(usage.cost.total) } : {}),
+    ...(typeof usage.cost.totalFromProvider === "boolean" ? { totalFromProvider: usage.cost.totalFromProvider } : {}),
+  } : undefined;
+  const out: UsageMeta = {};
+  for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) {
+    const n = numeric(usage[key]);
+    if (n !== undefined) out[key] = n;
+  }
+  if (cost && Object.keys(cost).length) out.cost = cost;
+  return Object.keys(out).length ? out : undefined;
+}
 
 export type ToolTier = "read" | "reversible" | "irreversible";
 
@@ -102,6 +153,7 @@ export class ControlLoop {
   private editsSinceCheck = 0;
   private lastStallKey?: string;
   private waitRaised = false;
+  private turnStartedAt?: number;
 
   constructor(options: ControlOptions) {
     this.stateDir = options.stateDir;
@@ -116,28 +168,42 @@ export class ControlLoop {
     this.acquireLease();
   }
 
-  private restoreFromLog(): void {
-    if (!existsSync(this.logPath)) return;
-    const lines = readFileSync(this.logPath, "utf8").trim().split("\n").filter(Boolean);
-    this.eventCount = lines.length;
-    for (const line of lines) {
+  /** Scans backward for the last complete JSON line so a torn tail never resets seq or resume state. */
+  private lastValidLine(): { seq?: number; snapshot?: Partial<Snapshot> } | undefined {
+    if (!existsSync(this.logPath)) return undefined;
+    const lines = readFileSync(this.logPath, "utf8").split("\n");
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i].trim();
+      if (!line) continue;
       try {
-        const parsed = JSON.parse(line) as { seq?: number; snapshot?: Partial<Snapshot> };
-        if (typeof parsed.seq === "number") this.seq = Math.max(this.seq, parsed.seq);
-        if (parsed.snapshot && process.env.RIG_RESUME === "1") {
-          const s = parsed.snapshot;
-          if (s.state) this.state = s.state;
-          if (s.lastCheckSignature !== undefined) this.lastCheckSignature = s.lastCheckSignature;
-          if (typeof s.sameCheckStreak === "number") this.sameCheckStreak = s.sameCheckStreak;
-          if (typeof s.editsSinceCheck === "number") this.editsSinceCheck = s.editsSinceCheck;
-          if (typeof s.replans === "number") this.replans = s.replans;
-          if (s.lastStallKey !== undefined) this.lastStallKey = s.lastStallKey;
-          if (typeof s.waitRaised === "boolean") this.waitRaised = s.waitRaised;
-        }
+        return JSON.parse(line) as { seq?: number; snapshot?: Partial<Snapshot> };
       } catch {
         // Ignore a truncated tail line; never rewrite or drop earlier lines.
       }
     }
+    return undefined;
+  }
+
+  /** Re-sync monotonic sequence and event count from the append-only log. Never restores live state. */
+  private syncSeqFromLog(): void {
+    if (!existsSync(this.logPath)) return;
+    this.eventCount = readFileSync(this.logPath, "utf8").split("\n").filter((l) => l.trim()).length;
+    const last = this.lastValidLine();
+    if (typeof last?.seq === "number") this.seq = Math.max(this.seq, last.seq);
+  }
+
+  private restoreFromLog(): void {
+    this.syncSeqFromLog();
+    if (process.env.RIG_RESUME !== "1") return;
+    const s = this.lastValidLine()?.snapshot;
+    if (!s) return;
+    if (s.state) this.state = s.state;
+    if (s.lastCheckSignature !== undefined) this.lastCheckSignature = s.lastCheckSignature;
+    if (typeof s.sameCheckStreak === "number") this.sameCheckStreak = s.sameCheckStreak;
+    if (typeof s.editsSinceCheck === "number") this.editsSinceCheck = s.editsSinceCheck;
+    if (typeof s.replans === "number") this.replans = s.replans;
+    if (s.lastStallKey !== undefined) this.lastStallKey = s.lastStallKey;
+    if (typeof s.waitRaised === "boolean") this.waitRaised = s.waitRaised;
   }
 
   private snapshot(): Snapshot {
@@ -152,21 +218,28 @@ export class ControlLoop {
     };
   }
 
-  private appendEvent(event: string, tool: string, isError: boolean, bytes: number, detail: string): void {
-    this.seq++;
-    this.eventCount++;
-    const line = JSON.stringify({
-      seq: this.seq,
-      event,
-      workerId: this.workerId,
-      state: this.state,
-      tool,
-      isError,
-      bytes,
-      detail: redactText(detail).slice(0, MAX_DETAIL_CHARS),
-      snapshot: this.snapshot(),
-    });
-    appendFileSync(this.logPath, line + "\n", "utf8");
+  private appendEvent(event: string, tool: string, isError: boolean, bytes: number, detail: string, extra: Record<string, unknown> = {}): void {
+    this.withLeaseLock(() => {
+      this.syncSeqFromLog();
+      this.seq++;
+      this.eventCount++;
+      if (existsSync(this.logPath)) chmodSync(this.logPath, 0o600);
+      const existing = existsSync(this.logPath) ? readFileSync(this.logPath, "utf8") : "";
+      const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
+      const line = JSON.stringify({
+        seq: this.seq,
+        event,
+        workerId: this.workerId,
+        state: this.state,
+        tool,
+        isError,
+        bytes,
+        detail: redactText(detail).slice(0, MAX_DETAIL_CHARS),
+        ...extra,
+        snapshot: this.snapshot(),
+      });
+      appendFileSync(this.logPath, prefix + line + "\n", { mode: 0o600 });
+    }, () => { throw new Error("[rig] control-event-log: lease lock busy; event not written"); });
   }
 
   private readLease(): LeaseRecord | undefined {
@@ -267,13 +340,13 @@ export class ControlLoop {
   }
 
   /** Called on tool_result; appends one immutable event line and detects check-signature stalls. */
-  recordResult(tool: string, input?: unknown, text = "", isError = false, log = true): ControlVerdict {
+  recordResult(tool: string, input?: unknown, text = "", isError = false, log = true, meta: EventMeta = {}): ControlVerdict {
     const command = typeof (input as { command?: unknown } | undefined)?.command === "string"
       ? (input as { command: string }).command
       : undefined;
     const detail = command
       ?? (typeof (input as { path?: unknown } | undefined)?.path === "string" ? (input as { path: string }).path : "");
-    if (log) this.appendEvent("tool_result", tool, isError, Buffer.byteLength(text, "utf8"), detail);
+    if (log) this.appendEvent("tool_result", tool, isError, Buffer.byteLength(text, "utf8"), detail, { durationMs: numeric(meta.durationMs), usage: normalizeUsage(meta.usage) });
     else {
       this.seq++;
       this.eventCount++;
@@ -319,6 +392,42 @@ export class ControlLoop {
       }
     }
     return verdict;
+  }
+
+  /** Records what the model saw as fail-closed metadata: lengths and a hash, never prompt text. */
+  recordModelInput(input: RunInput, log = true): void {
+    this.turnStartedAt = input.ts ?? Date.now();
+    if (!log) return;
+    const prompt = typeof input.prompt === "string" ? input.prompt : "";
+    const systemPrompt = typeof input.systemPrompt === "string" ? input.systemPrompt : "";
+    const promptHash = prompt ? createHash("sha256").update(prompt).digest("hex").slice(0, 16) : undefined;
+    this.appendEvent("model_input", "user", false, Buffer.byteLength(prompt) + Buffer.byteLength(systemPrompt), "", {
+      turnIndex: input.turnIndex,
+      promptChars: prompt.length,
+      systemPromptChars: systemPrompt.length,
+      promptHash,
+    });
+  }
+
+  /** Records what the model asked for, its duration, and provider usage/cost when available. */
+  recordTurnEnd(output: TurnOutput, log = true): void {
+    if (!log) return;
+    const durationMs = output.durationMs ?? (this.turnStartedAt ? Date.now() - this.turnStartedAt : undefined);
+    const asks = (output.asks ?? []).slice(0, MAX_ASK_ITEMS).map((s) => redactText(s).slice(0, MAX_ASK_TEXT));
+    this.appendEvent("model_output", "assistant", false, 0, "", {
+      turnIndex: output.turnIndex,
+      durationMs,
+      provider: output.provider,
+      model: output.model,
+      usage: normalizeUsage(output.usage),
+      asks,
+    });
+  }
+
+  /** Pi emits tool_execution_end after tool_result, so tool timing is its own immutable line. */
+  recordToolDuration(tool: string, toolCallId: string, durationMs: number, log = true): void {
+    if (!log) return;
+    this.appendEvent("tool_duration", tool, false, 0, "", { toolCallId, durationMs });
   }
 
   /** Called on every user turn; resumes from Wait and renews the lease. */
